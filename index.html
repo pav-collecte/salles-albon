@@ -62,7 +62,7 @@ button { cursor: pointer; }
 /* ── Barre de navigation ── */
 .nav { max-width: 72rem; margin: 0 auto; padding: 10px 14px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .nav h1 { font: 600 1.35rem var(--font-label); margin: 0; min-width: 10ch; }
-.nav { position: relative; }
+.nav { position: relative; padding-bottom: 10px; }   /* de l'air entre le sélecteur du jour et les étiquettes des salles */
 /* Titre de la période = bouton : bordure, ombre légère et icône calendrier pour qu'on devine qu'il s'ouvre */
 .periode-b { appearance: none; border: 1px solid var(--line); background: var(--surface); color: inherit; display: inline-flex; align-items: center; gap: 8px; margin: 0 auto 0 4px; padding: 5px 10px 5px 8px; border-radius: 12px; cursor: pointer; text-align: left; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .periode-b:hover, .periode-b[aria-expanded="true"] { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
