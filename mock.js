@@ -1,0 +1,84 @@
+/* Démonstration : simule le serveur pav-salles dans le navigateur (aucune donnée envoyée).
+   Codes : DEMO-GESTION (gestionnaire des salles), DEMO-LECTURE (consultation). */
+(function () {
+  "use strict";
+  const PH = "https://www.mairie-albon.fr/wp-content/uploads/";
+  const SALLES = [
+    { id: "sdf", nom: "Salle des fêtes", lieu: "Espace Pierre Mendès France", couleur: "#2F55C4", louable: "oui", capacite: "280 pers. (spectacle) · 200 assises", equipements: "Cuisine équipée; Chambre froide; Parking 130 places", description: "Grande salle pour fêtes familiales, spectacles et manifestations.", photo: PH + "Pierre-Mendes-France-opt.jpg" },
+    { id: "fa", nom: "Salle Florence Arthaud", lieu: "Attenante à la mairie", couleur: "#D9467A", louable: "oui", capacite: "Associations en semaine, habitants le week-end", equipements: "Tables et chaises; Cour fermée; Préau", description: "", photo: PH + "Florence-Arthaud-opt.jpg" },
+    { id: "sv", nom: "Salle Simone Veil", lieu: "", couleur: "#E07A2E", louable: "oui", capacite: "", equipements: "", description: "", photo: "" },
+    { id: "reu", nom: "Petite salle de réunion", lieu: "1er étage de la salle des fêtes", couleur: "#2E9E86", louable: "non", capacite: "Réunions des associations", equipements: "", description: "", photo: "" },
+    { id: "pv", nom: "Local associatif Pierre Vallier", lieu: "30 route de Fay-le-Clos, St-Martin-des-Rosiers", couleur: "#B88A00", louable: "non", capacite: "Réunions et activités des associations", equipements: "", description: "", photo: PH + "Pierre-Vallier2-opt.jpg" },
+    { id: "cons", nom: "Salle du conseil", lieu: "Mairie", couleur: "#6B5BA8", louable: "non", capacite: "Conseil municipal, commissions", equipements: "", description: "", photo: "" },
+  ];
+  const p2 = n => String(n).padStart(2, "0");
+  const iso = d => d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+  const deIso = s => { const [a, m, j] = s.split("-").map(Number); return new Date(a, m - 1, j, 12); };
+  const auj = new Date(); auj.setHours(12, 0, 0, 0);
+  const L = new Date(auj); L.setDate(L.getDate() - ((L.getDay() + 6) % 7));
+  const j = n => { const d = new Date(L); d.setDate(d.getDate() + n); return iso(d); };
+  const BASE = [
+    ["fa", 0, "09:30", "12:30", "ADMR", "Permanence", "hebdo"],
+    ["reu", 0, "19:30", "21:30", "Théâtre impro", "Répétition", "hebdo"],
+    ["reu", 1, "17:00", "21:00", "Pôle danse", "Cours", "hebdo"],
+    ["sdf", 1, "18:00", "19:30", "Gym volontaire", "Cours", "hebdo"],
+    ["sdf", 2, "18:00", "20:00", "Yoga", "Cours", "hebdo"],
+    ["reu", 2, "18:30", "20:30", "Gym volontaire", "Cours", "hebdo"],
+    ["fa", 3, "10:00", "12:00", "Club botanique", "Atelier", "aucune"],
+    ["fa", 3, "14:00", "15:00", "Arc en ciel", "Rencontre", "hebdo"],
+    ["sdf", 3, "17:30", "20:00", "Gym volontaire", "Cours", "hebdo"],
+    ["cons", 3, "20:00", "22:30", "Conseil municipal", "Séance du conseil", "aucune"],
+    ["reu", 4, "16:00", "21:30", "Pôle danse", "Cours", "hebdo"],
+    ["sdf", 5, "08:00", "23:30", "Téléthon", "Téléthon", "aucune"],
+    ["fa", 5, "08:00", "20:00", "Téléthon", "Téléthon", "aucune"],
+    ["sv", 5, "08:00", "20:00", "Téléthon", "Téléthon", "aucune"],
+    ["sdf", 12, "14:00", "23:59", "Famille Martin", "Mariage", "aucune", "oui"],
+  ];
+  let RES = BASE.map((b, i) => ({ id: "d" + i, salle: b[0], date: j(b[1]), debut: b[2], fin: b[3], qui: b[4], objet: b[5], repetition: b[6], repetition_fin: b[6] === "aucune" ? "" : "2027-06-30", exceptions: "", option: b[7] || "non", note: "", supprime: "" }));
+  let SAL = SALLES.slice(), n = 100;
+  const min = h => { const m = /^(\d{1,2}):(\d{2})/.exec(h || ""); return m ? +m[1] * 60 + +m[2] : 0; };
+  function aLieu(r, d) {
+    if (r.supprime === "oui" || String(r.exceptions).split(",").includes(d)) return false;
+    if (r.repetition === "aucune") return r.date === d;
+    if (d < r.date || (r.repetition_fin && d > r.repetition_fin)) return false;
+    return Math.round((deIso(d) - deIso(r.date)) / 864e5) % (r.repetition === "bihebdo" ? 14 : 7) === 0;
+  }
+  function occurrences(r) {
+    if (r.repetition === "aucune") return [r.date];
+    const out = [], pas = r.repetition === "bihebdo" ? 14 : 7, fin = r.repetition_fin || iso(new Date(deIso(r.date).getTime() + 730 * 864e5));
+    for (let d = deIso(r.date); iso(d) <= fin && out.length < 120; d.setDate(d.getDate() + pas)) out.push(iso(d));
+    return out;
+  }
+  const att = () => new Promise(r => setTimeout(r, 150));
+  window.PAV_SALLES_DEMO_CONF = { demo: true, commune: { id: "albon", nom: "Albon" }, salles: { couleur: "#1F6B3A", couleur_cadre: "#E8B000" } };
+  window.PAV_SALLES_DEMO = async function (q) {
+    await att();
+    const gestion = q.code === "DEMO-GESTION";
+    if (q.code !== "DEMO-GESTION" && q.code !== "DEMO-LECTURE") return { ok: false, motif: "Code inconnu. En démonstration : DEMO-GESTION ou DEMO-LECTURE." };
+    if (q.action === "session") return { ok: true, id: q.code, nom: gestion ? "Gestionnaire des salles" : "Élu (consultation)", gestion };
+    if (q.action === "lister") return { ok: true, gestion, salles: SAL, reservations: RES.filter(r => r.supprime !== "oui"), qui: [...new Set(RES.map(r => r.qui))].sort() };
+    if (!gestion) return { ok: false, motif: "Votre accès aux salles est en consultation seulement." };
+    if (q.action === "reserver") {
+      const r = Object.assign({}, q.reservation);
+      if (!r.qui || !SAL.some(s => s.id === r.salle) || min(r.fin) <= min(r.debut)) return { ok: false, motif: "Réservation incomplète." };
+      for (const d of occurrences(r)) for (const o of RES)
+        if (o.id !== r.id && o.salle === r.salle && aLieu(o, d) && min(o.debut) < min(r.fin) && min(o.fin) > min(r.debut))
+          return { ok: false, motif: `Salle déjà occupée le ${deIso(d).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} par ${o.qui} (${o.debut}–${o.fin}).`, conflit: { id: o.id, date: d } };
+      if (!r.id) { r.id = "d" + (n++); RES.push(r); } else RES = RES.map(x => x.id === r.id ? Object.assign({}, x, r) : x);
+      return { ok: true, reservation: RES.find(x => x.id === r.id) };
+    }
+    if (q.action === "supprimer") {
+      const r = RES.find(x => x.id === q.id); if (!r) return { ok: false, motif: "Réservation introuvable." };
+      if (q.date) r.exceptions = [r.exceptions, q.date].filter(Boolean).join(","); else r.supprime = "oui";
+      return { ok: true };
+    }
+    if (q.action === "salle") {
+      const s = q.salle;
+      if (s.supprimer) { SAL = SAL.filter(x => x.id !== s.id); return { ok: true }; }
+      if (!s.id) s.id = "s" + (n++);
+      const i = SAL.findIndex(x => x.id === s.id); if (i >= 0) SAL[i] = Object.assign({}, SAL[i], s); else SAL.push(s);
+      return { ok: true, salle: SAL.find(x => x.id === s.id) };
+    }
+    return { ok: false, motif: "Action inconnue." };
+  };
+})();

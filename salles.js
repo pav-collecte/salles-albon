@@ -1,0 +1,470 @@
+/* Salles de la commune — planning des salles municipales, pour la personne qui les gère.
+   - Même code d'accès que les autres applis de la commune ; le serveur vérifie le droit « Salles »
+     coché dans la console (consultation, ou gestion), à chaque appel.
+   - Réservations lues et écrites à la demande via n8n (webhook pav-salles), dans le classeur de la commune.
+   - La liste des salles est partagée avec l'agenda de la mairie quand la commune a les deux applis.
+   - Une colonne par salle (vue Jour), ou les 7 jours (vue Semaine) ; pas de double réservation. */
+(function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const lire = k => { try { return localStorage.getItem(k); } catch { return null; } };
+  const ecrire = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
+
+  let CONF = {}, CODE = "", SESSION = null, DEMO = false, VERSION = "";
+  let DATA = { salles: [], reservations: [], qui: [] };
+  let VUE = lire("salles-vue") || "jour", ONG = "planning";
+  let REF = new Date(); REF.setHours(12, 0, 0, 0);
+  let MASQUE = new Set(); try { MASQUE = new Set(JSON.parse(lire("salles-masquees") || "[]")); } catch {}
+  let CHARGE = { du: "", au: "" };
+  const P = k => (CONF.salles || CONF.agenda || {})[k];
+  const H0 = 7, H1 = 24;
+  const COULEURS = ["#2F55C4", "#D9467A", "#E07A2E", "#2E9E86", "#B88A00", "#6B5BA8", "#1F6B3A", "#B3382C", "#3A8DBF", "#7A5230"];
+
+  /* ── Dates ── */
+  const p2 = n => String(n).padStart(2, "0");
+  const iso = d => d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+  const deIso = s => { const [a, m, j] = String(s).split("-").map(Number); return new Date(a, m - 1, j, 12); };
+  const ajJ = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const lundi = d => ajJ(d, -((d.getDay() + 6) % 7));
+  const minutes = h => { const m = /^(\d{1,2}):(\d{2})/.exec(h || ""); return m ? +m[1] * 60 + +m[2] : 0; };
+  const fr = (d, o) => d.toLocaleDateString("fr-FR", o);
+  const maj = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+
+  /* Une réservation a-t-elle lieu ce jour-là ? (une fois, chaque semaine, toutes les deux semaines) */
+  function aLieu(r, d) {
+    const j = iso(d), exc = String(r.exceptions || "").split(",").map(x => x.trim());
+    if (r.supprime === "oui" || exc.includes(j)) return false;
+    if (r.repetition !== "hebdo" && r.repetition !== "bihebdo") return r.date === j;
+    if (j < r.date || (r.repetition_fin && j > r.repetition_fin)) return false;
+    return Math.round((deIso(j) - deIso(r.date)) / 864e5) % (r.repetition === "bihebdo" ? 14 : 7) === 0;
+  }
+  const duJour = (d, sid) => DATA.reservations.filter(r => (!sid || r.salle === sid) && aLieu(r, d));
+  const salle = id => DATA.salles.find(s => s.id === id) || { id, nom: "Salle supprimée", couleur: "#888" };
+  const couleur = s => /^#[0-9a-f]{6}$/i.test(s.couleur || "") ? s.couleur : COULEURS[Math.max(0, DATA.salles.indexOf(s)) % COULEURS.length];
+  const VIDES = /^(salle|salles|local|petite|petit|grande|grand|espace|associatif|de|du|des|d'|la|le|l')$/i;
+  const initiales = n => { const m = String(n || "?").replace(/[’']/g, "' ").split(/\s+/).filter(Boolean), u = m.filter(x => !VIDES.test(x)); return ((u.length ? u : m).slice(0, 2).map(x => x.charAt(0).toUpperCase()).join("")) || "?"; };
+  const pic = s => s.photo ? `<img class="pic" src="${esc(s.photo)}" alt="" style="--c:${couleur(s)}" onerror="var x=document.createElement('span');x.className='pic';x.style.cssText=this.style.cssText;x.textContent=this.dataset.i;this.replaceWith(x)" data-i="${esc(initiales(s.nom))}">`
+    : `<span class="pic" style="--c:${couleur(s)}">${esc(initiales(s.nom))}</span>`;
+  const gestion = () => !!(SESSION && SESSION.gestion);
+
+  /* ── Serveur ── */
+  function endpoint() {
+    const a = CONF.salles || {}, d = CONF.depot || {};
+    return a.endpoint || (CONF.agenda && CONF.agenda.endpoint ? CONF.agenda.endpoint.replace(/pav-agenda(\/?)$/, "pav-salles$1") : "") || (d.endpoint ? String(d.endpoint).replace(/pav-photo(\/?)$/, "pav-salles$1") : "");
+  }
+  async function api(action, donnees) {
+    const corps = Object.assign({ action, code: CODE, commune: (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "" }, donnees || {});
+    if (DEMO) { const j = await window.PAV_SALLES_DEMO(corps); if (!j || !j.ok) { const e = new Error((j && j.motif) || "Refusé."); e.conflit = j && j.conflit; throw e; } return j; }
+    const url = endpoint(); if (!url) throw new Error("Aucun serveur configuré pour les salles de cette commune.");
+    let r;
+    try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }); }
+    catch { throw new Error("Réseau indisponible : réessayez dans un instant."); }
+    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
+    if (r.status === 401 || (r.status === 403 && j && /code|accès/i.test(j.motif || ""))) { const e = new Error((j && j.motif) || "Code refusé."); e.refus = true; throw e; }
+    if (!j) throw new Error(r.status >= 500 ? "Le serveur a rencontré une erreur : réessayez plus tard." : "Réponse inattendue du serveur (" + r.status + ").");
+    if (!j.ok) { const e = new Error(j.motif || "Refusé."); e.conflit = j.conflit; throw e; }
+    return j;
+  }
+
+  /* ── Code d'accès ── */
+  function lireCodeAdresse() {
+    try {
+      const u = new URL(location.href), h = new URLSearchParams(u.hash.replace(/^#/, ""));
+      const c = h.get("code") || u.searchParams.get("code"); if (!c) return;
+      ecrire("pav-salles-code", c.trim().toUpperCase());
+      u.searchParams.delete("code"); h.delete("code"); const reste = h.toString();
+      history.replaceState(null, "", u.pathname + u.search + (reste ? "#" + reste : ""));
+    } catch {}
+  }
+  function iosEcranAccueil() {
+    try {
+      const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      if (!ios || navigator.standalone === true || !CODE) return;
+      const m = document.querySelector('link[rel="manifest"]'); if (m) m.remove();
+      const u = new URL(location.href), h = new URLSearchParams(u.hash.replace(/^#/, ""));
+      if (h.get("code") === CODE) return; h.set("code", CODE);
+      history.replaceState(null, "", u.pathname + u.search + "#" + h.toString());
+    } catch {}
+  }
+  function ecranCode(texte) {
+    $("ecran-salles").hidden = true; $("ecran-code").hidden = false; $("b-ajout").hidden = true; $("onglets").hidden = true;
+    if (texte) $("code-texte").textContent = texte;
+    $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
+  }
+  async function entrer(code) {
+    CODE = String(code || "").trim().toUpperCase(); if (!CODE) return ecranCode();
+    $("code-msg").textContent = "Vérification…"; $("code-msg").className = "msg";
+    try {
+      const j = await api("session");
+      SESSION = { id: j.id, nom: j.nom || "", gestion: !!j.gestion };
+      ecrire("pav-salles-code", CODE); iosEcranAccueil();
+      $("code-msg").textContent = "";
+      $("ecran-code").hidden = true; $("ecran-salles").hidden = false; $("onglets").hidden = false; $("b-ajout").hidden = !SESSION.gestion;
+      $("t-qui").textContent = (SESSION.id === "admin" ? "Administrateur commun" : SESSION.nom || "") + (SESSION.gestion ? " · gestion des salles" : " · consultation");
+      CHARGE = { du: "", au: "" }; ONG = "planning"; await charger(true);
+    } catch (e) {
+      if (e.refus) { ecrire("pav-salles-code", null); CODE = ""; }
+      ecranCode(); $("code-msg").textContent = e.message; $("code-msg").className = "msg err";
+    }
+  }
+
+  /* ── Chargement ── */
+  async function charger(force) {
+    const l = lundi(REF), du = iso(ajJ(l, -14)), au = iso(ajJ(l, 21));
+    rendre();
+    if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
+    try {
+      const j = await api("lister", { du, au });
+      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [] };
+      if (SESSION) SESSION.gestion = !!j.gestion;
+      CHARGE = { du, au }; rendre();
+    } catch (e) { if (e.refus) return ecranCode(e.message); toast(e.message); }
+  }
+
+  /* ── Rendu ── */
+  function bloc(r, s, extra, avecSalle) {
+    const d0 = Math.max(minutes(r.debut), H0 * 60), d1 = Math.min(minutes(r.fin) || 24 * 60, H1 * 60);
+    const top = (d0 - H0 * 60) / 60, h = Math.max((d1 - d0) / 60, .45);
+    return `<button type="button" class="resa${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" style="${extra || ""}top:calc(${top} * var(--heure));height:calc(${h} * var(--heure) - 2px);background-color:${couleur(s)}">`
+      + `<b>${esc(r.qui)}</b><span>${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? " ↻" : ""}${r.option === "oui" ? " · option" : ""}</span>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}${r.objet ? `<span>${esc(r.objet)}</span>` : ""}</button>`;
+  }
+  function grille(cols, large) {
+    const tpl = `52px repeat(${cols.length}, minmax(${large}px, 1fr))`, auj = new Date();
+    const nowTop = (auj.getHours() * 60 + auj.getMinutes() - H0 * 60) / 60;
+    return `<div class="grille"><div class="tete" style="grid-template-columns:${tpl}"><div></div>${cols.map(c => `<div>${c.tete}</div>`).join("")}</div>`
+      + `<div class="corps" style="grid-template-columns:${tpl}"><div class="heures">${Array.from({ length: H1 - H0 }, (_, i) => `<div>${i ? p2(H0 + i) + ":00" : ""}</div>`).join("")}</div>`
+      + cols.map(c => `<div class="col${c.auj ? " auj" : ""}${gestion() ? "" : " lect"}" data-d="${c.d}" data-s="${esc(c.s || "")}" style="height:calc(${H1 - H0} * var(--heure))">${c.blocs}`
+        + (c.auj && nowTop > 0 && nowTop < H1 - H0 ? `<div class="maint" style="top:calc(${nowTop} * var(--heure))"></div>` : "") + `</div>`).join("")
+      + `</div></div>`;
+  }
+  function rendre() {
+    document.querySelectorAll("[data-ong]").forEach(b => b.classList.toggle("on", b.dataset.ong === ONG));
+    $("planning").hidden = ONG !== "planning"; $("liste-salles").hidden = ONG !== "salles";
+    if (ONG === "salles") return rendreSalles();
+    document.querySelectorAll("[data-vue]").forEach(b => b.classList.toggle("on", b.dataset.vue === VUE));
+    const l = lundi(REF), aujIso = iso(new Date());
+    $("periode").textContent = VUE === "jour" ? maj(fr(REF, { weekday: "long", day: "numeric", month: "long" })) : "Semaine du " + fr(l, { day: "numeric", month: "long" });
+    const vis = DATA.salles.filter(s => !MASQUE.has(s.id));
+    $("puces").innerHTML = DATA.salles.length > 1 ? DATA.salles.map(s => `<button type="button" class="puce${MASQUE.has(s.id) ? " off" : ""}" data-masque="${esc(s.id)}" aria-pressed="${!MASQUE.has(s.id)}">${pic(s)}${esc(s.nom)}</button>`).join("") : "";
+    if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans l'onglet « Salles »." : ""}</p>`; return; }
+    if (VUE === "jour") {
+      $("vue").innerHTML = grille(vis.map(s => ({ d: iso(REF), s: s.id, auj: iso(REF) === aujIso, tete: `${pic(s)}${esc(s.nom)}`,
+        blocs: duJour(REF, s.id).map(r => bloc(r, s)).join("") })), 118);
+    } else {
+      $("vue").innerHTML = grille(Array.from({ length: 7 }, (_, i) => {
+        const d = ajJ(l, i), liste = duJour(d).filter(r => !MASQUE.has(r.salle)).sort((a, b) => minutes(a.debut) - minutes(b.debut));
+        return { d: iso(d), auj: iso(d) === aujIso, tete: `${JOURS[d.getDay()]} <b style="font-size:1.05rem">${d.getDate()}</b>`,
+          blocs: liste.map(r => { const lot = liste.filter(o => minutes(o.debut) < minutes(r.fin) && minutes(o.fin) > minutes(r.debut)), n = lot.length, k = lot.indexOf(r);
+            return bloc(r, salle(r.salle), n > 1 ? `left:calc(${k} * 100% / ${n} + 2px);right:auto;width:calc(100% / ${n} - 4px);` : "", true); }).join("") };
+      }), 96);
+    }
+    const g = document.querySelector(".grille"); if (g && !g.dataset.vu) { g.dataset.vu = 1; g.scrollTop = (8 - H0) * parseFloat(getComputedStyle(g).getPropertyValue("--heure") || 52); }
+  }
+  function rendreSalles() {
+    $("liste-salles").innerHTML = `<div class="cartes">${DATA.salles.map(s => `<article class="carte" style="--c:${couleur(s)}"><div class="ban">${pic(s)}</div><div class="in">
+      <h3>${esc(s.nom)}</h3>${s.lieu ? `<div class="sous" style="margin:0">${esc(s.lieu)}</div>` : ""}
+      <span class="badge ${s.louable === "oui" ? "oui" : "non"}">${s.louable === "oui" ? "Louable" : "Non louable"}</span>
+      ${s.capacite ? `<div>${esc(s.capacite)}</div>` : ""}${s.description ? `<div class="sous" style="margin:0">${esc(s.description)}</div>` : ""}
+      ${s.equipements ? `<div class="tags">${s.equipements.split(/[;,]/).map(x => x.trim()).filter(Boolean).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
+      ${gestion() ? `<div class="actions" style="margin-top:auto"><button type="button" class="btn" data-sedit="${esc(s.id)}">Modifier</button></div>` : ""}</div></article>`).join("")}
+      ${gestion() ? `<button type="button" class="carte" data-sedit="" style="align-items:center;justify-content:center;min-height:200px;border-style:dashed;font-weight:600;color:var(--muted)">+ Ajouter une salle</button>` : ""}</div>`
+      + (DATA.salles.length || gestion() ? "" : `<p class="vide">Aucune salle pour l'instant.</p>`);
+  }
+
+  /* ── Fenêtres ── */
+  function fenetre(html) {
+    const f = document.createElement("div"); f.className = "fond";
+    f.innerHTML = `<div class="fen" role="dialog" aria-modal="true">${html}</div>`;
+    document.body.appendChild(f);
+    const fermer = () => { f.remove(); document.removeEventListener("keydown", k); };
+    const k = e => { if (e.key === "Escape") fermer(); };
+    f.addEventListener("mousedown", e => { if (e.target === f) fermer(); });
+    document.addEventListener("keydown", k);
+    f.fermer = fermer; return f;
+  }
+  function toast(t) { const x = document.createElement("div"); x.className = "toast"; x.textContent = t; document.body.appendChild(x); setTimeout(() => x.remove(), 3500); }
+
+  /* ── Réservation : voir (consultation) ou créer / modifier (gestion) ── */
+  function fiche(r, pre) {
+    pre = pre || {};
+    if (r && !gestion()) {
+      const s = salle(r.salle), f = fenetre(`<h2>${esc(r.qui)}</h2><p class="sous">${pic(s)} ${esc(s.nom)}</p>`
+        + `<p>${esc(maj(fr(deIso(pre.date || r.date), { weekday: "long", day: "numeric", month: "long" })))}, ${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? `<br><small>${r.repetition === "bihebdo" ? "Toutes les deux semaines" : "Chaque semaine"}${r.repetition_fin ? " jusqu'au " + esc(fr(deIso(r.repetition_fin), { day: "numeric", month: "long", year: "numeric" })) : ""}</small>` : ""}</p>`
+        + (r.objet ? `<p>${esc(r.objet)}</p>` : "") + (r.option === "oui" ? `<p class="sous">Option : date posée, dossier non confirmé.</p>` : "")
+        + `<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
+      f.querySelector("[data-x]").onclick = f.fermer; return;
+    }
+    if (!gestion()) return;
+    const nv = !r;
+    const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || "18:00", fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "" };
+    if (!st.fin) { const m = Math.min(minutes(st.debut) + 120, 23 * 60 + 59); st.fin = p2(Math.floor(m / 60)) + ":" + p2(m % 60); }
+    const f = fenetre(""), box = f.querySelector(".fen");
+    function dessiner() {
+      box.innerHTML = `<h2>${nv ? "Nouvelle réservation" : "Réservation"}</h2>`
+        + `<div class="champ"><span>Salle</span><div class="sch-l">${DATA.salles.map(s => `<button type="button" class="sch${s.id === st.salle ? " on" : ""}" data-cs="${esc(s.id)}" style="--c:${couleur(s)}">${pic(s)}<span>${esc(s.nom)}</span></button>`).join("")}</div></div>`
+        + `<label class="champ"><span>Pour qui (association, particulier…)</span><input type="text" id="f-qui" maxlength="80" list="l-qui" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><datalist id="l-qui">${DATA.qui.map(q => `<option value="${esc(q)}">`).join("")}</datalist></label>`
+        + `<label class="champ"><span>Objet</span><input type="text" id="f-obj" maxlength="120" value="${esc(st.objet)}" placeholder="Cours, assemblée générale, repas…"></label>`
+        + `<label class="champ"><span>Date${!nv && st.repetition !== "aucune" ? " de la première séance" : ""}</span><input type="date" id="f-date" value="${esc(st.date)}"></label>`
+        + `<div class="deux"><label class="champ"><span>Début</span><input type="time" id="f-deb" step="900" value="${esc(st.debut)}"></label><label class="champ"><span>Fin</span><input type="time" id="f-fin" step="900" value="${esc(st.fin)}"></label></div>`
+        + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep"><option value="aucune">Une seule fois</option><option value="hebdo">Chaque semaine</option><option value="bihebdo">Toutes les deux semaines</option></select></label>`
+        + `<label class="champ" id="l-frep"${st.repetition === "aucune" ? ' style="visibility:hidden"' : ""}><span>Jusqu'au</span><input type="date" id="f-frep" value="${esc(st.repetition_fin)}"></label></div>`
+        + `<label class="case"><input type="checkbox" id="f-opt"${st.option === "oui" ? " checked" : ""}> Option : date posée, en attente du dossier</label>`
+        + `<label class="champ"><span>Note (facultatif)</span><textarea id="f-note" maxlength="1000" rows="2" placeholder="Contact, clés, état des lieux…">${esc(st.note)}</textarea></label>`
+        + `<div class="msg" aria-live="polite"></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button>`
+        + (nv ? "" : (st.repetition !== "aucune" && pre.date ? `<button type="button" class="btn dang" data-a="sup1">Retirer le ${esc(fr(deIso(pre.date), { day: "numeric", month: "long" }))}</button>` : "") + `<button type="button" class="btn dang" data-a="sup">Supprimer${st.repetition !== "aucune" ? " la série" : ""}</button>`)
+        + `<button type="button" class="btn prim" data-a="ok">${nv ? "Réserver" : "Enregistrer"}</button></div>`;
+      const q = s => box.querySelector(s);
+      q("#f-rep").value = st.repetition;
+      q("#f-rep").onchange = () => { q("#l-frep").style.visibility = q("#f-rep").value === "aucune" ? "hidden" : "visible"; verifier(); };
+      box.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { lireF(); st.salle = b.dataset.cs; dessiner(); });
+      ["#f-date", "#f-deb", "#f-fin", "#f-frep"].forEach(s => q(s).addEventListener("change", () => { lireF(); verifier(); }));
+      q('[data-a="x"]').onclick = f.fermer;
+      q('[data-a="ok"]').onclick = enregistrer;
+      const sp = q('[data-a="sup"]'); if (sp) sp.onclick = () => supprimer();
+      const s1 = q('[data-a="sup1"]'); if (s1) s1.onclick = () => supprimer(pre.date);
+      verifier();
+    }
+    const q = s => box.querySelector(s);
+    const dire = (t, c) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (c || ""); };
+    function lireF() {
+      st.qui = q("#f-qui").value.trim(); st.objet = q("#f-obj").value.trim(); st.date = q("#f-date").value; st.debut = q("#f-deb").value; st.fin = q("#f-fin").value;
+      st.repetition = q("#f-rep").value; st.repetition_fin = st.repetition === "aucune" ? "" : q("#f-frep").value; st.option = q("#f-opt").checked ? "oui" : "non"; st.note = q("#f-note").value.trim();
+    }
+    /* Contrôle immédiat des chevauchements avec ce qui est chargé ; le serveur revérifie sur toute la série. */
+    function verifier() {
+      lireF();
+      if (!st.debut || !st.fin || minutes(st.fin) <= minutes(st.debut)) { dire(`<div class="conflit">L'heure de fin doit être après le début.</div>`); return false; }
+      const jours = st.repetition === "aucune" ? [deIso(st.date)] : Array.from({ length: 6 }, (_, i) => ajJ(deIso(st.date), i * (st.repetition === "bihebdo" ? 14 : 7))).filter(d => !st.repetition_fin || iso(d) <= st.repetition_fin);
+      for (const d of jours) for (const o of DATA.reservations)
+        if (o.id !== st.id && o.salle === st.salle && aLieu(o, d) && minutes(o.debut) < minutes(st.fin) && minutes(o.fin) > minutes(st.debut)) {
+          dire(`<div class="conflit">⚠️ ${esc(salle(st.salle).nom)} déjà occupée le ${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} par <b>${esc(o.qui)}</b> (${esc(o.debut)}–${esc(o.fin)}).</div>`);
+          return false;
+        }
+      dire(""); return true;
+    }
+    async function enregistrer() {
+      lireF();
+      if (!st.qui) { dire(`<div class="conflit">Indiquez pour qui est la réservation.</div>`); q("#f-qui").focus(); return; }
+      if (!verifier()) return;
+      const b = q('[data-a="ok"]'); b.disabled = true; dire("Enregistrement…");
+      try {
+        const j = await api("reserver", { reservation: st });
+        const i = DATA.reservations.findIndex(x => x.id === j.reservation.id);
+        if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation);
+        if (st.qui && !DATA.qui.includes(st.qui)) DATA.qui.push(st.qui);
+        f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
+      } catch (e) { b.disabled = false; dire(`<div class="conflit">${esc(e.message)}</div>`); }
+    }
+    async function supprimer(date) {
+      if (!confirmer) { confirmer = date || "tout"; dire(`Confirmez : touchez de nouveau le bouton pour ${date ? "retirer cette date" : "supprimer " + (st.repetition !== "aucune" ? "toute la série" : "la réservation")}.`, "err"); return; }
+      try {
+        await api("supprimer", date ? { id: st.id, date } : { id: st.id });
+        const r0 = DATA.reservations.find(x => x.id === st.id);
+        if (date) r0.exceptions = [r0.exceptions, date].filter(Boolean).join(","); else DATA.reservations = DATA.reservations.filter(x => x.id !== st.id);
+        f.fermer(); rendre(); toast(date ? "Date retirée de la série." : "Réservation supprimée.");
+      } catch (e) { dire(`<div class="conflit">${esc(e.message)}</div>`); }
+    }
+    let confirmer = null;
+    dessiner();
+  }
+
+  /* ── Salle : ajout et modification (gestion) ── */
+  function ficheSalle(s) {
+    const st = s ? Object.assign({}, s) : { id: "", nom: "", lieu: "", capacite: "", equipements: "", description: "", louable: "non", couleur: COULEURS[DATA.salles.length % COULEURS.length], photo: "" };
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    let confirmer = false;
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>${s ? "Modifier la salle" : "Nouvelle salle"}</h2>`
+        + `<label class="champ"><span>Nom</span><input type="text" id="s-nom" maxlength="60" value="${esc(st.nom)}" placeholder="ex. Salle des fêtes"></label>`
+        + `<label class="champ"><span>Lieu</span><input type="text" id="s-lieu" maxlength="160" value="${esc(st.lieu)}" placeholder="ex. Espace Pierre Mendès France"></label>`
+        + `<label class="case"><input type="checkbox" id="s-louable"${st.louable === "oui" ? " checked" : ""}> Louable (habitants, entreprises)</label>`
+        + `<label class="champ"><span>Capacité</span><input type="text" id="s-cap" maxlength="120" value="${esc(st.capacite)}" placeholder="ex. 280 pers. debout, 200 assises"></label>`
+        + `<label class="champ"><span>Équipements (séparés par ;)</span><input type="text" id="s-eq" maxlength="300" value="${esc(st.equipements)}" placeholder="Cuisine équipée; Parking; Sono"></label>`
+        + `<label class="champ"><span>Description</span><input type="text" id="s-desc" maxlength="300" value="${esc(st.description)}"></label>`
+        + `<label class="champ"><span>Photo (adresse https:// d'une image, facultatif)</span><input type="url" id="s-photo" maxlength="400" value="${esc(st.photo)}" placeholder="https://…"></label>`
+        + `<div class="champ"><span>Couleur au planning</span><div class="coul-l">${COULEURS.map(c => `<button type="button" data-c="${c}" class="${st.couleur === c ? "on" : ""}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join("")}</div></div>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button>${s ? `<button type="button" class="btn dang" data-a="sup">${confirmer ? "Oui, supprimer" : "Supprimer"}</button>` : ""}<button type="button" class="btn prim" data-a="ok">${s ? "Enregistrer" : "Ajouter la salle"}</button></div>`;
+      box.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { lireS(); st.couleur = b.dataset.c; dessiner(); });
+      q('[data-a="x"]').onclick = f.fermer;
+      q('[data-a="ok"]').onclick = async () => {
+        lireS(); if (!st.nom) return dessiner("Donnez un nom à la salle.", "err");
+        try { const j = await api("salle", { salle: st }); const i = DATA.salles.findIndex(x => x.id === j.salle.id); if (i >= 0) DATA.salles[i] = j.salle; else DATA.salles.push(j.salle); f.fermer(); rendre(); }
+        catch (e) { dessiner(e.message, "err"); }
+      };
+      const sp = q('[data-a="sup"]');
+      if (sp) sp.onclick = async () => {
+        lireS(); if (!confirmer) { confirmer = true; return dessiner("Touchez « Oui, supprimer » pour confirmer. Les réservations passées restent dans l'historique.", "err"); }
+        try { await api("salle", { salle: { id: st.id, supprimer: true } }); DATA.salles = DATA.salles.filter(x => x.id !== st.id); f.fermer(); rendre(); }
+        catch (e) { confirmer = false; dessiner(e.message, "err"); }
+      };
+    }
+    function lireS() { st.nom = q("#s-nom").value.trim(); st.lieu = q("#s-lieu").value.trim(); st.louable = q("#s-louable").checked ? "oui" : "non"; st.capacite = q("#s-cap").value.trim(); st.equipements = q("#s-eq").value.trim(); st.description = q("#s-desc").value.trim(); st.photo = q("#s-photo").value.trim(); }
+    dessiner();
+  }
+
+  /* ── Menu ── */
+  function menu() {
+    const f = fenetre(`<h2>${esc(document.title)}</h2><p class="sous">${esc($("t-qui").textContent)}</p>`
+      + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
+      + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
+      + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
+      + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
+      + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
+      + `<p class="par-detail" style="text-align:center">Version ${esc(VERSION || "—")} · <a href="#" data-m="verif" style="color:inherit">vérifier les mises à jour</a></p>`);
+    const box = f.querySelector(".fen"), dire = (t, c) => { const m = box.querySelector(".msg"); m.textContent = t; m.className = "msg " + (c || ""); };
+    box.querySelector('[data-m="fermer"]').onclick = f.fermer;
+    box.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => {
+      const t = b.dataset.theme; ecrire("pav-salles-theme", t);
+      if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+      box.querySelectorAll("[data-theme]").forEach(x => x.classList.toggle("on", x === b));
+    });
+    box.querySelector('[data-m="verif"]').onclick = async ev => {
+      ev.preventDefault(); dire("Vérification…");
+      const v = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => j && j.version).catch(() => null);
+      if (!v) return dire("Vérification impossible pour le moment.", "err");
+      if (v === VERSION) return dire("L'appli est à jour.", "bon");
+      dire("Nouvelle version : mise à jour…");
+      await Promise.all(["index.html", "salles.js", "mock.js"].map(x => fetch(x, { cache: "reload" }).catch(() => null)));
+      location.replace(location.pathname + "?maj=" + Date.now() + location.hash);
+    };
+    box.querySelector('[data-m="moncode"]').onclick = () => { f.fermer(); monCode(); };
+    box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
+    box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-salles-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisissez un code d'accès pour revenir."); };
+  }
+  function monCode() {
+    const f = fenetre(""), box = f.querySelector(".fen");
+    const lien = location.origin + location.pathname + "#code=" + encodeURIComponent(CODE);
+    let voir = false;
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>Mon code d'accès</h2><p class="sous">${esc(SESSION && SESSION.nom ? SESSION.nom + " — " : "")}le code remis par la mairie.</p>`
+        + `<div class="etq" style="justify-content:space-between"><b style="font:600 1.15rem var(--font-mono);letter-spacing:.06em">${esc(voir ? CODE : "••••••" + CODE.slice(-2))}</b><button type="button" class="btn" data-c="voir">${voir ? "Masquer" : "Afficher"}</button></div>`
+        + `<div style="text-align:center;margin:12px 0 4px"><svg id="c-qr" role="img" aria-label="QR code personnel" style="width:200px;height:200px;background:#fff;border-radius:12px;padding:8px;border:1px solid var(--line)"></svg></div>`
+        + `<p class="sous" style="text-align:center">À scanner avec un autre appareil : l'appli s'y ouvre déjà connectée. Ce QR vaut accès : gardez-le pour vous.</p>`
+        + `<label class="champ"><span>Changer de code</span><input type="text" id="c-nouveau" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-c="copier">Copier mon lien</button><button type="button" class="btn prim" data-c="changer">Changer de code</button><button type="button" class="btn" data-c="fermer">Fermer</button></div>`;
+      import("./qr.js").then(m => { if (!m.dessiner(box.querySelector("#c-qr"), lien)) throw 0; })
+        .catch(() => { const s = box.querySelector("#c-qr"); if (s) s.replaceWith(Object.assign(document.createElement("p"), { className: "vide", textContent: "QR indisponible : utilisez « Copier mon lien »." })); });
+      box.querySelector('[data-c="voir"]').onclick = () => { voir = !voir; dessiner(); };
+      box.querySelector('[data-c="fermer"]').onclick = f.fermer;
+      box.querySelector('[data-c="copier"]').onclick = async () => { try { await navigator.clipboard.writeText(lien); dessiner("Lien copié : il contient votre code.", "bon"); } catch { dessiner("Copie impossible : " + lien); } };
+      box.querySelector('[data-c="changer"]').onclick = () => { const n = box.querySelector("#c-nouveau").value.trim().toUpperCase(); if (!n) return dessiner("Saisissez le nouveau code.", "err"); f.fermer(); entrer(n); };
+    }
+    dessiner();
+  }
+
+  /* ── Événements ── */
+  $("b-menu").onclick = menu;
+  $("b-ajout").onclick = () => fiche(null, { date: iso(REF) });
+  $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
+  $("b-prec").onclick = () => { REF = ajJ(REF, VUE === "jour" ? -1 : -7); charger(false); };
+  $("b-suiv").onclick = () => { REF = ajJ(REF, VUE === "jour" ? 1 : 7); charger(false); };
+  document.querySelectorAll("[data-vue]").forEach(b => b.onclick = () => { VUE = b.dataset.vue; ecrire("salles-vue", VUE); rendre(); });
+  document.querySelectorAll("[data-ong]").forEach(b => b.onclick = () => { ONG = b.dataset.ong; rendre(); });
+  $("puces").addEventListener("click", e => {
+    const b = e.target.closest("[data-masque]"); if (!b) return; const id = b.dataset.masque;
+    if (MASQUE.has(id)) MASQUE.delete(id); else if (DATA.salles.length - MASQUE.size > 1) MASQUE.add(id);
+    ecrire("salles-masquees", JSON.stringify([...MASQUE])); rendre();
+  });
+  $("vue").addEventListener("click", e => {
+    const rb = e.target.closest("[data-r]"), col = e.target.closest(".col");
+    if (rb) { const r = DATA.reservations.find(x => x.id === rb.dataset.r); if (r) fiche(r, { date: col && col.dataset.d }); return; }
+    if (col && gestion()) {
+      const hh = parseFloat(getComputedStyle(col).getPropertyValue("--heure")) || 52, y = e.clientY - col.getBoundingClientRect().top;
+      const m = Math.min(Math.round(y / hh * 2) * 30 + H0 * 60, 23 * 60);
+      fiche(null, { salle: col.dataset.s || undefined, date: col.dataset.d, debut: p2(Math.floor(m / 60)) + ":" + p2(m % 60) });
+    }
+  });
+  $("liste-salles").addEventListener("click", e => { const b = e.target.closest("[data-sedit]"); if (b && gestion()) ficheSalle(DATA.salles.find(s => s.id === b.dataset.sedit) || null); });
+  $("code-ok").onclick = () => entrer($("code-in").value);
+  $("code-in").addEventListener("keydown", e => { if (e.key === "Enter") entrer($("code-in").value); });
+  addEventListener("hashchange", () => { const avant = lire("pav-salles-code"); lireCodeAdresse(); const ap = lire("pav-salles-code"); if (ap && ap !== avant) entrer(ap); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && SESSION) charger(true); });
+
+  /* ── Démarrage : réglages de la commune (couleur principale, couleur du pourtour), comme l'agenda ── */
+  (async function demarrer() {
+    lireCodeAdresse();
+    if (window.PAV_SALLES_CONF) CONF = window.PAV_SALLES_CONF;
+    else try { CONF = await fetch("config.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : {}); } catch { CONF = {}; }
+    DEMO = /[?&#]demo\b/.test(location.href) || CONF.demo === true || (!endpoint() && typeof window.PAV_SALLES_DEMO === "function");
+    if (DEMO && !CONF.commune && window.PAV_SALLES_DEMO_CONF) CONF = window.PAV_SALLES_DEMO_CONF;
+    if (DEMO) { $("demo").hidden = false; if (!lire("pav-salles-code")) ecrire("pav-salles-code", "DEMO-GESTION"); }
+    const nom = (CONF.commune && CONF.commune.nom) || "";
+    const titre = (CONF.salles && CONF.salles.titre) || (nom ? "Salles — " + nom : "Salles de la commune");
+    $("t-commune").textContent = titre; document.title = titre;
+    if (/^#[0-9a-f]{6}$/i.test(P("couleur") || "")) {
+      document.documentElement.style.setProperty("--brand", P("couleur"));
+      const h = P("couleur").slice(1), lum = [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16) / 255).map(c => c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4));
+      document.documentElement.style.setProperty("--brand-ink", (.2126 * lum[0] + .7152 * lum[1] + .0722 * lum[2]) > .4 ? "#14201A" : "#FFFFFF");
+    }
+    { const m = document.querySelector('meta[name="theme-color"]'), cadre = P("couleur_cadre"); if (m) m.content = /^#[0-9a-f]{6}$/i.test(cadre || "") ? cadre : "#E8B000"; }
+    if (P("logo")) { const i = document.createElement("img"); i.src = P("logo"); i.alt = ""; i.className = "logo"; i.onerror = () => i.remove(); $("t-commune").parentNode.before(i); }
+    if (VUE !== "jour" && VUE !== "semaine") VUE = "jour";
+    const c = lire("pav-salles-code");
+    if (c) entrer(c); else ecranCode();
+    surveillerVersion();
+    if ("serviceWorker" in navigator && !DEMO) navigator.serviceWorker.register("sw.js").catch(() => {});
+    INSTALL.demarrer();
+  })();
+
+  /* ── Installation (téléphone, ordinateur) ── */
+  const INSTALL = (() => {
+    const b = $("inst"), txt = $("inst-txt"), ok = $("inst-ok"), non = $("inst-non");
+    const installe = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const mobile = matchMedia("(max-width: 640px)").matches || /android|iphone|ipad/i.test(navigator.userAgent);
+    let invite = null;
+    const B = s => `<b style="display:inline">${s}</b>`;
+    function preparer(manuel) {
+      non.textContent = manuel ? "Fermer" : "Plus tard";
+      if (installe) { txt.innerHTML = "L'appli est déjà installée sur cet appareil : ouvrez-la depuis son icône."; ok.textContent = "J'ai compris"; }
+      else if (invite) { txt.textContent = mobile ? "Une icône sur l'écran d'accueil : l'appli s'ouvre en plein écran." : "Une icône sur le bureau : l'appli s'ouvre dans sa propre fenêtre."; ok.textContent = "Installer"; }
+      else if (ios) { txt.innerHTML = "Touchez " + B("Partager") + " (le carré avec une flèche ⬆️) en bas de Safari, puis " + B("« Sur l'écran d'accueil »") + "."; ok.textContent = "J'ai compris"; }
+      else { txt.innerHTML = mobile ? "Menu du navigateur (" + B("⋮") + ") puis " + B("« Ajouter à l'écran d'accueil »") + "." : "Dans Chrome ou Edge : l'icône " + B("Installer") + " à droite de la barre d'adresse."; ok.textContent = "J'ai compris"; }
+    }
+    function ouvrir(manuel) { preparer(manuel); b.hidden = false; }
+    function demarrer() {
+      if (DEMO) return;
+      addEventListener("beforeinstallprompt", e => {
+        e.preventDefault(); invite = e;
+        if (!b.hidden) preparer(non.textContent === "Fermer");
+        else if (!installe && Date.now() - (Number(lire("salles-install-plus-tard")) || 0) > 3 * 864e5) setTimeout(() => { if (SESSION) ouvrir(false); }, 3000);
+      });
+      addEventListener("appinstalled", () => { b.hidden = true; invite = null; });
+      ok.onclick = () => {
+        if (!invite || installe) { b.hidden = true; return; }
+        invite.prompt();
+        (invite.userChoice || Promise.resolve({})).then(c => { b.hidden = true; invite = null; if (!c || c.outcome !== "accepted") ecrire("salles-install-plus-tard", String(Date.now())); });
+      };
+      non.onclick = () => { b.hidden = true; if (non.textContent !== "Fermer") ecrire("salles-install-plus-tard", String(Date.now())); };
+    }
+    return { ouvrir, demarrer };
+  })();
+
+  /* ── Nouvelle version (version.json, écrit à chaque diffusion) : bandeau « Mettre à jour ». ── */
+  function surveillerVersion() {
+    let vue = null, affiche = false;
+    const lireV = () => fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => j && j.version ? String(j.version) : null).catch(() => null);
+    const verifier = async () => {
+      if (affiche || document.hidden) return;
+      const v = await lireV(); if (!v) return;
+      if (vue === null) { vue = v; VERSION = v; return; }
+      if (v === vue) return;
+      affiche = true;
+      const b = document.createElement("div"); b.className = "maj"; b.setAttribute("role", "alert");
+      b.innerHTML = `🆕 Nouvelle version de l'appli disponible.<button type="button">Mettre à jour maintenant</button>`;
+      b.querySelector("button").onclick = async () => {
+        b.querySelector("button").disabled = true;
+        await Promise.all(["index.html", "salles.js", "mock.js", "manifest.webmanifest"].map(f => fetch(f, { cache: "reload" }).catch(() => null)));
+        location.replace(location.pathname + "?maj=" + Date.now() + location.hash);
+      };
+      document.body.appendChild(b);
+    };
+    verifier(); setInterval(verifier, 60 * 1000);
+    document.addEventListener("visibilitychange", verifier); addEventListener("focus", verifier);
+  }
+})();
