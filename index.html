@@ -256,6 +256,7 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .pic { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; display: inline-grid; place-items: center; flex: none; color: #fff; font-weight: 700; font-size: .85rem; background: var(--c, var(--brand)); box-shadow: 0 0 0 3px var(--c, var(--brand)); }
 .puce .pic, .sch .pic { width: 26px; height: 26px; box-shadow: none; font-size: .7rem; }
 .grille-w { max-width: 80rem; margin: 0 auto; padding: 0 14px 90px; }
+.grille-w:has(> .grille) { padding-bottom: 0; }
 .grille { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: auto; max-height: calc(100vh - 190px); }
 .tete, .corps { display: grid; }
 .tete { position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--line); }

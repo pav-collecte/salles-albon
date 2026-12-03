@@ -204,8 +204,19 @@
     } else {
       $("vue").innerHTML = grille(Array.from({ length: 7 }, (_, i) => { const d = ajJ(l, i); return colDuJour(d, `${JOURS[d.getDay()]} <b style="font-size:1.05rem">${d.getDate()}</b>`); }), 96);
     }
+    ajusterGrille();
     const g = document.querySelector(".grille"); if (g && !g.dataset.vu) { g.dataset.vu = 1; g.scrollTop = (8 - H0) * parseFloat(getComputedStyle(g).getPropertyValue("--heure") || 52) - 12; }   // « 08:00 » lisible sous l'en-tête
   }
+  /* La grille tient dans l'écran : un seul défilement (celui de la grille), la page ne bouge pas,
+     l'en-tête des jours ne passe pas sous la barre du haut. */
+  function ajusterGrille() {
+    const g = document.querySelector(".grille"); if (!g) return;
+    if (window.scrollY) window.scrollTo(0, 0);   // retour en haut (venant d'une liste défilée)
+    const h = (window.visualViewport ? visualViewport.height : innerHeight) - g.getBoundingClientRect().top - 10;
+    g.style.maxHeight = Math.max(260, Math.floor(h)) + "px";
+  }
+  addEventListener("resize", () => { if (ONG === "planning") ajusterGrille(); });
+  if (window.visualViewport) visualViewport.addEventListener("resize", () => { if (ONG === "planning") ajusterGrille(); });
   function rendreSalles() {
     $("liste-salles").innerHTML = `<div class="cartes">${DATA.salles.map(s => `<article class="carte" style="--c:${couleur(s)}"><div class="ban">${pic(s)}</div><div class="in">
       <h3>${esc(s.nom)}</h3>${s.lieu ? `<div class="sous" style="margin:0">${esc(s.lieu)}</div>` : ""}
