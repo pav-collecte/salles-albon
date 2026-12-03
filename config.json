@@ -1,0 +1,13 @@
+{
+  "commune": {
+    "id": "albon",
+    "nom": "Albon"
+  },
+  "salles": {
+    "endpoint": "https://n8n.srv1040760.hstgr.cloud/webhook/pav-salles",
+    "titre": "Réservation salles — Albon",
+    "couleur": "#1F3A2E",
+    "couleur_cadre": "#E8B000",
+    "logo": ""
+  }
+}
