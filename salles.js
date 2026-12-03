@@ -268,8 +268,9 @@
     }
     if (!gestion()) return;
     const nv = !r;
-    const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || "18:00", fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "" };
-    if (!st.fin) { const m = Math.min(minutes(st.debut) + 120, 23 * 60 + 59); st.fin = p2(Math.floor(m / 60)) + ":" + p2(m % 60); }
+    const hDef = /^\d{2}:\d{2}$/.test(P("heure_debut") || "") ? P("heure_debut") : "18:00", dDef = Number(P("duree_min")) || 120;   // réglages de la commune
+    const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || hDef, fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "" };
+    if (!st.fin) { const m = Math.min(minutes(st.debut) + dDef, 23 * 60 + 59); st.fin = p2(Math.floor(m / 60)) + ":" + p2(m % 60); }
     const f = fenetre(""), box = f.querySelector(".fen");
     function dessiner() {
       box.innerHTML = `<h2>${nv ? "Nouvelle réservation" : "Réservation"}</h2>`
@@ -518,6 +519,9 @@
     }
     { const m = document.querySelector('meta[name="theme-color"]'), cadre = P("couleur_cadre"); if (m) m.content = /^#[0-9a-f]{6}$/i.test(cadre || "") ? cadre : "#E8B000"; }
     if (P("logo")) { const i = document.createElement("img"); i.src = P("logo"); i.alt = ""; i.className = "logo"; i.onerror = () => i.remove(); $("t-commune").parentNode.before(i); }
+    /* Réglages de la commune (console → Salles → Réglages) : vue et affichage à l'ouverture, tant que la personne n'a pas choisi sur cet appareil. */
+    if (!lire("salles-vue")) VUE = (ETROIT.matches ? P("vue_mobile") : P("vue_bureau")) || "jour";
+    if (!lire("salles-mode") && P("affichage") === "chevauchement") MODE = "chevauchement";
     if (VUE !== "jour" && VUE !== "semaine") VUE = "jour";
     const c = lire("pav-salles-code");
     if (c) entrer(c); else ecranCode();
