@@ -160,7 +160,7 @@
     return `<div class="grille"><div class="entete"><div class="tete" style="grid-template-columns:${tpl}"><div></div>${cols.map(c => `<div>${c.tete}</div>`).join("")}</div>${jour}</div>`
       + `<div class="corps" style="grid-template-columns:${tpl}"><div class="heures">${Array.from({ length: H1 - H0 }, (_, i) => `<div>${i ? p2(H0 + i) + ":00" : ""}</div>`).join("")}</div>`
       + cols.map(c => `<div class="col${c.auj ? " auj" : ""}${gestion() ? "" : " lect"}" data-d="${c.d}" data-s="${esc(c.s || "")}" style="height:calc(${H1 - H0} * var(--heure))">${c.blocs}`
-        + (c.auj && nowTop > 0 && nowTop < H1 - H0 ? `<div class="maint" style="top:calc(${nowTop} * var(--heure))"></div>` : "") + `</div>`).join("")
+        + ((c.auj || c.maint) && nowTop > 0 && nowTop < H1 - H0 ? `<div class="maint" style="top:calc(${nowTop} * var(--heure))"></div>` : "") + `</div>`).join("")
       + `</div></div>`;
   }
   function rendre() {
@@ -185,7 +185,7 @@
     if (VUE === "jour") {
       const d = iso(REF);
       $("vue").innerHTML = grille(vis.map(s => { const l2 = duJour(REF, s.id);
-        return { d, s: s.id, auj: d === aujIso, tete: `${pic(s)}${esc(s.nom)}`,
+        return { d, s: s.id, auj: false, maint: d === aujIso, tete: `${pic(s)}${esc(s.nom)}`,   // fond blanc : toutes les colonnes sont le même jour
           journee: l2.filter(journee).map(r => bandeau(r, s, d)).join(""), blocs: l2.filter(r => !journee(r)).map(r => bloc(r, s)).join("") }; }), 118);
     } else {
       $("vue").innerHTML = grille(Array.from({ length: 7 }, (_, i) => {
