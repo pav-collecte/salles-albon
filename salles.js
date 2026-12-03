@@ -4,7 +4,8 @@
    - Réservations lues et écrites à la demande via n8n (webhook pav-salles), dans le classeur de la commune.
    - La liste des salles est partagée avec l'agenda de la mairie quand la commune a les deux applis.
    - Une colonne par salle (vue Jour), ou les 7 jours (vue Semaine) ; pas de double réservation.
-   - Téléphone en portrait : listes (une carte par salle ou par jour), journées entières en tête. */
+   - Vue Jour (maquette) : une colonne par salle, défilement horizontal sur téléphone ; journées entières en bandeau.
+   - Téléphone en portrait, vue Semaine : une carte par jour, en liste. */
 (function () {
   "use strict";
   const $ = id => document.getElementById(id);
@@ -170,18 +171,13 @@
     const vis = DATA.salles.filter(s => !MASQUE.has(s.id));
     $("puces").innerHTML = DATA.salles.length > 1 ? DATA.salles.map(s => `<button type="button" class="puce${MASQUE.has(s.id) ? " off" : ""}" data-masque="${esc(s.id)}" aria-pressed="${!MASQUE.has(s.id)}">${pic(s)}${esc(s.nom)}</button>`).join("") : "";
     if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans l'onglet « Salles »." : ""}</p>`; return; }
-    if (ETROIT.matches) {
-      if (VUE === "jour") {
-        const d = iso(REF);
-        $("vue").innerHTML = liste(vis.map(s => { const l2 = duJour(REF, s.id).sort(parHeure);
-          return { d, s: s.id, auj: false, tete: `${pic(s)}<b>${esc(s.nom)}</b>`, lignes: l2.map(r => ligne(r, s, d)).join(""), vide: "Libre toute la journée" }; }));
-      } else {
-        $("vue").innerHTML = liste(Array.from({ length: 7 }, (_, i) => {
-          const d = ajJ(l, i), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
-          return { d: iso(d), auj: iso(d) === aujIso, tete: `<b>${esc(maj(fr(d, { weekday: "long", day: "numeric", month: "long" })))}</b>`,
-            lignes: l2.map(r => ligne(r, salle(r.salle), iso(d), true)).join(""), vide: "Aucune réservation" };
-        }));
-      }
+    /* Téléphone en portrait, vue Semaine : 7 colonnes seraient trop étroites (réservations serrées côte à côte) → une carte par jour. */
+    if (ETROIT.matches && VUE === "semaine") {
+      $("vue").innerHTML = liste(Array.from({ length: 7 }, (_, i) => {
+        const d = ajJ(l, i), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
+        return { d: iso(d), auj: iso(d) === aujIso, tete: `<b>${esc(maj(fr(d, { weekday: "long", day: "numeric", month: "long" })))}</b>`,
+          lignes: l2.map(r => ligne(r, salle(r.salle), iso(d), true)).join(""), vide: "Aucune réservation" };
+      }));
       return;
     }
     if (VUE === "jour") {
