@@ -61,7 +61,28 @@ button { cursor: pointer; }
 
 /* ── Barre de navigation ── */
 .nav { max-width: 72rem; margin: 0 auto; padding: 10px 14px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.nav h1 { font: 600 1.35rem var(--font-label); margin: 0 auto 0 4px; min-width: 10ch; }
+.nav h1 { font: 600 1.35rem var(--font-label); margin: 0; min-width: 10ch; }
+.nav { position: relative; }
+.periode-b { appearance: none; border: 0; background: none; color: inherit; display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 0 4px; padding: 4px 8px; border-radius: 10px; cursor: pointer; text-align: left; }
+.periode-b:hover, .periode-b[aria-expanded="true"] { background: var(--soft); }
+.cal-ic { font-size: .9rem; color: var(--muted); }
+/* Mini-calendrier du mois : aller d'un clic à n'importe quel jour (comme dans Teamup) */
+.mini { position: absolute; z-index: 20; top: 100%; left: 14px; margin-top: 4px; width: 296px; max-width: calc(100vw - 28px); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.22); padding: 10px; }
+.mini[hidden] { display: none; }
+.mini-t { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.mini-t b { flex: 1; text-align: center; font: 600 1rem var(--font-label); }
+.mini-t button { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; width: 34px; height: 32px; font-size: 1rem; cursor: pointer; }
+.mini-g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.mini-g .js { font-size: .7rem; color: var(--muted); padding: 2px 0; }
+.mini-g button { appearance: none; border: 0; background: none; color: var(--ink); border-radius: 8px; height: 36px; font-size: .9rem; cursor: pointer; position: relative; }
+.mini-g button:hover { background: var(--soft); }
+.mini-g button.hors { color: var(--muted); opacity: .55; }
+.mini-g button.auj { box-shadow: inset 0 0 0 2px var(--today); font-weight: 700; }
+.mini-g button.sel { background: var(--brand); color: var(--brand-ink); font-weight: 700; }
+.mini-g button.sem { background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.mini-g button.occ::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: currentColor; opacity: .6; }
+.mini-p { display: flex; justify-content: center; margin-top: 6px; }
+.mini-p button { appearance: none; border: 0; background: none; color: var(--brand); font-weight: 600; cursor: pointer; padding: 6px 10px; border-radius: 8px; }
 .vues { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
 .vues button { appearance: none; border: 0; background: transparent; padding: 8px 11px; font-weight: 600; font-size: .88rem; }
 .vues button + button { border-left: 1px solid var(--line); }
@@ -319,7 +340,8 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
       <button type="button" class="btn ico" id="b-prec" aria-label="Période précédente">‹</button>
       <button type="button" class="btn ico" id="b-suiv" aria-label="Période suivante">›</button>
       <button type="button" class="btn" id="b-auj">Aujourd'hui</button>
-      <h1 id="periode"></h1>
+      <button type="button" class="periode-b" id="b-periode" aria-haspopup="dialog" aria-expanded="false" title="Choisir un jour dans le calendrier"><h1 id="periode"></h1><span class="cal-ic" aria-hidden="true">▾</span></button>
+      <div class="mini" id="mini" hidden></div>
       <div class="vues" role="tablist"><button type="button" data-vue="jour">Jour</button><button type="button" data-vue="semaine">Semaine</button></div>
     </div>
     <div class="puces" id="puces"></div>

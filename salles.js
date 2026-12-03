@@ -114,7 +114,9 @@
 
   /* ── Chargement ── */
   async function charger(force) {
-    const l = lundi(REF), du = iso(ajJ(l, -14)), au = iso(ajJ(l, 21));
+    /* Trois semaines autour, et tout le mois affiché (points du mini-calendrier). */
+    const l = lundi(REF), m0 = lundi(new Date(REF.getFullYear(), REF.getMonth(), 1, 12));
+    const du = iso(m0 < ajJ(l, -14) ? m0 : ajJ(l, -14)), au = iso(ajJ(m0, 41) > ajJ(l, 21) ? ajJ(m0, 41) : ajJ(l, 21));
     rendre();
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
@@ -390,6 +392,42 @@
     }
     dessiner();
   }
+
+  /* ── Mini-calendrier du mois (titre de la période) : aller d'un clic à un jour ── */
+  let MOIS = null;
+  function miniCal() {
+    const m = $("mini"), a = MOIS.getFullYear(), mo = MOIS.getMonth(), aujI = iso(new Date()), sel = iso(REF);
+    const debut = lundi(new Date(a, mo, 1, 12)), lun = iso(lundi(REF)), dim = iso(ajJ(lundi(REF), 6));
+    let h = `<div class="mini-t"><button type="button" data-mm="-1" aria-label="Mois précédent">‹</button><b>${esc(maj(fr(new Date(a, mo, 1, 12), { month: "long", year: "numeric" })))}</b><button type="button" data-mm="1" aria-label="Mois suivant">›</button></div><div class="mini-g">`
+      + ["L", "M", "M", "J", "V", "S", "D"].map(j => `<span class="js">${j}</span>`).join("");
+    for (let i = 0; i < 42; i++) {
+      const d = ajJ(debut, i), di = iso(d);
+      if (i === 35 && d.getMonth() !== mo) break;
+      const occ = di >= CHARGE.du && di <= CHARGE.au && DATA.reservations.some(r => !MASQUE.has(r.salle) && aLieu(r, d));
+      const cl = [d.getMonth() !== mo ? "hors" : "", di === aujI ? "auj" : "", VUE === "jour" ? (di === sel ? "sel" : "") : (di >= lun && di <= dim ? "sem" : ""), occ ? "occ" : ""].filter(Boolean).join(" ");
+      h += `<button type="button" class="${cl}" data-md="${di}" aria-label="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))}">${d.getDate()}</button>`;
+    }
+    m.innerHTML = h + `</div><div class="mini-p"><button type="button" data-md="${aujI}">Aujourd'hui</button></div>`;
+  }
+  function ouvrirMini(ouvrir) {
+    const m = $("mini"), b = $("b-periode");
+    if (ouvrir === undefined) ouvrir = m.hidden;
+    m.hidden = !ouvrir; b.setAttribute("aria-expanded", String(ouvrir));
+    if (ouvrir) {
+      MOIS = new Date(REF.getFullYear(), REF.getMonth(), 1, 12); miniCal();
+      const nav = b.parentNode, x = Math.min(b.offsetLeft, Math.max(14, nav.clientWidth - m.offsetWidth - 14));   // sous le titre, sans déborder
+      m.style.left = x + "px"; m.style.top = (b.offsetTop + b.offsetHeight) + "px";
+    }
+  }
+  $("b-periode").onclick = e => { e.stopPropagation(); ouvrirMini(); };
+  $("mini").addEventListener("click", e => {
+    e.stopPropagation();
+    const mm = e.target.closest("[data-mm]"), md = e.target.closest("[data-md]");
+    if (mm) { MOIS = new Date(MOIS.getFullYear(), MOIS.getMonth() + Number(mm.dataset.mm), 1, 12); miniCal(); return; }
+    if (md) { REF = deIso(md.dataset.md); ouvrirMini(false); charger(false); }
+  });
+  document.addEventListener("click", e => { if (!$("mini").hidden && !e.target.closest("#mini")) ouvrirMini(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("mini").hidden) ouvrirMini(false); });
 
   /* ── Événements ── */
   $("b-menu").onclick = menu;
