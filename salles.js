@@ -3,7 +3,8 @@
      coché dans la console (consultation, ou gestion), à chaque appel.
    - Réservations lues et écrites à la demande via n8n (webhook pav-salles), dans le classeur de la commune.
    - La liste des salles est partagée avec l'agenda de la mairie quand la commune a les deux applis.
-   - Une colonne par salle (vue Jour), ou les 7 jours (vue Semaine) ; pas de double réservation. */
+   - Une colonne par salle (vue Jour), ou les 7 jours (vue Semaine) ; pas de double réservation.
+   - Téléphone en portrait : listes (une carte par salle ou par jour), journées entières en tête. */
 (function () {
   "use strict";
   const $ = id => document.getElementById(id);
@@ -124,6 +125,25 @@
   }
 
   /* ── Rendu ── */
+  /* Journée entière (00:00–24:00, reprise Teamup par exemple) : bandeau en tête, jamais un bloc de 24 h. */
+  const journee = r => minutes(r.debut) === 0 && (minutes(r.fin) === 0 || minutes(r.fin) >= 23 * 60 + 59);
+  const parHeure = (a, b) => (journee(b) - journee(a)) || minutes(a.debut) - minutes(b.debut);
+  const ETROIT = matchMedia("(max-width: 640px)");
+  const detail = r => [r.objet, r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", r.option === "oui" ? "option" : ""].filter(Boolean).map(esc).join(" · ");
+  function bandeau(r, s, d, avecSalle) {
+    return `<button type="button" class="jbande${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${d}" style="background-color:${couleur(s)}" title="Journée entière">`
+      + `<b>${esc(r.qui)}</b>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}</button>`;
+  }
+  /* Téléphone en portrait : une carte par salle (jour) ou par jour (semaine), réservations en liste : rien ne se chevauche. */
+  function ligne(r, s, d, avecSalle) {
+    return `<button type="button" class="ligne" data-r="${esc(r.id)}" data-d="${d}"><span class="h">${journee(r) ? "Journée<br>entière" : esc(r.debut) + "<br>" + esc(r.fin)}</span>`
+      + `<span class="c" style="--c:${couleur(s)}"><b>${esc(r.qui)}</b>${avecSalle ? `<small class="sal"><i style="background:${couleur(s)}"></i>${esc(s.nom)}</small>` : ""}${detail(r) ? `<small>${detail(r)}</small>` : ""}</span></button>`;
+  }
+  function liste(cartes) {
+    return `<div class="jours">${cartes.map(c => `<section class="jour${c.auj ? " auj" : ""}"><div class="jour-t">${c.tete}`
+      + (gestion() ? `<button type="button" class="btn" data-nouv="1" data-d="${c.d}" data-s="${esc(c.s || "")}" aria-label="Réserver">＋</button>` : "") + `</div>`
+      + (c.lignes || `<p class="vide">${c.vide}</p>`) + `</section>`).join("")}</div>`;
+  }
   function bloc(r, s, extra, avecSalle) {
     const d0 = Math.max(minutes(r.debut), H0 * 60), d1 = Math.min(minutes(r.fin) || 24 * 60, H1 * 60);
     const top = (d0 - H0 * 60) / 60, h = Math.max((d1 - d0) / 60, .45);
@@ -133,7 +153,8 @@
   function grille(cols, large) {
     const tpl = `52px repeat(${cols.length}, minmax(${large}px, 1fr))`, auj = new Date();
     const nowTop = (auj.getHours() * 60 + auj.getMinutes() - H0 * 60) / 60;
-    return `<div class="grille"><div class="tete" style="grid-template-columns:${tpl}"><div></div>${cols.map(c => `<div>${c.tete}</div>`).join("")}</div>`
+    const jour = cols.some(c => c.journee) ? `<div class="jrang" style="grid-template-columns:${tpl}"><div class="jlib">Journée</div>${cols.map(c => `<div data-d="${c.d}">${c.journee || ""}</div>`).join("")}</div>` : "";
+    return `<div class="grille"><div class="entete"><div class="tete" style="grid-template-columns:${tpl}"><div></div>${cols.map(c => `<div>${c.tete}</div>`).join("")}</div>${jour}</div>`
       + `<div class="corps" style="grid-template-columns:${tpl}"><div class="heures">${Array.from({ length: H1 - H0 }, (_, i) => `<div>${i ? p2(H0 + i) + ":00" : ""}</div>`).join("")}</div>`
       + cols.map(c => `<div class="col${c.auj ? " auj" : ""}${gestion() ? "" : " lect"}" data-d="${c.d}" data-s="${esc(c.s || "")}" style="height:calc(${H1 - H0} * var(--heure))">${c.blocs}`
         + (c.auj && nowTop > 0 && nowTop < H1 - H0 ? `<div class="maint" style="top:calc(${nowTop} * var(--heure))"></div>` : "") + `</div>`).join("")
@@ -149,13 +170,30 @@
     const vis = DATA.salles.filter(s => !MASQUE.has(s.id));
     $("puces").innerHTML = DATA.salles.length > 1 ? DATA.salles.map(s => `<button type="button" class="puce${MASQUE.has(s.id) ? " off" : ""}" data-masque="${esc(s.id)}" aria-pressed="${!MASQUE.has(s.id)}">${pic(s)}${esc(s.nom)}</button>`).join("") : "";
     if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans l'onglet « Salles »." : ""}</p>`; return; }
+    if (ETROIT.matches) {
+      if (VUE === "jour") {
+        const d = iso(REF);
+        $("vue").innerHTML = liste(vis.map(s => { const l2 = duJour(REF, s.id).sort(parHeure);
+          return { d, s: s.id, auj: false, tete: `${pic(s)}<b>${esc(s.nom)}</b>`, lignes: l2.map(r => ligne(r, s, d)).join(""), vide: "Libre toute la journée" }; }));
+      } else {
+        $("vue").innerHTML = liste(Array.from({ length: 7 }, (_, i) => {
+          const d = ajJ(l, i), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
+          return { d: iso(d), auj: iso(d) === aujIso, tete: `<b>${esc(maj(fr(d, { weekday: "long", day: "numeric", month: "long" })))}</b>`,
+            lignes: l2.map(r => ligne(r, salle(r.salle), iso(d), true)).join(""), vide: "Aucune réservation" };
+        }));
+      }
+      return;
+    }
     if (VUE === "jour") {
-      $("vue").innerHTML = grille(vis.map(s => ({ d: iso(REF), s: s.id, auj: iso(REF) === aujIso, tete: `${pic(s)}${esc(s.nom)}`,
-        blocs: duJour(REF, s.id).map(r => bloc(r, s)).join("") })), 118);
+      const d = iso(REF);
+      $("vue").innerHTML = grille(vis.map(s => { const l2 = duJour(REF, s.id);
+        return { d, s: s.id, auj: d === aujIso, tete: `${pic(s)}${esc(s.nom)}`,
+          journee: l2.filter(journee).map(r => bandeau(r, s, d)).join(""), blocs: l2.filter(r => !journee(r)).map(r => bloc(r, s)).join("") }; }), 118);
     } else {
       $("vue").innerHTML = grille(Array.from({ length: 7 }, (_, i) => {
-        const d = ajJ(l, i), liste = duJour(d).filter(r => !MASQUE.has(r.salle)).sort((a, b) => minutes(a.debut) - minutes(b.debut));
+        const d = ajJ(l, i), tout = duJour(d).filter(r => !MASQUE.has(r.salle)), liste = tout.filter(r => !journee(r)).sort((a, b) => minutes(a.debut) - minutes(b.debut));
         return { d: iso(d), auj: iso(d) === aujIso, tete: `${JOURS[d.getDay()]} <b style="font-size:1.05rem">${d.getDate()}</b>`,
+          journee: tout.filter(journee).map(r => bandeau(r, salle(r.salle), iso(d), true)).join(""),
           blocs: liste.map(r => { const lot = liste.filter(o => minutes(o.debut) < minutes(r.fin) && minutes(o.fin) > minutes(r.debut)), n = lot.length, k = lot.indexOf(r);
             return bloc(r, salle(r.salle), n > 1 ? `left:calc(${k} * 100% / ${n} + 2px);right:auto;width:calc(100% / ${n} - 4px);` : "", true); }).join("") };
       }), 96);
@@ -371,8 +409,9 @@
     ecrire("salles-masquees", JSON.stringify([...MASQUE])); rendre();
   });
   $("vue").addEventListener("click", e => {
-    const rb = e.target.closest("[data-r]"), col = e.target.closest(".col");
-    if (rb) { const r = DATA.reservations.find(x => x.id === rb.dataset.r); if (r) fiche(r, { date: col && col.dataset.d }); return; }
+    const rb = e.target.closest("[data-r]"), col = e.target.closest(".col"), nv = e.target.closest("[data-nouv]");
+    if (rb) { const r = DATA.reservations.find(x => x.id === rb.dataset.r); if (r) fiche(r, { date: rb.dataset.d || (col && col.dataset.d) }); return; }
+    if (nv && gestion()) { fiche(null, { salle: nv.dataset.s || undefined, date: nv.dataset.d }); return; }
     if (col && gestion()) {
       const hh = parseFloat(getComputedStyle(col).getPropertyValue("--heure")) || 52, y = e.clientY - col.getBoundingClientRect().top;
       const m = Math.min(Math.round(y / hh * 2) * 30 + H0 * 60, 23 * 60);
@@ -384,6 +423,7 @@
   $("code-in").addEventListener("keydown", e => { if (e.key === "Enter") entrer($("code-in").value); });
   addEventListener("hashchange", () => { const avant = lire("pav-salles-code"); lireCodeAdresse(); const ap = lire("pav-salles-code"); if (ap && ap !== avant) entrer(ap); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && SESSION) charger(true); });
+  ETROIT.addEventListener("change", () => { if (SESSION) rendre(); });   // téléphone tourné : liste en portrait, grille au-delà
 
   /* ── Démarrage : réglages de la commune (couleur principale, couleur du pourtour), comme l'agenda ── */
   (async function demarrer() {

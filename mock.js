@@ -29,8 +29,10 @@
     ["sdf", 3, "17:30", "20:00", "Gym volontaire", "Cours", "hebdo"],
     ["cons", 3, "20:00", "22:30", "Conseil municipal", "Séance du conseil", "aucune"],
     ["reu", 4, "16:00", "21:30", "Pôle danse", "Cours", "hebdo"],
-    ["sdf", 5, "08:00", "23:30", "Téléthon", "Téléthon", "aucune"],
+    ["sdf", 5, "00:00", "24:00", "Téléthon", "Téléthon", "aucune"],
+    ["sdf", 6, "00:00", "24:00", "Téléthon", "Téléthon", "aucune"],
     ["fa", 5, "08:00", "20:00", "Téléthon", "Téléthon", "aucune"],
+    ["pv", 3, "00:00", "24:00", "Bourse aux jouets", "Installation et vente", "aucune"],
     ["sv", 5, "08:00", "20:00", "Téléthon", "Téléthon", "aucune"],
     ["sdf", 12, "14:00", "23:59", "Famille Martin", "Mariage", "aucune", "oui"],
   ];
