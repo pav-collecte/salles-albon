@@ -161,7 +161,7 @@
     const tpl = `52px repeat(${cols.length}, minmax(${large}px, 1fr))`, auj = new Date();
     const nowTop = (auj.getHours() * 60 + auj.getMinutes() - H0 * 60) / 60;
     const jour = cols.some(c => c.journee) ? `<div class="jrang" style="grid-template-columns:${tpl}"><div class="jlib">Journée</div>${cols.map(c => `<div data-d="${c.d}">${c.journee || ""}</div>`).join("")}</div>` : "";
-    return `<div class="grille"><div class="entete"><div class="tete" style="grid-template-columns:${tpl}"><div></div>${cols.map(c => `<div>${c.tete}</div>`).join("")}</div>${jour}</div>`
+    return `<div class="grille" style="--larg:${52 + cols.length * large}px"><div class="entete"><div class="tete" style="grid-template-columns:${tpl}"><div></div>${cols.map(c => `<div>${c.tete}</div>`).join("")}</div>${jour}</div>`
       + `<div class="corps" style="grid-template-columns:${tpl}"><div class="heures">${Array.from({ length: H1 - H0 }, (_, i) => `<div>${i ? p2(H0 + i) + ":00" : ""}</div>`).join("")}</div>`
       + cols.map(c => `<div class="col${c.auj ? " auj" : ""}${gestion() ? "" : " lect"}" data-d="${c.d}" data-s="${esc(c.s || "")}" style="height:calc(${H1 - H0} * var(--heure))">${c.blocs}`
         + ((c.auj || c.maint) && nowTop > 0 && nowTop < H1 - H0 ? `<div class="maint" style="top:calc(${nowTop} * var(--heure))"></div>` : "") + `</div>`).join("")
@@ -204,7 +204,7 @@
     } else {
       $("vue").innerHTML = grille(Array.from({ length: 7 }, (_, i) => { const d = ajJ(l, i); return colDuJour(d, `${JOURS[d.getDay()]} <b style="font-size:1.05rem">${d.getDate()}</b>`); }), 96);
     }
-    const g = document.querySelector(".grille"); if (g && !g.dataset.vu) { g.dataset.vu = 1; g.scrollTop = (8 - H0) * parseFloat(getComputedStyle(g).getPropertyValue("--heure") || 52); }
+    const g = document.querySelector(".grille"); if (g && !g.dataset.vu) { g.dataset.vu = 1; g.scrollTop = (8 - H0) * parseFloat(getComputedStyle(g).getPropertyValue("--heure") || 52) - 12; }   // « 08:00 » lisible sous l'en-tête
   }
   function rendreSalles() {
     $("liste-salles").innerHTML = `<div class="cartes">${DATA.salles.map(s => `<article class="carte" style="--c:${couleur(s)}"><div class="ban">${pic(s)}</div><div class="in">

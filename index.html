@@ -296,7 +296,12 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .coul-l button.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface) inset; }
 @media (max-width: 640px) { :root { --heure: 46px; } .grille { max-height: calc(100vh - 230px); } }
 /* Journées entières : bandeau sous l'en-tête (grille), en tête de liste (téléphone) */
-.entete { position: sticky; top: 0; z-index: 3; background: var(--surface); } .entete .tete { position: static; }
+.entete { position: sticky; top: 0; z-index: 4; background: var(--surface); } .entete .tete { position: static; }
+/* La grille prend la largeur de son contenu : fonds et lignes continus en défilant de côté */
+.grille .entete, .grille .corps { min-width: var(--larg, 100%); }
+/* Colonne des heures toujours visible en défilant de côté (et coin haut-gauche) */
+.heures { position: sticky; left: 0; z-index: 3; background: var(--surface); border-right: 1px solid var(--line); }
+.tete > div:first-child, .jrang > .jlib { position: sticky; left: 0; z-index: 5; background: var(--surface); border-right: 1px solid var(--line); }
 .jrang { display: grid; background: var(--surface); border-bottom: 1px solid var(--line); box-shadow: 0 2px 4px rgba(0,0,0,.05); }
 .jrang > div { border-left: 1px solid var(--line); padding: 3px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .jrang > .jlib { border-left: 0; font-size: .7rem; color: var(--muted); justify-content: center; align-items: flex-end; padding-right: 6px; }
