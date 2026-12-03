@@ -239,6 +239,21 @@
     document.addEventListener("keydown", k);
     f.fermer = fermer; return f;
   }
+  /* Alerte sonore (et vibration sur téléphone) : créneau déjà réservé. Deux bips courts, son généré (aucun fichier). */
+  let SON = null;
+  function alerteSon() {
+    try { if (navigator.vibrate) navigator.vibrate([120, 80, 120]); } catch {}
+    try {
+      SON = SON || new (window.AudioContext || window.webkitAudioContext)();
+      if (SON.state === "suspended") SON.resume();
+      [0, .22].forEach(t0 => {
+        const o = SON.createOscillator(), g = SON.createGain(), t = SON.currentTime + t0;
+        o.type = "square"; o.frequency.setValueAtTime(880, t); o.frequency.setValueAtTime(660, t + .09);
+        g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.18, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + .18);
+        o.connect(g).connect(SON.destination); o.start(t); o.stop(t + .2);
+      });
+    } catch {}
+  }
   function toast(t) { const x = document.createElement("div"); x.className = "toast"; x.textContent = t; document.body.appendChild(x); setTimeout(() => x.remove(), 3500); }
 
   /* ── Réservation : voir (consultation) ou créer / modifier (gestion) ── */
@@ -289,16 +304,18 @@
       st.repetition = q("#f-rep").value; st.repetition_fin = st.repetition === "aucune" ? "" : q("#f-frep").value; st.option = q("#f-opt").checked ? "oui" : "non"; st.note = q("#f-note").value.trim();
     }
     /* Contrôle immédiat des chevauchements avec ce qui est chargé ; le serveur revérifie sur toute la série. */
+    let dernierConflit = "";   // une seule alerte sonore par conflit (pas à chaque frappe)
     function verifier() {
       lireF();
       if (!st.debut || !st.fin || minutes(st.fin) <= minutes(st.debut)) { dire(`<div class="conflit">L'heure de fin doit être après le début.</div>`); return false; }
       const jours = st.repetition === "aucune" ? [deIso(st.date)] : Array.from({ length: 6 }, (_, i) => ajJ(deIso(st.date), i * (st.repetition === "bihebdo" ? 14 : 7))).filter(d => !st.repetition_fin || iso(d) <= st.repetition_fin);
       for (const d of jours) for (const o of DATA.reservations)
         if (o.id !== st.id && o.salle === st.salle && aLieu(o, d) && minutes(o.debut) < minutes(st.fin) && minutes(o.fin) > minutes(st.debut)) {
+          const cle = [st.salle, iso(d), o.id].join("|"); if (cle !== dernierConflit) { dernierConflit = cle; alerteSon(); }
           dire(`<div class="conflit">⚠️ ${esc(salle(st.salle).nom)} déjà occupée le ${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} par <b>${esc(o.qui)}</b> (${esc(o.debut)}–${esc(o.fin)}).</div>`);
           return false;
         }
-      dire(""); return true;
+      dernierConflit = ""; dire(""); return true;
     }
     async function enregistrer() {
       lireF();
@@ -311,7 +328,7 @@
         if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation);
         if (st.qui && !DATA.qui.includes(st.qui)) DATA.qui.push(st.qui);
         f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
-      } catch (e) { b.disabled = false; dire(`<div class="conflit">${esc(e.message)}</div>`); }
+      } catch (e) { b.disabled = false; if (e.conflit) alerteSon(); dire(`<div class="conflit">${esc(e.message)}</div>`); }
     }
     async function supprimer(date) {
       if (!confirmer) { confirmer = date || "tout"; dire(`Confirmez : touchez de nouveau le bouton pour ${date ? "retirer cette date" : "supprimer " + (st.repetition !== "aucune" ? "toute la série" : "la réservation")}.`, "err"); return; }
