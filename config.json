@@ -7,7 +7,12 @@
     "endpoint": "https://n8n.srv1040760.hstgr.cloud/webhook/pav-salles",
     "titre": "Réservation salles — Albon",
     "couleur": "#1F3A2E",
-    "couleur_cadre": "#E8B000",
-    "logo": ""
+    "couleur_cadre": "#418cb5",
+    "logo": "",
+    "vue_bureau": "jour",
+    "vue_mobile": "jour",
+    "affichage": "colonnes",
+    "heure_debut": "18:00",
+    "duree_min": 120
   }
 }
