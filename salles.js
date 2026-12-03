@@ -4,8 +4,9 @@
    - Réservations lues et écrites à la demande via n8n (webhook pav-salles), dans le classeur de la commune.
    - La liste des salles est partagée avec l'agenda de la mairie quand la commune a les deux applis.
    - Une colonne par salle (vue Jour), ou les 7 jours (vue Semaine) ; pas de double réservation.
-   - Vue Jour (maquette) : une colonne par salle, défilement horizontal sur téléphone ; journées entières en bandeau.
-   - Téléphone en portrait, vue Semaine : une carte par jour, en liste. */
+   - Affichage « colonnes » (maquette, par défaut) : une colonne par salle en vue Jour, liste en portrait en vue Semaine.
+   - Affichage « chevauchement » (menu ☰) : toutes les salles sur la colonne du jour, côte à côte ; grille aussi en portrait.
+   - Journées entières en bandeau « Journée ». */
 (function () {
   "use strict";
   const $ = id => document.getElementById(id);
@@ -16,6 +17,9 @@
   let CONF = {}, CODE = "", SESSION = null, DEMO = false, VERSION = "";
   let DATA = { salles: [], reservations: [], qui: [] };
   let VUE = lire("salles-vue") || "jour", ONG = "planning";
+  /* Affichage (menu ☰) : « colonnes » = une colonne par salle (vue Jour) et liste en portrait (vue Semaine) ;
+     « chevauchement » = toutes les salles sur la même colonne du jour, côte à côte quand les horaires se croisent. */
+  let MODE = lire("salles-mode") === "chevauchement" ? "chevauchement" : "colonnes";
   let REF = new Date(); REF.setHours(12, 0, 0, 0);
   let MASQUE = new Set(); try { MASQUE = new Set(JSON.parse(lire("salles-masquees") || "[]")); } catch {}
   let CHARGE = { du: "", au: "" };
@@ -174,7 +178,15 @@
     $("puces").innerHTML = DATA.salles.length > 1 ? DATA.salles.map(s => `<button type="button" class="puce${MASQUE.has(s.id) ? " off" : ""}" data-masque="${esc(s.id)}" aria-pressed="${!MASQUE.has(s.id)}">${pic(s)}${esc(s.nom)}</button>`).join("") : "";
     if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans l'onglet « Salles »." : ""}</p>`; return; }
     /* Téléphone en portrait, vue Semaine : 7 colonnes seraient trop étroites (réservations serrées côte à côte) → une carte par jour. */
-    if (ETROIT.matches && VUE === "semaine") {
+    /* Une colonne de jour, toutes salles confondues : réservations côte à côte quand elles se croisent. */
+    const colDuJour = (d, tete) => {
+      const tout = duJour(d).filter(r => !MASQUE.has(r.salle)), liste = tout.filter(r => !journee(r)).sort((a, b) => minutes(a.debut) - minutes(b.debut));
+      return { d: iso(d), auj: VUE === "semaine" && iso(d) === aujIso, maint: iso(d) === aujIso, tete,
+        journee: tout.filter(journee).map(r => bandeau(r, salle(r.salle), iso(d), true)).join(""),
+        blocs: liste.map(r => { const lot = liste.filter(o => minutes(o.debut) < minutes(r.fin) && minutes(o.fin) > minutes(r.debut)), n = lot.length, k = lot.indexOf(r);
+          return bloc(r, salle(r.salle), n > 1 ? `left:calc(${k} * 100% / ${n} + 2px);right:auto;width:calc(100% / ${n} - 4px);` : "", true); }).join("") };
+    };
+    if (ETROIT.matches && VUE === "semaine" && MODE === "colonnes") {
       $("vue").innerHTML = liste(Array.from({ length: 7 }, (_, i) => {
         const d = ajJ(l, i), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
         return { d: iso(d), auj: iso(d) === aujIso, tete: `<b>${esc(maj(fr(d, { weekday: "long", day: "numeric", month: "long" })))}</b>`,
@@ -182,19 +194,15 @@
       }));
       return;
     }
-    if (VUE === "jour") {
+    if (VUE === "jour" && MODE === "chevauchement") {
+      $("vue").innerHTML = grille([colDuJour(REF, `${esc(maj(fr(REF, { weekday: "long", day: "numeric", month: "long" })))}`)], 200);
+    } else if (VUE === "jour") {
       const d = iso(REF);
       $("vue").innerHTML = grille(vis.map(s => { const l2 = duJour(REF, s.id);
         return { d, s: s.id, auj: false, maint: d === aujIso, tete: `${pic(s)}${esc(s.nom)}`,   // fond blanc : toutes les colonnes sont le même jour
           journee: l2.filter(journee).map(r => bandeau(r, s, d)).join(""), blocs: l2.filter(r => !journee(r)).map(r => bloc(r, s)).join("") }; }), 118);
     } else {
-      $("vue").innerHTML = grille(Array.from({ length: 7 }, (_, i) => {
-        const d = ajJ(l, i), tout = duJour(d).filter(r => !MASQUE.has(r.salle)), liste = tout.filter(r => !journee(r)).sort((a, b) => minutes(a.debut) - minutes(b.debut));
-        return { d: iso(d), auj: iso(d) === aujIso, tete: `${JOURS[d.getDay()]} <b style="font-size:1.05rem">${d.getDate()}</b>`,
-          journee: tout.filter(journee).map(r => bandeau(r, salle(r.salle), iso(d), true)).join(""),
-          blocs: liste.map(r => { const lot = liste.filter(o => minutes(o.debut) < minutes(r.fin) && minutes(o.fin) > minutes(r.debut)), n = lot.length, k = lot.indexOf(r);
-            return bloc(r, salle(r.salle), n > 1 ? `left:calc(${k} * 100% / ${n} + 2px);right:auto;width:calc(100% / ${n} - 4px);` : "", true); }).join("") };
-      }), 96);
+      $("vue").innerHTML = grille(Array.from({ length: 7 }, (_, i) => { const d = ajJ(l, i); return colDuJour(d, `${JOURS[d.getDay()]} <b style="font-size:1.05rem">${d.getDate()}</b>`); }), 96);
     }
     const g = document.querySelector(".grille"); if (g && !g.dataset.vu) { g.dataset.vu = 1; g.scrollTop = (8 - H0) * parseFloat(getComputedStyle(g).getPropertyValue("--heure") || 52); }
   }
@@ -347,6 +355,7 @@
     const f = fenetre(`<h2>${esc(document.title)}</h2><p class="sous">${esc($("t-qui").textContent)}</p>`
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
+      + `<div class="theme-ch" role="group" aria-label="Affichage du planning"><span>Planning</span>${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble (chevauchement)"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
@@ -357,6 +366,10 @@
       const t = b.dataset.theme; ecrire("pav-salles-theme", t);
       if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
       box.querySelectorAll("[data-theme]").forEach(x => x.classList.toggle("on", x === b));
+    });
+    box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
+      MODE = b.dataset.mode; ecrire("salles-mode", MODE);
+      box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre();
     });
     box.querySelector('[data-m="verif"]').onclick = async ev => {
       ev.preventDefault(); dire("Vérification…");
