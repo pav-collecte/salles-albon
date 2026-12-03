@@ -6,6 +6,7 @@
    - Une colonne par salle (vue Jour), ou les 7 jours (vue Semaine) ; pas de double réservation.
    - Affichage « colonnes » (maquette, par défaut) : une colonne par salle en vue Jour, liste en portrait en vue Semaine.
    - Affichage « chevauchement » (menu ☰) : toutes les salles sur la colonne du jour, côte à côte ; grille aussi en portrait.
+   - Vue Mois : une case par jour, réservations en étiquettes ; un appui sur le jour ouvre la vue Jour.
    - Journées entières en bandeau « Journée ». */
 (function () {
   "use strict";
@@ -173,11 +174,26 @@
     if (ONG === "salles") return rendreSalles();
     document.querySelectorAll("[data-vue]").forEach(b => b.classList.toggle("on", b.dataset.vue === VUE));
     const l = lundi(REF), aujIso = iso(new Date());
-    $("periode").textContent = VUE === "jour" ? maj(fr(REF, { weekday: "long", day: "numeric", month: "long" })) : "Semaine du " + fr(l, { day: "numeric", month: "long" });
+    $("periode").textContent = VUE === "jour" ? maj(fr(REF, { weekday: "long", day: "numeric", month: "long" })) : VUE === "mois" ? maj(fr(REF, { month: "long", year: "numeric" })) : "Semaine du " + fr(l, { day: "numeric", month: "long" });
     const vis = DATA.salles.filter(s => !MASQUE.has(s.id));
     $("puces").innerHTML = DATA.salles.length > 1 ? DATA.salles.map(s => `<button type="button" class="puce${MASQUE.has(s.id) ? " off" : ""}" data-masque="${esc(s.id)}" aria-pressed="${!MASQUE.has(s.id)}">${pic(s)}${esc(s.nom)}</button>`).join("") : "";
     if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans l'onglet « Salles »." : ""}</p>`; return; }
     /* Téléphone en portrait, vue Semaine : 7 colonnes seraient trop étroites (réservations serrées côte à côte) → une carte par jour. */
+    /* Vue Mois : une case par jour, les réservations en étiquettes (heure + qui, couleur de la salle) ;
+       un appui sur une réservation l'ouvre, sur le jour ouvre la vue Jour. Téléphone : des traits de couleur. */
+    if (VUE === "mois") {
+      const m0 = new Date(REF.getFullYear(), REF.getMonth(), 1, 12), debut = lundi(m0), max = 3;
+      let h = `<div class="mois">` + ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map(j => `<div class="jt petit">${j}</div>`).join("");
+      for (let i = 0; i < 42; i++) {
+        const d = ajJ(debut, i); if (i === 35 && d.getMonth() !== m0.getMonth()) break;
+        const di = iso(d), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
+        h += `<div class="j${d.getMonth() !== m0.getMonth() ? " hors" : ""}${di === aujIso ? " auj" : ""}" data-mj="${di}" title="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} : ${l2.length} réservation${l2.length > 1 ? "s" : ""}"><span class="n">${d.getDate()}</span>`
+          + l2.slice(0, max).map(r => { const sa = salle(r.salle); return `<button type="button" class="ev${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${di}" style="--c:${couleur(sa)}" title="${esc(r.qui + " — " + sa.nom + (journee(r) ? " (journée entière)" : " " + r.debut + "–" + r.fin))}"><b>${journee(r) ? "Jour" : esc(r.debut)}</b>${esc(r.qui)}</button>`; }).join("")
+          + (l2.length > max ? `<span class="plus">+${l2.length - max}</span>` : "") + `</div>`;
+      }
+      $("vue").innerHTML = h + `</div>`;
+      return;
+    }
     /* Une colonne de jour, toutes salles confondues : réservations côte à côte quand elles se croisent. */
     const colDuJour = (d, tete) => {
       const tout = duJour(d).filter(r => !MASQUE.has(r.salle)), liste = tout.filter(r => !journee(r)).sort((a, b) => minutes(a.debut) - minutes(b.debut));
@@ -475,8 +491,9 @@
   $("b-menu").onclick = menu;
   $("b-ajout").onclick = () => fiche(null, { date: iso(REF) });
   $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
-  $("b-prec").onclick = () => { REF = ajJ(REF, VUE === "jour" ? -1 : -7); charger(false); };
-  $("b-suiv").onclick = () => { REF = ajJ(REF, VUE === "jour" ? 1 : 7); charger(false); };
+  const avancer = n => { if (VUE === "mois") { REF = new Date(REF.getFullYear(), REF.getMonth() + n, 1, 12); } else REF = ajJ(REF, (VUE === "jour" ? 1 : 7) * n); charger(false); };
+  $("b-prec").onclick = () => avancer(-1);
+  $("b-suiv").onclick = () => avancer(1);
   document.querySelectorAll("[data-vue]").forEach(b => b.onclick = () => { VUE = b.dataset.vue; ecrire("salles-vue", VUE); rendre(); });
   document.querySelectorAll("[data-ong]").forEach(b => b.onclick = () => { ONG = b.dataset.ong; rendre(); });
   $("puces").addEventListener("click", e => {
@@ -488,6 +505,8 @@
     const rb = e.target.closest("[data-r]"), col = e.target.closest(".col"), nv = e.target.closest("[data-nouv]");
     if (rb) { const r = DATA.reservations.find(x => x.id === rb.dataset.r); if (r) fiche(r, { date: rb.dataset.d || (col && col.dataset.d) }); return; }
     if (nv && gestion()) { fiche(null, { salle: nv.dataset.s || undefined, date: nv.dataset.d }); return; }
+    const mj = e.target.closest("[data-mj]");
+    if (mj) { REF = deIso(mj.dataset.mj); VUE = "jour"; ecrire("salles-vue", VUE); charger(false); return; }
     if (col && gestion()) {
       const hh = parseFloat(getComputedStyle(col).getPropertyValue("--heure")) || 52, y = e.clientY - col.getBoundingClientRect().top;
       const m = Math.min(Math.round(y / hh * 2) * 30 + H0 * 60, 23 * 60);
@@ -522,7 +541,7 @@
     /* Réglages de la commune (console → Salles → Réglages) : vue et affichage à l'ouverture, tant que la personne n'a pas choisi sur cet appareil. */
     if (!lire("salles-vue")) VUE = (ETROIT.matches ? P("vue_mobile") : P("vue_bureau")) || "jour";
     if (!lire("salles-mode") && P("affichage") === "chevauchement") MODE = "chevauchement";
-    if (VUE !== "jour" && VUE !== "semaine") VUE = "jour";
+    if (VUE !== "jour" && VUE !== "semaine" && VUE !== "mois") VUE = "jour";
     const c = lire("pav-salles-code");
     if (c) entrer(c); else ecranCode();
     surveillerVersion();

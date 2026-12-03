@@ -64,13 +64,16 @@ button { cursor: pointer; }
 .nav h1 { font: 600 1.35rem var(--font-label); margin: 0; min-width: 10ch; }
 .nav { position: relative; padding-bottom: 10px; }
 .nav .vues { margin-left: auto; }
+.vues .l-court { display: none; }
 /* Téléphone : disposition fixe, quel que soit le titre (« Jeudi 3 décembre » ou « Semaine du 30 novembre ») :
    1re ligne ‹ › Aujourd'hui … Jour | Semaine ; 2e ligne le sélecteur du jour, seul, police réduite. */
 @media (max-width: 640px) {
   .nav .periode-b { order: 5; flex: 1 1 100%; margin: 0; justify-content: flex-start; min-width: 0; }
   .nav h1 { font-size: 1.12rem; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nav .cal-ic { margin-left: auto; }
-  .nav { gap: 6px; } .nav .vues button { padding: 8px 9px; font-size: .84rem; }
+  .nav { gap: 6px; } .nav .vues button { padding: 8px 8px; font-size: .84rem; }
+  .vues .l-long { display: none; } .vues .l-court { display: inline; }
+  .nav #b-prec, .nav #b-suiv { width: 36px; min-width: 36px; padding-left: 0; padding-right: 0; } .nav .vues button { padding: 8px 7px; }
 }   /* de l'air entre le sélecteur du jour et les étiquettes des salles */
 /* Titre de la période = bouton : bordure, ombre légère et icône calendrier pour qu'on devine qu'il s'ouvre */
 .periode-b { appearance: none; border: 1px solid var(--line); background: var(--surface); color: inherit; display: inline-flex; align-items: center; gap: 8px; margin: 0 auto 0 4px; padding: 5px 10px 5px 8px; border-radius: 12px; cursor: pointer; text-align: left; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
@@ -116,6 +119,8 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .mois .j:hover { outline: 2px solid color-mix(in srgb, var(--brand) 40%, transparent); outline-offset: -2px; }
 .ev { display: block; width: 100%; text-align: left; appearance: none; border: 0; border-left: 4px solid var(--c, var(--brand)); background: color-mix(in srgb, var(--c, var(--brand)) 14%, var(--surface));
   border-radius: 5px; padding: 1px 5px; font-size: .78rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.ev.opt { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.5) 0 5px, transparent 5px 10px); }
+#vue .mois { margin-bottom: 8px; }
 .ev b { font-weight: 600; font-family: var(--font-mono); font-size: .72rem; margin-right: 3px; }
 .plus { font-size: .75rem; color: var(--muted); padding-left: 4px; }
 @media (max-width: 640px) {
@@ -359,7 +364,7 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
       <button type="button" class="btn" id="b-auj">Aujourd'hui</button>
       <button type="button" class="periode-b" id="b-periode" aria-haspopup="dialog" aria-expanded="false" title="Choisir un jour dans le calendrier"><svg class="cal-svg" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><circle cx="8" cy="14" r="1" fill="currentColor"/><circle cx="12" cy="14" r="1" fill="currentColor"/><circle cx="16" cy="14" r="1" fill="currentColor"/></svg><h1 id="periode"></h1><span class="cal-ic" aria-hidden="true">▼</span></button>
       <div class="mcal" id="mcal" hidden></div>
-      <div class="vues" role="tablist"><button type="button" data-vue="jour">Jour</button><button type="button" data-vue="semaine">Semaine</button></div>
+      <div class="vues" role="tablist"><button type="button" data-vue="jour">Jour</button><button type="button" data-vue="semaine"><span class="l-long">Semaine</span><span class="l-court">Sem.</span></button><button type="button" data-vue="mois">Mois</button></div>
     </div>
     <div class="puces" id="puces"></div>
     <div class="grille-w" id="vue" aria-live="polite"></div>
