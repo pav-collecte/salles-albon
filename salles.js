@@ -414,37 +414,54 @@
             : `<p class="sous">Aucune réservation à ce nom.</p>`)
           + (prochaines.length ? "" : "");
         const at = el.querySelector('[data-a="att"]'); if (at) at.onclick = () => attestation(b, a + "-01-01", a + "-12-31");
-        el.querySelectorAll("[data-gr]").forEach(x => x.onclick = () => { const r = l.find(y => y.id === x.dataset.gr); f.fermer(); fiche(r, { date: r.date }); });
+        el.querySelectorAll("[data-gch]").forEach(x => x.onclick = () => { el.querySelectorAll("[data-gch]").forEach(y => y.classList.toggle("on", y === x)); const r = l.find(y => y.id === x.dataset.gch); el.querySelector("#g-vue").innerHTML = ganttDossier(r); });
         el.querySelectorAll("[data-dr]").forEach(x => x.onclick = () => { const r = l.find(y => y.id === x.dataset.dr); f.fermer(); fiche(r, { date: x.dataset.d }); });
       } catch (e) { el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
     }
     dessiner();
   }
 
-  /* ── Gantt des dossiers d'un demandeur : de la demande au jour J (couleur = avancement), jalons (pièces, caution, clés) ── */
+  /* ── Gantt d'un dossier : une ligne par tâche (ouverture, pièces, caution, clés, jour J), le temps de gauche à droite ── */
+  function ganttDossier(r) {
+    const e = etatDossier(r), D = e.dos, c = D.caution || {}, k = D.cles || {}, auj = iso(new Date()), J = r.date;
+    const cree = (r.cree_le || "").slice(0, 10), ouv = /^\d{4}-\d{2}-\d{2}$/.test(cree) && cree <= J ? cree : iso(ajJ(deIso(J), -30));
+    const dates = [ouv, J, auj, iso(ajJ(deIso(J), 5))].concat(e.pieces.map(p => p.recu).filter(Boolean), [c.recue, c.rendue, c.encaissee, k.remises, k.rendues].filter(Boolean));
+    let a0 = dates.reduce((m, d) => d < m ? d : m), a1 = dates.reduce((m, d) => d > m ? d : m);
+    a0 = iso(ajJ(deIso(a0), -2)); a1 = iso(ajJ(deIso(a1), 2));
+    const tot = Math.max(1, Math.round((deIso(a1) - deIso(a0)) / 864e5)), x = d => Math.max(0, Math.min(100, Math.round((deIso(d) - deIso(a0)) / 864e5) / tot * 100));
+    const court = d => fr(deIso(d), { day: "numeric", month: "short" });
+    // Graduations : chaque semaine (lundi), ou chaque mois si la période est longue.
+    const pas = Math.max(1, Math.ceil(tot / 7 / (ETROIT.matches ? 3 : 6))) * 7, ticks = [];
+    if (tot <= 150) { for (let d = lundi(ajJ(deIso(a0), 7)); iso(d) <= a1; d = ajJ(d, pas)) ticks.push(iso(d)); }
+    else for (let d = new Date(deIso(a0).getFullYear(), deIso(a0).getMonth() + 1, 1, 12); iso(d) <= a1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12)) ticks.push(iso(d));
+    const barre = (d1, d2, cls, txt) => `<i class="gb ${cls}" style="left:${x(d1)}%;width:${Math.max(1.2, x(d2) - x(d1))}%">${txt ? `<em>${esc(txt)}</em>` : ""}</i>`;
+    const jalon = (d, cls, t) => `<i class="gm ${cls}" style="left:${x(d)}%" title="${esc(t)}"></i>`;
+    const ligne = (nom, sous, contenu, cls) => `<div class="gr${cls ? " " + cls : ""}"><div class="gn"><b>${esc(nom)}</b><small>${esc(sous)}</small></div><div class="gt">${contenu}</div></div>`;
+    const lignes = [ligne("Ouverture du dossier", court(ouv), jalon(ouv, "gm-ouv", "Ouvert le " + court(ouv)))];
+    e.pieces.forEach(p => {
+      const lim = p.du < ouv ? ouv : p.du;
+      if (p.recu) lignes.push(ligne(p.nom, "reçue le " + court(p.recu), barre(ouv, p.recu, "gb-ok", "") + jalon(p.recu, "gm-ok", "Reçue le " + court(p.recu)) + jalon(lim, "gm-lim", "Attendue avant le " + court(lim))));
+      else if (p.parFiche) lignes.push(ligne(p.nom, "valable (fiche)", barre(ouv, lim, "gb-ok", "valable")));
+      else if (p.retard) lignes.push(ligne(p.nom, "en retard depuis le " + court(lim), barre(ouv, lim, "gb-att", "") + barre(lim, auj < J ? auj : J, "gb-ret", "en retard") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "retard"));
+      else lignes.push(ligne(p.nom, "avant le " + court(lim), barre(ouv, lim, "gb-att", "à recevoir") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim))));
+    });
+    if (c.recue) lignes.push(ligne("Caution" + (c.montant ? " " + euros(c.montant) : ""), c.rendue ? "rendue le " + court(c.rendue) : c.encaissee ? "encaissée le " + court(c.encaissee) : c.recue ? "reçue le " + court(c.recue) : "à recevoir",
+      (c.recue ? barre(c.recue, c.rendue || c.encaissee || (auj > J ? auj : J), c.rendue || c.encaissee ? "gb-ok" : "gb-cours", c.rendue ? "rendue" : c.encaissee ? "encaissée" : "détenue") : barre(ouv, J, "gb-att", "à recevoir"))));
+    lignes.push(ligne("Clés", k.rendues ? "rendues le " + court(k.rendues) : k.remises ? "remises le " + court(k.remises) + (k.a ? " à " + k.a : "") : "à remettre",
+      k.remises ? barre(k.remises, k.rendues || (auj > J ? auj : J), k.rendues ? "gb-ok" : "gb-cours", k.rendues ? "rendues" : "chez le demandeur") : jalon(iso(ajJ(deIso(J), -1)), "gm-lim", "À remettre avant le jour J")));
+    lignes.push(ligne("Jour J", fr(deIso(J), { weekday: "short", day: "numeric", month: "short" }) + " · " + r.debut + "–" + r.fin, jalon(J, "gm-j", "Jour J : " + court(J)), "gr-j"));
+    return `<div class="gantt2"><div class="gr gh"><div class="gn"></div><div class="gt">${ticks.map(t => `<span class="gtk" style="left:${x(t)}%">${esc(court(t))}</span>`).join("")}</div></div>`
+      + `<div class="gcorps"><div class="gz"><i class="gauj" style="left:${x(auj)}%" title="Aujourd'hui"></i>${ticks.map(t => `<i class="gv" style="left:${x(t)}%"></i>`).join("")}</div>${lignes.join("")}</div>`
+      + `<div class="g-leg"><span><i class="gb gb-att"></i>à recevoir</span><span><i class="gb gb-ok"></i>fait</span><span><i class="gb gb-ret"></i>en retard</span><span><i class="gb gb-cours"></i>en cours</span><span><i class="gm gm-lim"></i>échéance</span><span><i class="gm gm-j"></i>jour J</span><span><i class="gauj"></i>aujourd'hui</span></div></div>`;
+  }
+  // Dans la fiche du demandeur : un dossier à la fois (le prochain par défaut), choisi par des pastilles.
   function gantt(l) {
-    const auj = iso(new Date()), jours = (a, b) => Math.round((deIso(b) - deIso(a)) / 864e5);
-    const ds = l.filter(r => !annulee(r) && (r.repetition !== "aucune" ? (!r.repetition_fin || r.repetition_fin >= iso(ajJ(new Date(), -60))) : r.date >= iso(ajJ(new Date(), -60))))
-      .map(r => { const e = etatDossier(r), cree = (r.cree_le || "").slice(0, 10), deb = /^\d{4}-\d{2}-\d{2}$/.test(cree) && cree <= r.date ? cree : iso(ajJ(deIso(r.date), -30));
-        const fin = r.repetition !== "aucune" ? (r.repetition_fin && r.repetition_fin < iso(ajJ(new Date(), 240)) ? r.repetition_fin : iso(ajJ(new Date(), 240))) : r.date;
-        return { r, e, deb, fin: fin < r.date ? r.date : fin }; })
-      .sort((a, b) => a.r.date.localeCompare(b.r.date)).slice(-12);
-    if (!ds.length) return `<h3>Suivi des dossiers</h3><p class="sous">Aucun dossier en cours.</p>`;
-    let a0 = ds.reduce((m, x) => x.deb < m ? x.deb : m, auj), a1 = ds.reduce((m, x) => x.fin > m ? x.fin : m, iso(ajJ(new Date(), 14)));
-    a0 = iso(ajJ(deIso(a0), -3)); a1 = iso(ajJ(deIso(a1), 3)); if (jours(a0, a1) > 420) a0 = iso(ajJ(deIso(a1), -420));
-    const tot = Math.max(1, jours(a0, a1)), pos = d => Math.max(0, Math.min(100, jours(a0, d < a0 ? a0 : d > a1 ? a1 : d) / tot * 100));
-    const mois = []; for (let d = new Date(deIso(a0).getFullYear(), deIso(a0).getMonth() + 1, 1, 12); iso(d) <= a1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12)) mois.push(iso(d));
-    const coul = x => x.r.statut === "demande" ? "g-dem" : x.e.retard ? "g-ret" : x.e.complet ? "g-ok" : "g-cours";
-    const jal = (d, t, ico) => d && d >= a0 && d <= a1 ? `<span class="gj" style="left:${pos(d)}%" title="${esc(t + " le " + fr(deIso(d), { day: "numeric", month: "short", year: "numeric" }))}">${ico}</span>` : "";
-    return `<h3>Suivi des dossiers</h3><div class="gantt"><div class="g-axe">${mois.map(m => `<span style="left:${pos(m)}%">${esc(fr(deIso(m), { month: "short" }))}${m.slice(5, 7) === "01" ? " " + m.slice(0, 4) : ""}</span>`).join("")}</div>`
-      + `<div class="g-lignes"><div class="g-zone"><div class="g-auj" style="left:${pos(auj)}%" title="Aujourd'hui"></div></div>${ds.map(x => { const D = x.e.dos, c = D.caution || {}, k = D.cles || {};
-        return `<button type="button" class="g-l" data-gr="${esc(x.r.id)}"><span class="g-n"><b>${esc(salle(x.r.salle).nom)}</b><small>${esc(fr(deIso(x.r.date), { day: "numeric", month: "short", year: "2-digit" }))}${x.r.repetition !== "aucune" ? " ↻" : ""} · ${esc(lib(STATUTS, statutDe(x.r)).replace(/^\S+ /, ""))}</small></span>`
-          + `<span class="g-p"><i class="g-b ${coul(x)}" style="left:${pos(x.deb)}%;width:${Math.max(0.8, pos(x.r.date) - pos(x.deb))}%"></i>`
-          + (x.fin > x.r.date ? `<i class="g-s" style="left:${pos(x.r.date)}%;width:${pos(x.fin) - pos(x.r.date)}%"></i>` : "")
-          + `<i class="g-jj" style="left:${pos(x.r.date)}%" title="Jour J"></i>`
-          + x.e.pieces.filter(p => p.recu).map(p => jal(p.recu, p.nom + " reçue", "✓")).join("") + jal(c.recue, "Caution reçue", "€") + jal(k.remises, "Clés remises", "🔑") + jal(k.rendues, "Clés rendues", "↩")
-          + `</span></button>`; }).join("")}</div>`
-      + `<div class="g-leg"><span><i class="g-b g-dem"></i>demande</span><span><i class="g-b g-cours"></i>en cours</span><span><i class="g-b g-ret"></i>pièce en retard</span><span><i class="g-b g-ok"></i>complet</span><span><i class="g-jj"></i>jour J</span><span>✓ pièce · € caution · 🔑 clés</span></div></div>`;
+    const auj = iso(new Date());
+    const ds = l.filter(r => !annulee(r)).sort((a, b) => a.date.localeCompare(b.date));
+    if (!ds.length) return `<h3>Suivi du dossier</h3><p class="sous">Aucun dossier.</p>`;
+    const futurs = ds.filter(r => r.date >= auj), choix = (futurs.length ? futurs.slice(0, 6) : ds.slice(-6));
+    return `<h3>Suivi du dossier</h3><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
+      + `<div id="g-vue">${ganttDossier(choix[0])}</div>`;
   }
 
   /* ── Onglet Bilan : valorisation des mises à disposition sur une période ── */
@@ -751,6 +768,7 @@
       const fait = e.pieces.filter(p => p.ok).length, retirees = piecesListe().filter(p => (d.retirees || []).includes(p.id));
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
         + `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}</div>`
+        + `<button type="button" class="lien" data-a="gantt" style="font-size:.84rem">📊 Voir le Gantt du dossier</button>`
         + `<div class="dos-t">Pièces à fournir</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.parFiche ? `<span class="petit">valable (fiche du demandeur)</span>` : `<span class="petit${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
@@ -769,6 +787,7 @@
         const et = t.closest("[data-et]"); if (et) { st.statut = et.dataset.et; q("#f-statut").value = st.statut; lireF(); verifier(); return majDos(); }
         const x = t.closest("[data-dpx]"); if (x) { const id = x.dataset.dpx; if (x.dataset.extra) d().extra = (d().extra || []).filter(p => p.id !== id); else d().retirees = [...new Set((d().retirees || []).concat(id))]; if (d().pieces) delete d().pieces[id]; return majDos(); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
+        if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
         if (t.closest('[data-a="dpplus"]')) { const n = q("#f-dpn").value.trim(); if (!n) return q("#f-dpn").focus(); d().extra = (d().extra || []).concat({ id: "x" + Date.now().toString(36), nom: n.slice(0, 80), delai: 0 }); return majDos(); }
       });
       el.addEventListener("change", ev => {
