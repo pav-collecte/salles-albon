@@ -105,8 +105,15 @@
       const s = q.salle;
       if (s.supprimer) { SAL = SAL.filter(x => x.id !== s.id); return { ok: true }; }
       if (!s.id) s.id = "s" + (n++);
-      const i = SAL.findIndex(x => x.id === s.id); if (i >= 0) SAL[i] = Object.assign({}, SAL[i], s); else SAL.push(s);
-      return { ok: true, salle: SAL.find(x => x.id === s.id) };
+      const i = SAL.findIndex(x => x.id === s.id); let figees = 0;
+      if (i >= 0) {
+        const th = +SAL[i].tarif_heure || 0, tj = +SAL[i].tarif_journee || 0;
+        if ((th || tj) && (String(SAL[i].tarif_heure || "") !== String(s.tarif_heure || "") || String(SAL[i].tarif_journee || "") !== String(s.tarif_journee || "")))
+          RES.forEach(r => { if (r.salle !== s.id || r.valeur) return; const d = min(r.debut), f = min(r.fin), j = d === 0 && (f === 0 || f >= 1439);
+            const v = j ? (tj || th * 8) : (th ? (tj ? Math.min(th * (f - d) / 60, tj) : th * (f - d) / 60) : tj); if (v) { r.valeur = String(Math.round(v * 100) / 100); figees++; } });
+        SAL[i] = Object.assign({}, SAL[i], s);
+      } else SAL.push(s);
+      return { ok: true, salle: SAL.find(x => x.id === s.id), figees };
     }
     return { ok: false, motif: "Action inconnue." };
   };
