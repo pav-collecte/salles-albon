@@ -23,7 +23,7 @@
   let MODE = lire("salles-mode") === "chevauchement" ? "chevauchement" : "colonnes";
   let REF = new Date(); REF.setHours(12, 0, 0, 0);
   let MASQUE = new Set(); try { MASQUE = new Set(JSON.parse(lire("salles-masquees") || "[]")); } catch {}
-  let CHARGE = { du: "", au: "" }, TOUT = null;   // TOUT : toutes les réservations (bilans, fiches), chargées à la demande
+  let CHARGE = { du: "", au: "" }, TOUT = null, TOUT_T = 0, TOUT_P = null;   // TOUT : toutes les réservations (bilans, fiches), gardées en mémoire et rafraîchies en arrière-plan
   const P = k => (CONF.salles || CONF.agenda || {})[k];
   const H0 = 7, H1 = 24;
   const COULEURS = ["#2F55C4", "#D9467A", "#E07A2E", "#2E9E86", "#B88A00", "#6B5BA8", "#1F6B3A", "#B3382C", "#3A8DBF", "#7A5230"];
@@ -177,7 +177,8 @@
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
       const j = await api("lister", { du, au });
-      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {} }; TOUT = null;
+      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {} }; TOUT_T = 0;
+      if (gestion() && !TOUT && !TOUT_P) setTimeout(() => toutes().catch(() => {}), 1200);   // préchargement : les fiches s'ouvrent ensuite sans attente
       if (SESSION) SESSION.gestion = !!j.gestion;
       CHARGE = { du, au }; rendre();
     } catch (e) { if (e.refus) return ecranCode(e.message); toast(e.message); }
@@ -313,9 +314,21 @@
   }
 
   /* ── Toutes les réservations (pour les fiches et les bilans), chargées une fois à la demande ── */
-  async function toutes() {
-    if (!TOUT) { const j = await api("lister", { du: "2000-01-01", au: "2100-12-31" }); TOUT = j.reservations || []; if (j.demandeurs) DATA.demandeurs = j.demandeurs; }
+  // Réponse immédiate si l'historique est déjà en mémoire ; s'il date de plus d'une minute, on le rafraîchit en arrière-plan (puis apres() redessine).
+  function chargerTout() {
+    if (!TOUT_P) TOUT_P = api("lister", { du: "2000-01-01", au: "2100-12-31" }).then(j => { TOUT = j.reservations || []; TOUT_T = Date.now(); if (j.demandeurs) DATA.demandeurs = j.demandeurs; return TOUT; }).finally(() => { TOUT_P = null; });
+    return TOUT_P;
+  }
+  async function toutes(apres) {
+    if (!TOUT) return chargerTout();
+    if (Date.now() - TOUT_T > 60000) chargerTout().then(l => { if (apres) apres(l); }).catch(() => {});
     return TOUT;
+  }
+  // Après un enregistrement ou une suppression : l'historique en mémoire est corrigé tout de suite.
+  function majTout(r, retire) {
+    if (!TOUT) return;
+    const i = TOUT.findIndex(x => x.id === (r.id || r));
+    if (retire) { if (i >= 0) TOUT.splice(i, 1); } else if (i >= 0) TOUT[i] = r; else TOUT.push(r);
   }
   // Dates des séances d'une réservation dans une période (annulées exclues).
   function seances(r, du, au) {
@@ -378,7 +391,7 @@
         + `<label class="champ"><span>Adresse</span><input type="text" id="d-adresse" maxlength="200" value="${esc(st.adresse)}"></label>`
         + `<div class="deux"><label class="champ"><span>N° RNA (associations)</span><input type="text" id="d-rna" maxlength="20" value="${esc(st.rna)}" placeholder="W…"></label><label class="champ"><span>Assurance valable jusqu'au</span><input type="date" id="d-assurance_fin" value="${esc(st.assurance_fin)}"></label></div>`
         + `<label class="champ"><span>Notes</span><textarea id="d-notes" maxlength="1000" rows="2">${esc(st.notes)}</textarea></label>`
-        + (st.id ? `<div id="d-dossiers" class="d-dossiers"><p class="sous">Chargement des réservations…</p></div>` : "")
+        + (st.id ? `<div id="d-dossiers" class="d-dossiers"><p class="sous charge">⏳ Recherche des réservations de cette fiche dans tout l'historique…</p></div>` : "")
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${st.id ? `<button type="button" class="btn dang" data-a="sup">${confirmer ? "Oui, supprimer" : "Supprimer"}</button>` : ""}<button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       q('[data-a="x"]').onclick = f.fermer;
@@ -401,7 +414,7 @@
     async function dossiers() {
       const el = q("#d-dossiers"); if (!el) return;
       try {
-        const l = (await toutes()).filter(r => { const fi = ficheDe(r); return fi && fi.id === st.id; });
+        const l = (await toutes(() => { if (document.body.contains(el)) dossiers(); })).filter(r => { const fi = ficheDe(r); return fi && fi.id === st.id; });
         const a = new Date().getFullYear(), b = bilan(l, a + "-01-01", a + "-12-31")[0];
         const auj = iso(new Date()), prochaines = l.filter(r => !annulee(r) && seances(r, auj, "2100-12-31").length).sort((x, y) => (seances(x, auj, "2100-12-31")[0] || "").localeCompare(seances(y, auj, "2100-12-31")[0] || ""));
         el.innerHTML = `<h3>Avantages accordés en ${a}</h3>`
@@ -475,7 +488,7 @@
     $("b-du").onchange = maj; $("b-au").onchange = maj; $("b-type").onchange = maj;
     el.querySelectorAll("[data-an]").forEach(b => b.onclick = () => { PERIODE.du = b.dataset.an + "-01-01"; PERIODE.au = b.dataset.an + "-12-31"; rendreBilan(); });
     let l;
-    try { l = bilan(await toutes(), PERIODE.du, PERIODE.au); } catch (e) { $("b-corps").innerHTML = `<p class="msg err">${esc(e.message)}</p>`; return; }
+    try { l = bilan(await toutes(() => { if (ONG === "bilan") rendreBilan(); }), PERIODE.du, PERIODE.au); } catch (e) { $("b-corps").innerHTML = `<p class="msg err">${esc(e.message)}</p>`; return; }
     if (ONG !== "bilan") return;
     l = l.filter(b => !PERIODE.type || (PERIODE.type === "-" ? !b.fiche : b.type === PERIODE.type));
     const t = l.reduce((s, b) => ({ seances: s.seances + b.seances, valeur: s.valeur + b.valeur, facture: s.facture + b.facture }), { seances: 0, valeur: 0, facture: 0 });
@@ -832,7 +845,7 @@
         const i = DATA.reservations.findIndex(x => x.id === j.reservation.id);
         if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation);
         if (st.qui && !DATA.qui.includes(st.qui)) DATA.qui.push(st.qui);
-        TOUT = null; f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
+        majTout(j.reservation); f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
       } catch (e) { b.disabled = false; if (e.conflit) alerteSon(); dire(`<div class="conflit">${esc(e.message)}</div>`); }
     }
     async function supprimer(date) {
@@ -841,7 +854,8 @@
         await api("supprimer", date ? { id: st.id, date } : { id: st.id });
         const r0 = DATA.reservations.find(x => x.id === st.id);
         if (date) r0.exceptions = [r0.exceptions, date].filter(Boolean).join(","); else DATA.reservations = DATA.reservations.filter(x => x.id !== st.id);
-        TOUT = null; f.fermer(); rendre(); toast(date ? "Date retirée de la série." : "Réservation supprimée.");
+        if (date) { if (r0) majTout(Object.assign({}, r0)); } else majTout(st.id, true);
+        f.fermer(); rendre(); toast(date ? "Date retirée de la série." : "Réservation supprimée.");
       } catch (e) { dire(`<div class="conflit">${esc(e.message)}</div>`); }
     }
     let confirmer = null;
@@ -872,7 +886,7 @@
         lireS(); if (!st.nom) return dessiner("Donnez un nom à la salle.", "err");
         try {
           const j = await api("salle", { salle: st }); const i = DATA.salles.findIndex(x => x.id === j.salle.id); if (i >= 0) DATA.salles[i] = j.salle; else DATA.salles.push(j.salle); f.fermer();
-          if (j.figees) { toast(j.figees + " réservation" + (j.figees > 1 ? "s gardent" : " garde") + " l'ancien prix."); TOUT = null; await charger(true); } else rendre();
+          if (j.figees) { toast(j.figees + " réservation" + (j.figees > 1 ? "s gardent" : " garde") + " l'ancien prix."); TOUT_T = 0; await charger(true); chargerTout().catch(() => {}); } else rendre();
         }
         catch (e) { dessiner(e.message, "err"); }
       };
