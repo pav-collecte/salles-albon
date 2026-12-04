@@ -62,12 +62,24 @@
     if (!gestion) return { ok: false, motif: "Votre accès aux salles est en consultation seulement." };
     if (q.action === "reserver") {
       const r = Object.assign({}, q.reservation);
+      if (Array.isArray(r.pj)) r.pj = r.pj.length ? JSON.stringify(r.pj.map(({ id, nom, type, taille, sha }) => ({ id, nom, type, taille, sha }))) : "";
       if (!r.qui || !SAL.some(s => s.id === r.salle) || min(r.fin) <= min(r.debut)) return { ok: false, motif: "Réservation incomplète." };
       for (const d of occurrences(r)) for (const o of RES)
         if (o.id !== r.id && o.salle === r.salle && aLieu(o, d) && min(o.debut) < min(r.fin) && min(o.fin) > min(r.debut))
           return { ok: false, motif: `Salle déjà occupée le ${deIso(d).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} par ${o.qui} (${o.debut}–${o.fin}).`, conflit: { id: o.id, date: d } };
       if (!r.id) { r.id = "d" + (n++); RES.push(r); } else RES = RES.map(x => x.id === r.id ? Object.assign({}, x, r) : x);
       return { ok: true, reservation: RES.find(x => x.id === r.id) };
+    }
+    if (q.action === "pj-ajouter") {
+      const sha = Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+      (window.__pjDemo = window.__pjDemo || {})[sha] = q.contenu64;
+      return { ok: true, pj: { id: "pj-" + (n++), nom: q.nom, type: q.type || "", taille: Math.floor(String(q.contenu64 || "").length * 3 / 4), sha } };
+    }
+    if (q.action === "pj-lire") {
+      const r = RES.find(x => x.id === q.reservation); let l = []; try { l = JSON.parse((r && r.pj) || "[]"); } catch {}
+      const p = l.find(x => x.id === q.pj), c = p && (window.__pjDemo || {})[p.sha];
+      if (!c) return { ok: false, motif: "Pièce jointe introuvable (en démonstration, les fichiers ne sont pas gardés après rechargement)." };
+      return { ok: true, nom: p.nom, type: p.type, contenu64: c };
     }
     if (q.action === "supprimer") {
       const r = RES.find(x => x.id === q.id); if (!r) return { ok: false, motif: "Réservation introuvable." };
