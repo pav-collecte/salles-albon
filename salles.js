@@ -138,15 +138,16 @@
   const journee = r => minutes(r.debut) === 0 && (minutes(r.fin) === 0 || minutes(r.fin) >= 23 * 60 + 59);
   const parHeure = (a, b) => (journee(b) - journee(a)) || minutes(a.debut) - minutes(b.debut);
   const ETROIT = matchMedia("(max-width: 640px)");
-  const detail = r => [r.objet, pjListe(r).length ? "📎 " + pjListe(r).length : "", r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", r.option === "oui" ? "option" : ""].filter(Boolean).map(esc).join(" · ");
+  const trombone = r => pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "";
+  const detail = r => [r.objet, r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", r.option === "oui" ? "option" : ""].filter(Boolean).map(esc).join(" · ");
   function bandeau(r, s, d, avecSalle) {
     return `<button type="button" class="jbande${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${d}" style="background-color:${couleur(s)}" title="Journée entière">`
-      + `<b>${esc(r.qui)}</b>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}</button>`;
+      + `<b>${esc(r.qui)}${trombone(r)}</b>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}</button>`;
   }
   /* Téléphone en portrait : une carte par salle (jour) ou par jour (semaine), réservations en liste : rien ne se chevauche. */
   function ligne(r, s, d, avecSalle) {
     return `<button type="button" class="ligne" data-r="${esc(r.id)}" data-d="${d}"><span class="h">${journee(r) ? "Journée<br>entière" : esc(r.debut) + "<br>" + esc(r.fin)}</span>`
-      + `<span class="c" style="--c:${couleur(s)}"><b>${esc(r.qui)}</b>${avecSalle ? `<small class="sal"><i style="background:${couleur(s)}"></i>${esc(s.nom)}</small>` : ""}${detail(r) ? `<small>${detail(r)}</small>` : ""}</span></button>`;
+      + `<span class="c" style="--c:${couleur(s)}"><b>${esc(r.qui)}${trombone(r)}</b>${avecSalle ? `<small class="sal"><i style="background:${couleur(s)}"></i>${esc(s.nom)}</small>` : ""}${detail(r) ? `<small>${detail(r)}</small>` : ""}</span></button>`;
   }
   function liste(cartes) {
     return `<div class="jours">${cartes.map(c => `<section class="jour${c.auj ? " auj" : ""}"><div class="jour-t">${c.tete}`
@@ -169,7 +170,7 @@
     const d0 = Math.max(minutes(r.debut), H0 * 60), d1 = Math.min(minutes(r.fin) || 24 * 60, H1 * 60);
     const top = (d0 - H0 * 60) / 60, h = Math.max((d1 - d0) / 60, .45);
     return `<button type="button" class="resa${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" style="${extra || ""}top:calc(${top} * var(--heure));height:calc(${h} * var(--heure) - 2px);background-color:${couleur(s)}">`
-      + `<b>${esc(r.qui)}</b><span>${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? " ↻" : ""}${r.option === "oui" ? " · option" : ""}</span>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}${r.objet ? `<span>${esc(r.objet)}</span>` : ""}</button>`;
+      + `<b>${esc(r.qui)}${trombone(r)}</b><span>${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? " ↻" : ""}${r.option === "oui" ? " · option" : ""}</span>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}${r.objet ? `<span>${esc(r.objet)}</span>` : ""}</button>`;
   }
   function grille(cols, large) {
     const tpl = `52px repeat(${cols.length}, minmax(${large}px, 1fr))`, auj = new Date();
@@ -201,7 +202,7 @@
         const d = ajJ(debut, i); if (i === 35 && d.getMonth() !== m0.getMonth()) break;
         const di = iso(d), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
         h += `<div class="j${d.getMonth() !== m0.getMonth() ? " hors" : ""}${di === aujIso ? " auj" : ""}" data-mj="${di}" title="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} : ${l2.length} réservation${l2.length > 1 ? "s" : ""}"><span class="n">${d.getDate()}</span>`
-          + l2.slice(0, max).map(r => { const sa = salle(r.salle); return `<button type="button" class="ev${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${di}" style="--c:${couleur(sa)}" title="${esc(r.qui + " — " + sa.nom + (journee(r) ? " (journée entière)" : " " + r.debut + "–" + r.fin))}"><b>${journee(r) ? "Jour" : esc(r.debut)}</b>${esc(r.qui)}</button>`; }).join("")
+          + l2.slice(0, max).map(r => { const sa = salle(r.salle); return `<button type="button" class="ev${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${di}" style="--c:${couleur(sa)}" title="${esc(r.qui + " — " + sa.nom + (journee(r) ? " (journée entière)" : " " + r.debut + "–" + r.fin))}"><b>${journee(r) ? "Jour" : esc(r.debut)}</b>${esc(r.qui)}${trombone(r)}</button>`; }).join("")
           + (l2.length > max ? `<span class="plus">+${l2.length - max}</span>` : "") + `</div>`;
       }
       $("vue").innerHTML = h + `</div>` + prochains();
