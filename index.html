@@ -321,6 +321,11 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .badge.alerte { background: color-mix(in srgb, var(--alert) 14%, var(--surface)); color: var(--alert); }
 .pan { max-width: 60rem; margin: 0 auto; padding: 6px 14px 90px; }
 .lien { appearance: none; border: 0; background: none; padding: 0; color: var(--brand); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; text-align: left; }
+.combo { position: relative; }
+.sugg { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin-top: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.18); max-height: 300px; overflow: auto; padding: 4px; }
+.sugg .sg { padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+.sugg .sg b { font-weight: 600; } .sugg .sg small { color: var(--muted); font-size: .8rem; }
+.sugg .sg.on, .sugg .sg:hover { background: var(--soft); }
 .lien-fiche { font-size: .86rem; color: var(--muted); margin: -4px 0 8px; min-height: 1em; }
 .dem-barre { display: flex; gap: 8px; margin-bottom: 12px; } .dem-barre input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
 .dem-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }

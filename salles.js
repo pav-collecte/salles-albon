@@ -531,7 +531,7 @@
     function dessiner() {
       box.innerHTML = `<h2>${nv ? "Nouvelle réservation" : "Réservation"}</h2>`
         + `<div class="champ"><span>Salle</span><div class="sch-l">${DATA.salles.map(s => `<button type="button" class="sch${s.id === st.salle ? " on" : ""}" data-cs="${esc(s.id)}" style="--c:${couleur(s)}">${pic(s)}<span>${esc(s.nom)}</span></button>`).join("")}</div></div>`
-        + `<label class="champ"><span>Pour qui (association, particulier…)</span><input type="text" id="f-qui" maxlength="80" list="l-qui" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><datalist id="l-qui">${[...new Set((DATA.demandeurs || []).map(d => d.nom).concat(DATA.qui))].map(q => `<option value="${esc(q)}">`).join("")}</datalist></label>`
+        + `<div class="champ combo"><span>Pour qui — tapez quelques lettres pour retrouver la fiche</span><input type="text" id="f-qui" maxlength="80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="f-sugg" aria-expanded="false" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><div class="sugg" id="f-sugg" role="listbox" hidden></div></div>`
         + `<div class="lien-fiche" id="f-fiche"></div>`
         + `<label class="champ"><span>Objet</span><input type="text" id="f-obj" maxlength="120" value="${esc(st.objet)}" placeholder="Cours, assemblée générale, repas…"></label>`
         + `<label class="champ"><span>Date${!nv && st.repetition !== "aucune" ? " de la première séance" : ""}</span><input type="date" id="f-date" value="${esc(st.date)}"></label>`
@@ -557,7 +557,7 @@
       ["#f-date", "#f-deb", "#f-fin", "#f-frep"].forEach(s => q(s).addEventListener("change", () => { lireF(); verifier(); majDossier(); }));
       ["#f-qui", "#f-val", "#f-fac", "#f-deb", "#f-fin"].forEach(s => q(s).addEventListener("input", () => { lireF(); majDossier(); }));
       q("#f-statut").onchange = () => { lireF(); verifier(); };
-      majDossier();
+      brancherSugg(); majDossier();
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = enregistrer;
       const sp = q('[data-a="sup"]'); if (sp) sp.onclick = () => supprimer();
@@ -594,13 +594,55 @@
     }
     const q = s => box.querySelector(s);
     const dire = (t, c) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (c || ""); };
+    // Fiche retenue : celle choisie dans la liste tant que le nom n'a pas été retapé, sinon celle qui porte ce nom.
+    function ficheChoisie() {
+      const ch = st.demandeur && (DATA.demandeurs || []).find(d => d.id === st.demandeur);
+      return ch && nomCle(ch.nom) === nomCle(st.qui) ? ch : ficheDe({ demandeur: "", qui: st.qui });
+    }
+    /* Recherche au fil de la frappe : fiches d'abord, puis noms déjà utilisés sans fiche, puis « Créer la fiche ». */
+    let choixSugg = [], idxSugg = -1;
+    function suggerer() {
+      const inp = q("#f-qui"), box2 = q("#f-sugg"), t = nomCle(inp.value);
+      const score = n => { const k = nomCle(n); return !t ? 1 : k.startsWith(t) ? 0 : k.split(/[\s'’-]+/).some(m => m.startsWith(t)) ? 1 : k.includes(t) ? 2 : -1; };
+      const fiches = (DATA.demandeurs || []).map(d => ({ d, sc: score(d.nom) })).filter(x => x.sc >= 0).sort((a, b) => a.sc - b.sc || a.d.nom.localeCompare(b.d.nom, "fr")).slice(0, 8);
+      const avec = new Set((DATA.demandeurs || []).map(d => nomCle(d.nom)));
+      const noms = t ? DATA.qui.filter(n => !avec.has(nomCle(n))).map(n => ({ n, sc: score(n) })).filter(x => x.sc >= 0).sort((a, b) => a.sc - b.sc || a.n.localeCompare(b.n, "fr")).slice(0, 4) : [];
+      choixSugg = fiches.map(x => ({ type: "fiche", d: x.d })).concat(noms.map(x => ({ type: "nom", n: x.n })));
+      if (t && !(DATA.demandeurs || []).some(d => nomCle(d.nom) === t)) choixSugg.push({ type: "creer", n: inp.value.trim() });
+      idxSugg = choixSugg.length && t ? 0 : -1;
+      if (!choixSugg.length) { box2.hidden = true; inp.setAttribute("aria-expanded", "false"); return; }
+      box2.innerHTML = choixSugg.map((c, i) => `<div class="sg${i === idxSugg ? " on" : ""}" role="option" data-sg="${i}">`
+        + (c.type === "fiche" ? `<b>📇 ${esc(c.d.nom)}</b><small>${esc([lib(TYPES, c.d.type), c.d.contact, c.d.telephone].filter(Boolean).join(" · "))}</small>`
+          : c.type === "nom" ? `<b>${esc(c.n)}</b><small>déjà utilisé, sans fiche</small>` : `<b>＋ Créer la fiche « ${esc(c.n)} »</b>`) + `</div>`).join("");
+      box2.hidden = false; inp.setAttribute("aria-expanded", "true");
+    }
+    function choisir(i) {
+      const c = choixSugg[i], inp = q("#f-qui"); if (!c) return;
+      q("#f-sugg").hidden = true; inp.setAttribute("aria-expanded", "false");
+      if (c.type === "creer") return ficheDemandeur({ nom: c.n, type: "association" }, d => { st.qui = d.nom; st.demandeur = d.id; inp.value = d.nom; majDossier(); });
+      inp.value = c.type === "fiche" ? c.d.nom : c.n; st.qui = inp.value; st.demandeur = c.type === "fiche" ? c.d.id : "";
+      lireF(); majDossier(); q("#f-obj").focus();
+    }
+    function brancherSugg() {
+      const inp = q("#f-qui"), box2 = q("#f-sugg");
+      inp.addEventListener("input", suggerer);
+      inp.addEventListener("focus", () => { if (!inp.value) suggerer(); });
+      inp.addEventListener("blur", () => setTimeout(() => { box2.hidden = true; inp.setAttribute("aria-expanded", "false"); }, 150));
+      inp.addEventListener("keydown", e => {
+        if (box2.hidden) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); idxSugg = (idxSugg + (e.key === "ArrowDown" ? 1 : -1) + choixSugg.length) % choixSugg.length; box2.querySelectorAll(".sg").forEach((x, k) => x.classList.toggle("on", k === idxSugg)); }
+        else if (e.key === "Enter" && idxSugg >= 0) { e.preventDefault(); choisir(idxSugg); }
+        else if (e.key === "Escape") { box2.hidden = true; }
+      });
+      box2.addEventListener("mousedown", e => { const x = e.target.closest("[data-sg]"); if (x) { e.preventDefault(); choisir(+x.dataset.sg); } });
+    }
     /* Lien avec la fiche du demandeur (par le nom) et valeur locative / montant facturé / avantage accordé. */
     function majDossier() {
-      const fi = ficheDe({ demandeur: "", qui: st.qui }), el = q("#f-fiche");
+      const fi = ficheChoisie(), el = q("#f-fiche");
       el.innerHTML = !st.qui ? "" : fi ? `📇 Fiche : <b>${esc(fi.nom)}</b> · ${esc(lib(TYPES, fi.type))} <button type="button" class="lien" data-a="fiche">Ouvrir</button>`
         : `Pas de fiche pour « ${esc(st.qui)} ». <button type="button" class="lien" data-a="fiche">Créer la fiche</button>`;
       const bt = el.querySelector('[data-a="fiche"]');
-      if (bt) bt.onclick = () => ficheDemandeur(fi || { nom: st.qui, type: "association" }, d => { st.qui = d.nom; q("#f-qui").value = d.nom; lireF(); majDossier(); });
+      if (bt) bt.onclick = () => ficheDemandeur(fi || { nom: st.qui, type: "association" }, d => { st.qui = d.nom; q("#f-qui").value = d.nom; lireF(); st.demandeur = d.id; majDossier(); });
       const sa = salle(st.salle), va = valeurAuto(st), r0 = Object.assign({}, st, { demandeur: fi ? fi.id : "" });
       q("#f-val").placeholder = va ? String(Math.round(va * 100) / 100) + " (tarif)" : "pas de tarif";
       q("#f-fac").placeholder = String(Math.round(factureDe(Object.assign({}, r0, { facture: "" })) * 100) / 100) + (fi && GRATUITS.includes(fi.type) ? " (gratuit)" : " (tarif)");
@@ -613,7 +655,7 @@
       st.qui = q("#f-qui").value.trim(); st.objet = q("#f-obj").value.trim(); st.date = q("#f-date").value; st.debut = q("#f-deb").value; st.fin = q("#f-fin").value;
       st.repetition = q("#f-rep").value; st.repetition_fin = st.repetition === "aucune" ? "" : q("#f-frep").value; st.statut = q("#f-statut").value; st.option = st.statut === "option" ? "oui" : "non"; st.note = q("#f-note").value.trim();
       st.valeur = q("#f-val").value.trim().replace(",", "."); st.facture = q("#f-fac").value.trim().replace(",", ".");
-      const fi = ficheDe({ demandeur: "", qui: st.qui }); st.demandeur = fi ? fi.id : "";
+      const fi = ficheChoisie(); st.demandeur = fi ? fi.id : "";
     }
     /* Contrôle immédiat des chevauchements avec ce qui est chargé ; le serveur revérifie sur toute la série. */
     let dernierConflit = "";   // une seule alerte sonore par conflit (pas à chaque frappe)
