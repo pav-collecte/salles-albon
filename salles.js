@@ -86,12 +86,14 @@
     const fi = ficheDe(r), type = fi ? fi.type : "autre", auj = iso(new Date()), j = r.date;
     const retirees = new Set(dos.retirees || []), recus = dos.pieces || {};
     // Alertes de retard seulement pour les dossiers suivis : réservation faite depuis la mise en service du dossier, ou dossier commencé (pas l'historique repris de Teamup).
-    const suivi = (r.cree_le || "") >= "2026-12-04T16" || !r.id || Object.keys(dos).some(k => k !== "retirees" && dos[k] && Object.keys(dos[k]).length);
+    const suivi = !r.id || (r.auteur || "") !== "teamup" || (r.cree_le || "") >= "2026-12-04T16" || Object.keys(dos).some(k => k !== "retirees" && dos[k] && Object.keys(dos[k]).length);
+    // Réservation faite tardivement : une pièce ne peut pas être attendue avant l'ouverture du dossier.
+    const cree = (r.cree_le || "").slice(0, 10), ouv = /^\d{4}-\d{2}-\d{2}$/.test(cree) && cree <= j ? cree : "";
     const dues = piecesListe().filter(p => !retirees.has(p.id) && (!p.types || !p.types.length || p.types.includes(type))).concat((dos.extra || []).map(x => Object.assign({ extra: true }, x)));
     const pieces = dues.map(p => {
       const rc = (recus[p.id] || {}).recu || "", parFiche = p.id === "assurance" && fi && fi.assurance_fin && fi.assurance_fin >= j;
-      const du = iso(ajJ(deIso(j), -(Number(p.delai) || 0))), ok = !!rc || !!parFiche;
-      return { id: p.id, nom: p.nom, delai: Number(p.delai) || 0, extra: !!p.extra, recu: rc, parFiche: !!parFiche, du, ok, retard: suivi && !ok && !annulee(r) && du < auj && j >= auj };
+      const du0 = iso(ajJ(deIso(j), -(Number(p.delai) || 0))), du = ouv && du0 < ouv ? ouv : du0, ok = !!rc || !!parFiche;
+      return { id: p.id, nom: p.nom, delai: Number(p.delai) || 0, extra: !!p.extra, recu: rc, pj: (recus[p.id] || {}).pj || "", parFiche: !!parFiche, du, ok, retard: suivi && !ok && !annulee(r) && du < auj && j >= auj };
     });
     const manque = pieces.filter(p => !p.ok);
     return { pieces, manque, complet: !manque.length, retard: pieces.some(p => p.retard), dos };
@@ -420,6 +422,7 @@
         el.innerHTML = `<h3>Avantages accordés en ${a}</h3>`
           + (b ? `<div class="d-bilan"><span>${b.seances} séance${b.seances > 1 ? "s" : ""} · ${duree(b)}</span><span>Valeur locative <b>${euros(b.valeur)}</b></span><span>Facturé <b>${euros(b.facture)}</b></span><span>Avantage <b>${euros(b.valeur - b.facture)}</b></span></div>`
             + `<button type="button" class="btn" data-a="att">📄 Attestation ${a}</button>` : `<p class="sous">Aucune séance en ${a}.</p>`)
+          + documents(l)
           + gantt(l)
           + `<h3>Réservations (${l.length})</h3>` + (l.length ? `<div class="d-res">${l.sort((x, y) => y.date.localeCompare(x.date)).slice(0, 30).map(r => {
               const pro = seances(r, auj, "2100-12-31")[0];
@@ -449,11 +452,12 @@
     else for (let d = new Date(deIso(a0).getFullYear(), deIso(a0).getMonth() + 1, 1, 12); iso(d) <= a1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12)) ticks.push(iso(d));
     const barre = (d1, d2, cls, txt) => `<i class="gb ${cls}" style="left:${x(d1)}%;width:${Math.max(1.2, x(d2) - x(d1))}%">${txt ? `<em>${esc(txt)}</em>` : ""}</i>`;
     const jalon = (d, cls, t) => `<i class="gm ${cls}" style="left:${x(d)}%" title="${esc(t)}"></i>`;
-    const ligne = (nom, sous, contenu, cls) => `<div class="gr${cls ? " " + cls : ""}"><div class="gn"><b>${esc(nom)}</b><small>${esc(sous)}</small></div><div class="gt">${contenu}</div></div>`;
+    const ligne = (nom, sous, contenu, cls, doc) => `<div class="gr${cls ? " " + cls : ""}"><div class="gn"><b>${esc(nom)}</b><small>${esc(sous)}</small>${doc || ""}</div><div class="gt">${contenu}</div></div>`;
+    const pjs = pjListe(r), doc = p => { const f = p.pj && pjs.find(x => x.id === p.pj); return f ? `<button type="button" class="lien g-doc" data-gpj="${esc(r.id + "|" + f.id)}" title="${esc(f.nom)}">📄 voir le document</button>` : ""; };
     const lignes = [ligne("Ouverture du dossier", court(ouv), jalon(ouv, "gm-ouv", "Ouvert le " + court(ouv)))];
     e.pieces.forEach(p => {
       const lim = p.du < ouv ? ouv : p.du;
-      if (p.recu) lignes.push(ligne(p.nom, "reçue le " + court(p.recu), barre(ouv, p.recu, "gb-ok", "") + jalon(p.recu, "gm-ok", "Reçue le " + court(p.recu)) + jalon(lim, "gm-lim", "Attendue avant le " + court(lim))));
+      if (p.recu) lignes.push(ligne(p.nom, "reçue le " + court(p.recu), barre(ouv, p.recu, "gb-ok", "") + jalon(p.recu, "gm-ok", "Reçue le " + court(p.recu)) + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "", doc(p)));
       else if (p.parFiche) lignes.push(ligne(p.nom, "valable (fiche)", barre(ouv, lim, "gb-ok", "valable")));
       else if (p.retard) lignes.push(ligne(p.nom, "en retard depuis le " + court(lim), barre(ouv, lim, "gb-att", "") + barre(lim, auj < J ? auj : J, "gb-ret", "en retard") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "retard"));
       else lignes.push(ligne(p.nom, "avant le " + court(lim), barre(ouv, lim, "gb-att", "à recevoir") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim))));
@@ -468,6 +472,17 @@
       + `<div class="g-leg"><span><i class="gb gb-att"></i>à recevoir</span><span><i class="gb gb-ok"></i>fait</span><span><i class="gb gb-ret"></i>en retard</span><span><i class="gb gb-cours"></i>en cours</span><span><i class="gm gm-lim"></i>échéance</span><span><i class="gm gm-j"></i>jour J</span><span><i class="gauj"></i>aujourd'hui</span></div></div>`;
   }
   // Dans la fiche du demandeur : un dossier à la fois (le prochain par défaut), choisi par des pastilles.
+  // Fiche du demandeur : tous les documents attendus, pièce par pièce, sur ses dossiers (à venir d'abord, puis les plus récents).
+  function documents(l) {
+    const auj = iso(new Date()), ds = l.filter(r => !annulee(r)).sort((a, b) => (b.date >= auj) - (a.date >= auj) || (a.date >= auj ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date))).slice(0, 8);
+    const par = new Map();
+    ds.forEach(r => { const e = etatDossier(r), pjs = pjListe(r); e.pieces.forEach(p => { if (!par.has(p.nom)) par.set(p.nom, []); par.get(p.nom).push({ r, p, f: p.pj && pjs.find(x => x.id === p.pj) }); }); });
+    if (!par.size) return "";
+    const court = d => fr(deIso(d), { day: "numeric", month: "short", year: "2-digit" });
+    return `<h3>Documents attendus</h3><div class="d-docs">${[...par].map(([nom, xs]) => `<div class="d-doc"><b>${esc(nom)}</b>${xs.map(({ r, p, f }) => `<div class="d-docl"><span>${esc(court(r.date))} · ${esc(salle(r.salle).nom)}</span>`
+      + (f ? `<button type="button" class="lien" data-gpj="${esc(r.id + "|" + f.id)}">📄 ${esc(f.nom)}</button>` : p.parFiche ? `<span class="ok">✅ assurance valable (fiche)</span>` : p.recu ? `<span class="ok">✅ reçue le ${esc(court(p.recu))} <small>(papier)</small></span>` : `<span class="${p.retard ? "ko" : "petit"}">${p.retard ? "⚠️ en retard" : "⏳ attendue avant le " + esc(court(p.du))}</span>`)
+      + `</div>`).join("")}</div>`).join("")}</div><p class="petit">Pour joindre un document : ouvrez la réservation, puis « 📎 joindre » en face de la pièce.</p>`;
+  }
   function gantt(l) {
     const auj = iso(new Date());
     const ds = l.filter(r => !annulee(r)).sort((a, b) => a.date.localeCompare(b.date));
@@ -566,7 +581,7 @@
   const PJ_EXT = ["jpg", "jpeg", "png", "gif", "webp", "heic", "pdf", "doc", "docx", "odt", "rtf", "txt", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"];
   const PJ_ACCEPT = "image/*,.pdf,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp";
   const PJ_MAX = 8 * 1024 * 1024;
-  function pjListe(r) { try { const a = JSON.parse((r && r.pj) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } }
+  function pjListe(r) { if (r && Array.isArray(r.pj)) return r.pj; try { const a = JSON.parse((r && r.pj) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } }
   const pjIcone = p => /^image\//.test(p.type || "") || /\.(jpe?g|png|gif|webp|heic)$/i.test(p.nom) ? "🖼️" : /\.pdf$/i.test(p.nom) ? "📄" : /\.(xls|xlsx|ods|csv)$/i.test(p.nom) ? "📊" : "📝";
   const pjTaille = n => !n ? "" : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " Ko" : (n / 1048576).toFixed(1).replace(".", ",") + " Mo";
   const lireBase64 = fichier => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => ko(new Error("Lecture du fichier impossible.")); r.readAsDataURL(fichier); });
@@ -661,7 +676,7 @@
         + `<label class="champ" style="margin:0"><span class="petit">Montant facturé (€)</span><input type="text" inputmode="decimal" id="f-fac" value="${esc(st.facture)}"></label></div><div class="petit" id="f-valinfo"></div></div>`
         + `<label class="champ"><span>Note (facultatif)</span><textarea id="f-note" maxlength="1000" rows="2" placeholder="Contact, clés, état des lieux…">${esc(st.note)}</textarea></label>`
         + `<div class="champ" id="f-pjs"><span>Pièces jointes (contrat, attestation d'assurance, état des lieux…)</span><div class="pj-l">${st.pj.map((p, i) => { const mini = st.apercus[p.id] && /^image\//.test(p.type || "");
-          return `<div class="pj">${mini ? `<img class="pj-mini" src="${st.apercus[p.id]}" alt="">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${mini ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`; }).join("")}`
+          return `<div class="pj">${mini ? `<img class="pj-mini" src="${st.apercus[p.id]}" alt="">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${mini ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}${pieceDuPj(p.id) ? " · " + esc(pieceDuPj(p.id)) : ""} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`; }).join("")}`
         + (st.envois ? `<div class="pj envoi"><span>⏳ Envoi de ${st.envois} fichier${st.envois > 1 ? "s" : ""}…</span></div>` : "") + `</div>`
         + (st.pj.length < 10 ? `<label class="btn pj-aj">📎 Ajouter une pièce jointe<input type="file" id="f-pj" multiple accept="${PJ_ACCEPT}" hidden></label><small class="pj-aide">Photo, PDF, Word, Excel… 8 Mo au plus par fichier. Visible seulement par les gestionnaires.</small>` : "") + `</div>`
         + `<div class="msg" aria-live="polite"></div>`
@@ -683,34 +698,38 @@
       const sp = q('[data-a="sup"]'); if (sp) sp.onclick = () => supprimer();
       const s1 = q('[data-a="sup1"]'); if (s1) s1.onclick = () => supprimer(pre.date);
       box.querySelectorAll("[data-pjx]").forEach(b => b.onclick = () => { lireF(); st.pj.splice(Number(b.dataset.pjx), 1); dessiner(); });
-      box.querySelectorAll("[data-pjv]").forEach(b => b.onclick = async () => {
-        const p = st.pj[Number(b.dataset.pjv)]; if (!p) return;
-        if (st.apercus[p.id]) return afficherPj(p, st.apercus[p.id], p.type || "", false);
-        if (!r || !pjListe(r).some(x => x.id === p.id)) return;
-        b.disabled = true; dire("Ouverture de « " + esc(p.nom) + " »…");
-        try { await ouvrirPj(r, p); dire(""); } catch (er) { dire(esc(er.message), "err"); }
-        b.disabled = false;
-      });
+      box.querySelectorAll("[data-pjv]").forEach(b => b.onclick = () => { const p = st.pj[Number(b.dataset.pjv)]; if (p) voirPj(p, b); });
       const fp = q("#f-pj");
       if (fp) fp.onchange = async () => {
         lireF(); const fichiers = [...fp.files].slice(0, 10 - st.pj.length); fp.value = "";
-        for (const fi of fichiers) {
-          const ext = (fi.name.split(".").pop() || "").toLowerCase();
-          if (!PJ_EXT.includes(ext)) { dire("« " + esc(fi.name) + " » : type de fichier non accepté.", "err"); continue; }
-          st.envois++; dessiner();
-          let msg = "";
-          try {
-            const d = await preparerPj(fi);
-            if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
-            const j = await api("pj-ajouter", d);
-            st.apercus[j.pj.id] = URL.createObjectURL(d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob());
-            st.pj.push(j.pj);
-          } catch (er) { msg = er.message; }
-          st.envois--; lireF(); dessiner(); if (msg) dire(esc(msg), "err");
-        }
+        for (const fi of fichiers) await envoyerPj(fi);
         if (!nv && fichiers.length) dire("Pensez à enregistrer la réservation pour garder les pièces jointes.");
       };
       verifier();
+    }
+    /* Envoi d'un fichier (pièce jointe de la réservation) ; rend la pièce jointe, ou rien en cas d'erreur (message affiché). */
+    async function envoyerPj(fi) {
+      const ext = (fi.name.split(".").pop() || "").toLowerCase();
+      if (!PJ_EXT.includes(ext)) { dire("« " + esc(fi.name) + " » : type de fichier non accepté.", "err"); return null; }
+      st.envois++; dessiner();
+      let msg = "", pj = null;
+      try {
+        const d = await preparerPj(fi);
+        if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
+        const j = await api("pj-ajouter", d);
+        st.apercus[j.pj.id] = URL.createObjectURL(d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob());
+        st.pj.push(j.pj); pj = j.pj;
+      } catch (er) { msg = er.message; }
+      st.envois--; lireF(); dessiner(); if (msg) dire(esc(msg), "err");
+      return pj;
+    }
+    const pieceDuPj = id => { const e = Object.entries((st.dos || {}).pieces || {}).find(([, v]) => v && v.pj === id); if (!e) return ""; const pc = piecesListe().concat(st.dos.extra || []).find(x => x.id === e[0]); return pc ? pc.nom : ""; };
+    async function voirPj(p, b) {
+      if (st.apercus[p.id]) return afficherPj(p, st.apercus[p.id], p.type || "", false);
+      if (!r || !pjListe(r).some(x => x.id === p.id)) return;
+      if (b) b.disabled = true; dire("Ouverture de « " + esc(p.nom) + " »…");
+      try { await ouvrirPj(r, p); dire(""); } catch (er) { dire(esc(er.message), "err"); }
+      if (b) b.disabled = false;
     }
     const q = s => box.querySelector(s);
     const dire = (t, c) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (c || ""); };
@@ -785,6 +804,7 @@
         + `<div class="dos-t">Pièces à fournir</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.parFiche ? `<span class="petit">valable (fiche du demandeur)</span>` : `<span class="petit${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
+            + (p.pj && st.pj.some(x => x.id === p.pj) ? `<button type="button" class="lien dp-doc" data-dpv="${esc(p.pj)}">📄 voir</button>` : `<label class="lien dp-doc">📎 joindre<input type="file" data-dpf="${esc(p.id)}" accept="${PJ_ACCEPT}" hidden></label>`)
             + `<button type="button" class="pj-x" data-dpx="${esc(p.id)}" data-extra="${p.extra ? 1 : ""}" aria-label="Retirer ${esc(p.nom)} de ce dossier">✕</button></div>`).join("") : `<p class="petit">Aucune pièce pour ce type de demandeur.</p>`)
         + (retirees.length ? `<p class="petit">Retirée${retirees.length > 1 ? "s" : ""} de ce dossier : ${retirees.map(p => `<button type="button" class="lien" data-dpr="${esc(p.id)}">${esc(p.nom)} (remettre)</button>`).join(", ")}</p>` : "")
         + `<div class="dp-plus"><input type="text" id="f-dpn" maxlength="80" placeholder="Pièce ponctuelle (plan de table, autorisation de buvette…)"><button type="button" class="btn" data-a="dpplus">+ Ajouter</button></div>`
@@ -799,14 +819,23 @@
         const t = ev.target;
         const et = t.closest("[data-et]"); if (et) { st.statut = et.dataset.et; q("#f-statut").value = st.statut; lireF(); verifier(); return majDos(); }
         const x = t.closest("[data-dpx]"); if (x) { const id = x.dataset.dpx; if (x.dataset.extra) d().extra = (d().extra || []).filter(p => p.id !== id); else d().retirees = [...new Set((d().retirees || []).concat(id))]; if (d().pieces) delete d().pieces[id]; return majDos(); }
+        const dv = t.closest("[data-dpv]"); if (dv) { const p = st.pj.find(x => x.id === dv.dataset.dpv); if (p) voirPj(p, dv); return; }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
         if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
         if (t.closest('[data-a="dpplus"]')) { const n = q("#f-dpn").value.trim(); if (!n) return q("#f-dpn").focus(); d().extra = (d().extra || []).concat({ id: "x" + Date.now().toString(36), nom: n.slice(0, 80), delai: 0 }); return majDos(); }
       });
       el.addEventListener("change", ev => {
         const t = ev.target, D = d();
-        if (t.dataset.dp) { D.pieces = D.pieces || {}; if (t.checked) D.pieces[t.dataset.dp] = { recu: auj() }; else delete D.pieces[t.dataset.dp]; return majDos(); }
-        if (t.dataset.dpd) { D.pieces = D.pieces || {}; if (t.value) D.pieces[t.dataset.dpd] = { recu: t.value }; else delete D.pieces[t.dataset.dpd]; return majDos(); }
+        if (t.dataset.dp) { D.pieces = D.pieces || {}; if (t.checked) D.pieces[t.dataset.dp] = Object.assign({}, D.pieces[t.dataset.dp], { recu: auj() }); else delete D.pieces[t.dataset.dp]; return majDos(); }
+        if (t.dataset.dpd) { D.pieces = D.pieces || {}; if (t.value) D.pieces[t.dataset.dpd] = Object.assign({}, D.pieces[t.dataset.dpd], { recu: t.value }); else delete D.pieces[t.dataset.dpd]; return majDos(); }
+        if (t.dataset.dpf) {   // document de la pièce : envoyé comme pièce jointe, relié à la pièce, qui passe « reçue »
+          const id = t.dataset.dpf, fi = t.files[0]; t.value = ""; if (!fi) return;
+          if (st.pj.length >= 10) return dire("10 pièces jointes au plus par réservation.", "err");
+          (async () => { lireF(); const p = await envoyerPj(fi); if (!p) return;
+            D.pieces = D.pieces || {}; D.pieces[id] = Object.assign({}, D.pieces[id], { pj: p.id, recu: (D.pieces[id] || {}).recu || auj() });
+            dessiner(); dire("Document joint. Pensez à enregistrer la réservation."); })();
+          return;
+        }
         if (t.dataset.dc) { D.caution = Object.assign({}, D.caution, { [t.dataset.dc]: t.value.trim().replace(",", ".") }); return majDos(); }
         if (t.dataset.dk) { D.cles = Object.assign({}, D.cles, { [t.dataset.dk]: t.value.trim() }); if (t.dataset.dk === "remises" && t.value) avancer("cles_remises"); if (t.dataset.dk === "rendues" && t.value) avancer("terminee"); return majDos(); }
       });
@@ -991,6 +1020,13 @@
     const mm = e.target.closest("[data-mm]"), md = e.target.closest("[data-md]");
     if (mm) { MOIS = new Date(MOIS.getFullYear(), MOIS.getMonth() + Number(mm.dataset.mm), 1, 12); miniCal(); return; }
     if (md) { REF = deIso(md.dataset.md); ouvrirMini(false); charger(false); }
+  });
+  // Documents des pièces (Gantt, fiche du demandeur) : ouverture de la pièce jointe enregistrée.
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-gpj]"); if (!b) return;
+    const [rid, pid] = b.dataset.gpj.split("|"), res = (TOUT || []).concat(DATA.reservations).find(x => x.id === rid), p = res && pjListe(res).find(x => x.id === pid);
+    if (!p) return toast("Enregistrez d'abord la réservation pour voir ce document.");
+    b.disabled = true; try { await ouvrirPj(res, p); } catch (er) { toast(er.message); } b.disabled = false;
   });
   document.addEventListener("click", e => { if (!$("mcal").hidden && !e.target.closest("#mcal")) ouvrirMini(false); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("mcal").hidden) ouvrirMini(false); });
