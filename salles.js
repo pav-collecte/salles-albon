@@ -16,14 +16,14 @@
   const ecrire = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
 
   let CONF = {}, CODE = "", SESSION = null, DEMO = false, VERSION = "";
-  let DATA = { salles: [], reservations: [], qui: [] };
+  let DATA = { salles: [], reservations: [], qui: [], demandeurs: [] };
   let VUE = lire("salles-vue") || "jour", ONG = "planning";
   /* Affichage (menu ☰) : « colonnes » = une colonne par salle (vue Jour) et liste en portrait (vue Semaine) ;
      « chevauchement » = toutes les salles sur la même colonne du jour, côte à côte quand les horaires se croisent. */
   let MODE = lire("salles-mode") === "chevauchement" ? "chevauchement" : "colonnes";
   let REF = new Date(); REF.setHours(12, 0, 0, 0);
   let MASQUE = new Set(); try { MASQUE = new Set(JSON.parse(lire("salles-masquees") || "[]")); } catch {}
-  let CHARGE = { du: "", au: "" };
+  let CHARGE = { du: "", au: "" }, TOUT = null;   // TOUT : toutes les réservations (bilans, fiches), chargées à la demande
   const P = k => (CONF.salles || CONF.agenda || {})[k];
   const H0 = 7, H1 = 24;
   const COULEURS = ["#2F55C4", "#D9467A", "#E07A2E", "#2E9E86", "#B88A00", "#6B5BA8", "#1F6B3A", "#B3382C", "#3A8DBF", "#7A5230"];
@@ -47,7 +47,29 @@
     if (j < r.date || (r.repetition_fin && j > r.repetition_fin)) return false;
     return Math.round((deIso(j) - deIso(r.date)) / 864e5) % (r.repetition === "bihebdo" ? 14 : 7) === 0;
   }
-  const duJour = (d, sid) => DATA.reservations.filter(r => (!sid || r.salle === sid) && aLieu(r, d));
+  /* ── Dossier de réservation : statut, fiche du demandeur, valorisation ── */
+  const STATUTS = [["demande", "📨 Demande"], ["option", "⏳ Option"], ["confirmee", "✅ Confirmée"], ["cles_remises", "🔑 Clés remises"], ["terminee", "🏁 Terminée (clés rendues)"], ["soldee", "💶 Soldée"], ["annulee", "✖ Annulée"]];
+  const TYPES = [["association", "Association"], ["particulier", "Particulier"], ["entreprise", "Entreprise"], ["ecole", "École"], ["service", "Service municipal"], ["autre", "Autre"]];
+  const GRATUITS = ["association", "ecole", "service"];   // facturé 0 € par défaut : la valeur devient un avantage accordé
+  const lib = (l, k) => (l.find(x => x[0] === k) || [k, k])[1];
+  const statutDe = r => r.statut || (r.option === "oui" ? "option" : "confirmee");
+  const provisoire = r => ["demande", "option"].includes(statutDe(r));
+  const annulee = r => statutDe(r) === "annulee";
+  const nomCle = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const ficheDe = r => (DATA.demandeurs || []).find(d => d.id === r.demandeur) || (DATA.demandeurs || []).find(d => nomCle(d.nom) === nomCle(r.qui)) || null;
+  const euros = n => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
+  const num = v => Number(String(v == null ? "" : v).replace(",", ".")) || 0;
+  const saisi = v => v !== undefined && v !== null && String(v).trim() !== "";
+  // Valeur locative d'une séance : tarif de la salle × durée (journée entière : tarif journée), plafonnée au tarif journée.
+  function valeurAuto(r) {
+    const sa = salle(r.salle), th = num(sa.tarif_heure), tj = num(sa.tarif_journee);
+    const h = journee(r) ? 0 : Math.max(0, (minutes(r.fin) - minutes(r.debut)) / 60);
+    if (journee(r)) return tj || th * 8;
+    return th ? (tj ? Math.min(th * h, tj) : th * h) : tj;
+  }
+  const valeurDe = r => saisi(r.valeur) ? num(r.valeur) : valeurAuto(r);
+  const factureDe = r => saisi(r.facture) ? num(r.facture) : (GRATUITS.includes((ficheDe(r) || {}).type) ? 0 : valeurDe(r));
+  const duJour = (d, sid) => DATA.reservations.filter(r => (!sid || r.salle === sid) && !annulee(r) && aLieu(r, d));
   const salle = id => DATA.salles.find(s => s.id === id) || { id, nom: "Salle supprimée", couleur: "#888" };
   const couleur = s => /^#[0-9a-f]{6}$/i.test(s.couleur || "") ? s.couleur : COULEURS[Math.max(0, DATA.salles.indexOf(s)) % COULEURS.length];
   const VIDES = /^(salle|salles|local|petite|petit|grande|grand|espace|associatif|de|du|des|d'|la|le|l')$/i;
@@ -127,7 +149,7 @@
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
       const j = await api("lister", { du, au });
-      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [] };
+      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [] }; TOUT = null;
       if (SESSION) SESSION.gestion = !!j.gestion;
       CHARGE = { du, au }; rendre();
     } catch (e) { if (e.refus) return ecranCode(e.message); toast(e.message); }
@@ -139,9 +161,9 @@
   const parHeure = (a, b) => (journee(b) - journee(a)) || minutes(a.debut) - minutes(b.debut);
   const ETROIT = matchMedia("(max-width: 640px)");
   const trombone = r => pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "";
-  const detail = r => [r.objet, r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", r.option === "oui" ? "option" : ""].filter(Boolean).map(esc).join(" · ");
+  const detail = r => [r.objet, r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", provisoire(r) ? lib(STATUTS, statutDe(r)).replace(/^\S+ /, "").toLowerCase() : ""].filter(Boolean).map(esc).join(" · ");
   function bandeau(r, s, d, avecSalle) {
-    return `<button type="button" class="jbande${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${d}" style="background-color:${couleur(s)}" title="Journée entière">`
+    return `<button type="button" class="jbande${provisoire(r) ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${d}" style="background-color:${couleur(s)}" title="Journée entière">`
       + `<b>${esc(r.qui)}${trombone(r)}</b>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}</button>`;
   }
   /* Téléphone en portrait : une carte par salle (jour) ou par jour (semaine), réservations en liste : rien ne se chevauche. */
@@ -169,8 +191,8 @@
   function bloc(r, s, extra, avecSalle) {
     const d0 = Math.max(minutes(r.debut), H0 * 60), d1 = Math.min(minutes(r.fin) || 24 * 60, H1 * 60);
     const top = (d0 - H0 * 60) / 60, h = Math.max((d1 - d0) / 60, .45);
-    return `<button type="button" class="resa${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" style="${extra || ""}top:calc(${top} * var(--heure));height:calc(${h} * var(--heure) - 2px);background-color:${couleur(s)}">`
-      + `<b>${esc(r.qui)}${trombone(r)}</b><span>${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? " ↻" : ""}${r.option === "oui" ? " · option" : ""}</span>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}${r.objet ? `<span>${esc(r.objet)}</span>` : ""}</button>`;
+    return `<button type="button" class="resa${provisoire(r) ? " opt" : ""}" data-r="${esc(r.id)}" style="${extra || ""}top:calc(${top} * var(--heure));height:calc(${h} * var(--heure) - 2px);background-color:${couleur(s)}">`
+      + `<b>${esc(r.qui)}${trombone(r)}</b><span>${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? " ↻" : ""}${provisoire(r) ? " · " + (statutDe(r) === "demande" ? "demande" : "option") : ""}</span>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}${r.objet ? `<span>${esc(r.objet)}</span>` : ""}</button>`;
   }
   function grille(cols, large) {
     const tpl = `52px repeat(${cols.length}, minmax(${large}px, 1fr))`, auj = new Date();
@@ -184,8 +206,12 @@
   }
   function rendre() {
     document.querySelectorAll("[data-ong]").forEach(b => b.classList.toggle("on", b.dataset.ong === ONG));
-    $("planning").hidden = ONG !== "planning"; $("liste-salles").hidden = ONG !== "salles";
+    document.querySelectorAll("[data-ong-g]").forEach(b => { b.hidden = !gestion(); });
+    if (!gestion() && (ONG === "demandeurs" || ONG === "bilan")) ONG = "planning";
+    $("planning").hidden = ONG !== "planning"; $("liste-salles").hidden = ONG !== "salles"; $("liste-dem").hidden = ONG !== "demandeurs"; $("bilan").hidden = ONG !== "bilan";
     if (ONG === "salles") return rendreSalles();
+    if (ONG === "demandeurs") return rendreDemandeurs();
+    if (ONG === "bilan") return rendreBilan();
     document.querySelectorAll("[data-vue]").forEach(b => b.classList.toggle("on", b.dataset.vue === VUE));
     const l = lundi(REF), aujIso = iso(new Date());
     $("periode").textContent = VUE === "jour" ? maj(fr(REF, { weekday: "long", day: "numeric", month: "long" })) : VUE === "mois" ? maj(fr(REF, { month: "long", year: "numeric" })) : "Semaine du " + fr(l, { day: "numeric", month: "long" });
@@ -202,7 +228,7 @@
         const d = ajJ(debut, i); if (i === 35 && d.getMonth() !== m0.getMonth()) break;
         const di = iso(d), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
         h += `<div class="j${d.getMonth() !== m0.getMonth() ? " hors" : ""}${di === aujIso ? " auj" : ""}" data-mj="${di}" title="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} : ${l2.length} réservation${l2.length > 1 ? "s" : ""}"><span class="n">${d.getDate()}</span>${l2.some(r => pjListe(r).length) ? '<span class="jpj" title="Pièce jointe">📎</span>' : ""}`
-          + l2.slice(0, max).map(r => { const sa = salle(r.salle); return `<button type="button" class="ev${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${di}" style="--c:${couleur(sa)}" title="${esc(r.qui + " — " + sa.nom + (journee(r) ? " (journée entière)" : " " + r.debut + "–" + r.fin))}">${pjListe(r).length ? '<span class="pj-ind">📎</span>' : ""}<b>${journee(r) ? "Jour" : esc(r.debut)}</b>${esc(r.qui)}</button>`; }).join("")
+          + l2.slice(0, max).map(r => { const sa = salle(r.salle); return `<button type="button" class="ev${provisoire(r) ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${di}" style="--c:${couleur(sa)}" title="${esc(r.qui + " — " + sa.nom + (journee(r) ? " (journée entière)" : " " + r.debut + "–" + r.fin))}">${pjListe(r).length ? '<span class="pj-ind">📎</span>' : ""}<b>${journee(r) ? "Jour" : esc(r.debut)}</b>${esc(r.qui)}</button>`; }).join("")
           + (l2.length > max ? `<span class="plus">+${l2.length - max}</span>` : "") + `</div>`;
       }
       $("vue").innerHTML = h + `</div>` + prochains();
@@ -251,11 +277,173 @@
     $("liste-salles").innerHTML = `<div class="cartes">${DATA.salles.map(s => `<article class="carte" style="--c:${couleur(s)}"><div class="ban">${pic(s)}</div><div class="in">
       <h3>${esc(s.nom)}</h3>${s.lieu ? `<div class="sous" style="margin:0">${esc(s.lieu)}</div>` : ""}
       <span class="badge ${s.louable === "oui" ? "oui" : "non"}">${s.louable === "oui" ? "Louable" : "Non louable"}</span>
-      ${s.capacite ? `<div>${esc(s.capacite)}</div>` : ""}${s.description ? `<div class="sous" style="margin:0">${esc(s.description)}</div>` : ""}
+      ${s.capacite ? `<div>${esc(s.capacite)}</div>` : ""}${num(s.tarif_heure) || num(s.tarif_journee) ? `<div class="sous" style="margin:0">💶 ${[num(s.tarif_heure) ? euros(s.tarif_heure) + "/h" : "", num(s.tarif_journee) ? euros(s.tarif_journee) + "/journée" : ""].filter(Boolean).join(" · ")}</div>` : ""}${s.description ? `<div class="sous" style="margin:0">${esc(s.description)}</div>` : ""}
       ${s.equipements ? `<div class="tags">${s.equipements.split(/[;,]/).map(x => x.trim()).filter(Boolean).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
       ${gestion() ? `<div class="actions" style="margin-top:auto"><button type="button" class="btn" data-sedit="${esc(s.id)}">Modifier</button></div>` : ""}</div></article>`).join("")}
       ${gestion() ? `<button type="button" class="carte" data-sedit="" style="align-items:center;justify-content:center;min-height:200px;border-style:dashed;font-weight:600;color:var(--muted)">+ Ajouter une salle</button>` : ""}</div>`
       + (DATA.salles.length || gestion() ? "" : `<p class="vide">Aucune salle pour l'instant.</p>`);
+  }
+
+  /* ── Toutes les réservations (pour les fiches et les bilans), chargées une fois à la demande ── */
+  async function toutes() {
+    if (!TOUT) { const j = await api("lister", { du: "2000-01-01", au: "2100-12-31" }); TOUT = j.reservations || []; if (j.demandeurs) DATA.demandeurs = j.demandeurs; }
+    return TOUT;
+  }
+  // Dates des séances d'une réservation dans une période (annulées exclues).
+  function seances(r, du, au) {
+    if (r.supprime === "oui" || annulee(r)) return [];
+    if (r.repetition !== "hebdo" && r.repetition !== "bihebdo") return r.date >= du && r.date <= au && aLieu(r, deIso(r.date)) ? [r.date] : [];
+    const out = [], pas = r.repetition === "bihebdo" ? 14 : 7, finR = r.repetition_fin && r.repetition_fin < au ? r.repetition_fin : au;
+    for (let d = deIso(r.date), n = 0; iso(d) <= finR && n < 600; d = ajJ(d, pas), n++) if (iso(d) >= du && aLieu(r, d)) out.push(iso(d));
+    return out;
+  }
+  // Bilan d'une période, par demandeur : séances, heures, journées, valeur locative, facturé, avantage accordé, détail par salle.
+  function bilan(liste, du, au) {
+    const m = new Map();
+    for (const r of liste) {
+      const ds = seances(r, du, au); if (!ds.length) continue;
+      const fi = ficheDe(r), cle = fi ? fi.id : "nom:" + nomCle(r.qui);
+      const b = m.get(cle) || { cle, fiche: fi, nom: fi ? fi.nom : r.qui, type: fi ? fi.type : "", seances: 0, heures: 0, journees: 0, valeur: 0, facture: 0, salles: {}, dates: [] };
+      const n = ds.length, h = journee(r) ? 0 : Math.max(0, minutes(r.fin) - minutes(r.debut)) / 60, sa = salle(r.salle).nom;
+      b.seances += n; b.heures += h * n; if (journee(r)) b.journees += n; b.valeur += valeurDe(r) * n; b.facture += factureDe(r) * n;
+      const x = b.salles[sa] || (b.salles[sa] = { seances: 0, heures: 0, journees: 0, valeur: 0, facture: 0 });
+      x.seances += n; x.heures += h * n; if (journee(r)) x.journees += n; x.valeur += valeurDe(r) * n; x.facture += factureDe(r) * n;
+      m.set(cle, b);
+    }
+    return [...m.values()].sort((a, b) => (b.valeur - b.facture) - (a.valeur - a.facture) || a.nom.localeCompare(b.nom, "fr"));
+  }
+  const duree = b => [b.heures ? (Math.round(b.heures * 10) / 10).toLocaleString("fr-FR") + " h" : "", b.journees ? b.journees + " journée" + (b.journees > 1 ? "s" : "") : ""].filter(Boolean).join(" + ") || "—";
+  const PERIODE = { du: new Date().getFullYear() + "-01-01", au: new Date().getFullYear() + "-12-31", type: "" };
+  const periodeTxt = (du, au) => du.slice(5) === "01-01" && au.slice(5) === "12-31" && du.slice(0, 4) === au.slice(0, 4) ? "l'année " + du.slice(0, 4) : "la période du " + fr(deIso(du), { day: "numeric", month: "long", year: "numeric" }) + " au " + fr(deIso(au), { day: "numeric", month: "long", year: "numeric" });
+
+  /* ── Onglet Demandeurs : fiches des associations, particuliers… ── */
+  let FILTRE_DEM = "";
+  function assuranceTxt(d) {
+    if (!d.assurance_fin) return d.type === "association" ? '<span class="badge non">assurance ?</span>' : "";
+    const j = Math.round((deIso(d.assurance_fin) - deIso(iso(new Date()))) / 864e5);
+    return j < 0 ? '<span class="badge alerte">assurance expirée</span>' : j <= 30 ? `<span class="badge non">assurance : fin dans ${j} j</span>` : "";
+  }
+  function rendreDemandeurs() {
+    const l = (DATA.demandeurs || []).filter(d => !FILTRE_DEM || nomCle(d.nom + " " + d.contact).includes(nomCle(FILTRE_DEM))).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+    const avec = new Set((DATA.demandeurs || []).map(d => nomCle(d.nom)));
+    const sans = [...new Set(DATA.qui.filter(q => !avec.has(nomCle(q))))];
+    $("liste-dem").innerHTML = `<div class="dem-barre"><input type="search" id="dem-cherche" placeholder="Rechercher une fiche…" value="${esc(FILTRE_DEM)}"><button type="button" class="btn prim" data-dem="">+ Nouvelle fiche</button></div>`
+      + (l.length ? `<div class="dem-l">${l.map(d => `<button type="button" class="dem" data-dem="${esc(d.id)}"><b>${esc(d.nom)}</b><span class="badge">${esc(lib(TYPES, d.type))}</span>${assuranceTxt(d)}`
+        + `<small>${esc([d.contact, d.telephone, d.email].filter(Boolean).join(" · ") || "Pas de contact renseigné")}</small></button>`).join("")}</div>`
+        : `<p class="vide">${FILTRE_DEM ? "Aucune fiche ne correspond." : "Aucune fiche pour l'instant."}</p>`)
+      + (sans.length && !FILTRE_DEM ? `<details class="dem-sans"><summary>${sans.length} nom${sans.length > 1 ? "s" : ""} du planning sans fiche</summary><p class="sous">Une fiche se relie aux réservations par le nom (« Pour qui »). Touchez un nom pour créer sa fiche.</p>`
+        + `<div class="tags">${sans.sort((a, b) => a.localeCompare(b, "fr")).map(q => `<button type="button" class="tag" data-demnom="${esc(q)}">+ ${esc(q)}</button>`).join("")}</div></details>` : "");
+    const c = $("dem-cherche"); c.oninput = () => { FILTRE_DEM = c.value; const p = c.selectionStart; rendreDemandeurs(); const c2 = $("dem-cherche"); c2.focus(); c2.setSelectionRange(p, p); };
+  }
+
+  function ficheDemandeur(d, apres) {
+    const st = Object.assign({ id: "", nom: "", type: "association", contact: "", telephone: "", email: "", adresse: "", rna: "", assurance_fin: "", notes: "" }, d || {});
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    let confirmer = false;
+    function lireD() { ["nom", "contact", "telephone", "email", "adresse", "rna", "assurance_fin", "notes"].forEach(k => { st[k] = q("#d-" + k).value.trim(); }); st.type = q("#d-type").value; }
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>${st.id ? esc(st.nom) : "Nouvelle fiche"}</h2>`
+        + `<label class="champ"><span>Nom (tel qu'il apparaît dans « Pour qui »)</span><input type="text" id="d-nom" maxlength="80" value="${esc(st.nom)}" placeholder="ex. Gym volontaire"></label>`
+        + `<label class="champ"><span>Type</span><select id="d-type">${TYPES.map(t => `<option value="${t[0]}"${t[0] === st.type ? " selected" : ""}>${t[1]}${GRATUITS.includes(t[0]) ? " (prêt gratuit par défaut)" : ""}</option>`).join("")}</select></label>`
+        + `<div class="deux"><label class="champ"><span>Contact (président, responsable…)</span><input type="text" id="d-contact" maxlength="80" value="${esc(st.contact)}"></label><label class="champ"><span>Téléphone</span><input type="tel" id="d-telephone" maxlength="30" value="${esc(st.telephone)}"></label></div>`
+        + `<label class="champ"><span>E-mail</span><input type="email" id="d-email" maxlength="120" value="${esc(st.email)}"></label>`
+        + `<label class="champ"><span>Adresse</span><input type="text" id="d-adresse" maxlength="200" value="${esc(st.adresse)}"></label>`
+        + `<div class="deux"><label class="champ"><span>N° RNA (associations)</span><input type="text" id="d-rna" maxlength="20" value="${esc(st.rna)}" placeholder="W…"></label><label class="champ"><span>Assurance valable jusqu'au</span><input type="date" id="d-assurance_fin" value="${esc(st.assurance_fin)}"></label></div>`
+        + `<label class="champ"><span>Notes</span><textarea id="d-notes" maxlength="1000" rows="2">${esc(st.notes)}</textarea></label>`
+        + (st.id ? `<div id="d-dossiers" class="d-dossiers"><p class="sous">Chargement des réservations…</p></div>` : "")
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${st.id ? `<button type="button" class="btn dang" data-a="sup">${confirmer ? "Oui, supprimer" : "Supprimer"}</button>` : ""}<button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+      q('[data-a="x"]').onclick = f.fermer;
+      q('[data-a="ok"]').onclick = async () => {
+        lireD(); if (!st.nom) return dessiner("Indiquez le nom.", "err");
+        try {
+          const j = await api("demandeur", { demandeur: st });
+          const i = DATA.demandeurs.findIndex(x => x.id === j.demandeur.id); if (i >= 0) DATA.demandeurs[i] = j.demandeur; else DATA.demandeurs.push(j.demandeur);
+          f.fermer(); toast("Fiche enregistrée."); if (apres) apres(j.demandeur); if (ONG !== "planning") rendre();
+        } catch (e) { dessiner(e.message, "err"); }
+      };
+      const sp = q('[data-a="sup"]');
+      if (sp) sp.onclick = async () => {
+        lireD(); if (!confirmer) { confirmer = true; return dessiner("Touchez « Oui, supprimer » pour confirmer. Les réservations restent, sans fiche.", "err"); }
+        try { await api("demandeur", { demandeur: { id: st.id, supprimer: true } }); DATA.demandeurs = DATA.demandeurs.filter(x => x.id !== st.id); f.fermer(); rendre(); }
+        catch (e) { confirmer = false; dessiner(e.message, "err"); }
+      };
+      if (st.id) dossiers();
+    }
+    async function dossiers() {
+      const el = q("#d-dossiers"); if (!el) return;
+      try {
+        const l = (await toutes()).filter(r => { const fi = ficheDe(r); return fi && fi.id === st.id; });
+        const a = new Date().getFullYear(), b = bilan(l, a + "-01-01", a + "-12-31")[0];
+        const auj = iso(new Date()), prochaines = l.filter(r => !annulee(r) && seances(r, auj, "2100-12-31").length).sort((x, y) => (seances(x, auj, "2100-12-31")[0] || "").localeCompare(seances(y, auj, "2100-12-31")[0] || ""));
+        el.innerHTML = `<h3>Avantages accordés en ${a}</h3>`
+          + (b ? `<div class="d-bilan"><span>${b.seances} séance${b.seances > 1 ? "s" : ""} · ${duree(b)}</span><span>Valeur locative <b>${euros(b.valeur)}</b></span><span>Facturé <b>${euros(b.facture)}</b></span><span>Avantage <b>${euros(b.valeur - b.facture)}</b></span></div>`
+            + `<button type="button" class="btn" data-a="att">📄 Attestation ${a}</button>` : `<p class="sous">Aucune séance en ${a}.</p>`)
+          + `<h3>Réservations (${l.length})</h3>` + (l.length ? `<div class="d-res">${l.sort((x, y) => y.date.localeCompare(x.date)).slice(0, 30).map(r => {
+              const pro = seances(r, auj, "2100-12-31")[0];
+              return `<button type="button" class="d-r" data-dr="${esc(r.id)}" data-d="${esc(pro || r.date)}"><span>${esc(lib(STATUTS, statutDe(r)))}</span><b>${esc(salle(r.salle).nom)}</b><small>${esc(r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "Toutes les 2 semaines" : "Chaque semaine") + " depuis le " + fr(deIso(r.date), { day: "numeric", month: "short", year: "numeric" }) + (pro ? " · prochaine le " + fr(deIso(pro), { day: "numeric", month: "short" }) : "") : fr(deIso(r.date), { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} · ${esc(r.debut)}–${esc(r.fin)}${pjListe(r).length ? " · 📎" : ""}</small></button>`; }).join("")}</div>`
+            : `<p class="sous">Aucune réservation à ce nom.</p>`)
+          + (prochaines.length ? "" : "");
+        const at = el.querySelector('[data-a="att"]'); if (at) at.onclick = () => attestation(b, a + "-01-01", a + "-12-31");
+        el.querySelectorAll("[data-dr]").forEach(x => x.onclick = () => { const r = l.find(y => y.id === x.dataset.dr); f.fermer(); fiche(r, { date: x.dataset.d }); });
+      } catch (e) { el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
+    }
+    dessiner();
+  }
+
+  /* ── Onglet Bilan : valorisation des mises à disposition sur une période ── */
+  async function rendreBilan() {
+    const el = $("bilan"), a = new Date().getFullYear();
+    el.innerHTML = `<div class="bil-barre"><label class="champ"><span>Du</span><input type="date" id="b-du" value="${PERIODE.du}"></label><label class="champ"><span>Au</span><input type="date" id="b-au" value="${PERIODE.au}"></label>`
+      + `<div class="bil-rapides"><button type="button" class="btn" data-an="${a}">${a}</button><button type="button" class="btn" data-an="${a - 1}">${a - 1}</button></div>`
+      + `<label class="champ"><span>Demandeurs</span><select id="b-type"><option value="">Tous</option>${TYPES.map(t => `<option value="${t[0]}"${t[0] === PERIODE.type ? " selected" : ""}>${t[1]}</option>`).join("")}<option value="-"${PERIODE.type === "-" ? " selected" : ""}>Sans fiche</option></select></label></div>`
+      + `<div id="b-corps"><p class="sous">Calcul en cours…</p></div>`;
+    const maj = () => { PERIODE.du = $("b-du").value || PERIODE.du; PERIODE.au = $("b-au").value || PERIODE.au; PERIODE.type = $("b-type").value; rendreBilan(); };
+    $("b-du").onchange = maj; $("b-au").onchange = maj; $("b-type").onchange = maj;
+    el.querySelectorAll("[data-an]").forEach(b => b.onclick = () => { PERIODE.du = b.dataset.an + "-01-01"; PERIODE.au = b.dataset.an + "-12-31"; rendreBilan(); });
+    let l;
+    try { l = bilan(await toutes(), PERIODE.du, PERIODE.au); } catch (e) { $("b-corps").innerHTML = `<p class="msg err">${esc(e.message)}</p>`; return; }
+    if (ONG !== "bilan") return;
+    l = l.filter(b => !PERIODE.type || (PERIODE.type === "-" ? !b.fiche : b.type === PERIODE.type));
+    const t = l.reduce((s, b) => ({ seances: s.seances + b.seances, valeur: s.valeur + b.valeur, facture: s.facture + b.facture }), { seances: 0, valeur: 0, facture: 0 });
+    const sansTarif = DATA.salles.filter(s => !num(s.tarif_heure) && !num(s.tarif_journee));
+    const nSans = l.filter(b => !b.fiche).length;
+    $("b-corps").innerHTML = (nSans ? `<p class="avert">ℹ️ ${nSans} nom${nSans > 1 ? "s" : ""} sans fiche ${nSans > 1 ? "sont comptés" : "est compté"} comme payant${nSans > 1 ? "s" : ""}. Créez leur fiche (onglet Demandeurs, type Association) pour que leurs prêts gratuits apparaissent en avantages accordés.</p>` : "")
+      + (sansTarif.length ? `<p class="avert">⚠️ Sans tarif, la valeur est à 0 € pour : ${sansTarif.map(s => esc(s.nom)).join(", ")}. Renseignez la valeur locative dans l'onglet Salles.</p>` : "")
+      + `<div class="bil-tot"><div><small>Séances</small><b>${t.seances}</b></div><div><small>Valeur locative</small><b>${euros(t.valeur)}</b></div><div><small>Facturé</small><b>${euros(t.facture)}</b></div><div class="av"><small>Avantages accordés</small><b>${euros(t.valeur - t.facture)}</b></div></div>`
+      + (l.length ? `<div class="bil-t"><table><thead><tr><th>Demandeur</th><th>Séances</th><th>Durée</th><th>Valeur</th><th>Facturé</th><th>Avantage</th><th></th></tr></thead><tbody>${l.map((b, i) => `<tr>
+          <td><button type="button" class="lien" data-bf="${i}">${esc(b.nom)}</button><small>${b.fiche ? esc(lib(TYPES, b.type)) : "sans fiche"}</small></td><td>${b.seances}</td><td>${duree(b)}</td><td>${euros(b.valeur)}</td><td>${euros(b.facture)}</td><td><b>${euros(b.valeur - b.facture)}</b></td>
+          <td><button type="button" class="btn" data-ba="${i}" title="Attestation">📄</button></td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="vide">Aucune séance sur ${periodeTxt(PERIODE.du, PERIODE.au)}.</p>`)
+      + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" id="b-csv">⬇️ Exporter (tableur)</button><button type="button" class="btn" id="b-imp">🖨️ Imprimer le bilan</button></div>`;
+    $("b-corps").querySelectorAll("[data-ba]").forEach(b => b.onclick = () => attestation(l[+b.dataset.ba], PERIODE.du, PERIODE.au));
+    $("b-corps").querySelectorAll("[data-bf]").forEach(b => b.onclick = () => { const x = l[+b.dataset.bf]; ficheDemandeur(x.fiche || { nom: x.nom }); });
+    $("b-csv").onclick = () => {
+      const lignes = [["Demandeur", "Type", "Séances", "Heures", "Journées", "Valeur locative (€)", "Facturé (€)", "Avantage accordé (€)"]].concat(l.map(b => [b.nom, b.fiche ? lib(TYPES, b.type) : "sans fiche", b.seances, Math.round(b.heures * 10) / 10, b.journees, b.valeur.toFixed(2), b.facture.toFixed(2), (b.valeur - b.facture).toFixed(2)]));
+      const csv = "﻿" + lignes.map(x => x.map(v => '"' + String(v).replace(/"/g, '""').replace(/^(\d+)\.(\d+)$/, "$1,$2") + '"').join(";")).join("\r\n");
+      const a2 = document.createElement("a"); a2.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a2.download = "bilan-salles-" + PERIODE.du + "-" + PERIODE.au + ".csv"; a2.click();
+    };
+    $("b-imp").onclick = () => imprimer("Bilan des mises à disposition de salles", `<h1>Mises à disposition des salles municipales</h1><p>Commune : <b>${esc(nomCommune())}</b> — ${esc(periodeTxt(PERIODE.du, PERIODE.au))}</p>`
+      + `<table><thead><tr><th>Demandeur</th><th>Type</th><th>Séances</th><th>Durée</th><th>Valeur locative</th><th>Facturé</th><th>Avantage accordé</th></tr></thead><tbody>${l.map(b => `<tr><td>${esc(b.nom)}</td><td>${b.fiche ? esc(lib(TYPES, b.type)) : "—"}</td><td>${b.seances}</td><td>${duree(b)}</td><td>${euros(b.valeur)}</td><td>${euros(b.facture)}</td><td>${euros(b.valeur - b.facture)}</td></tr>`).join("")}`
+      + `<tr class="tot"><td colspan="2">Total</td><td>${t.seances}</td><td></td><td>${euros(t.valeur)}</td><td>${euros(t.facture)}</td><td>${euros(t.valeur - t.facture)}</td></tr></tbody></table>`);
+  }
+  const nomCommune = () => (CONF.commune && CONF.commune.nom) || "la commune";
+  function imprimer(titre, corps) {
+    const w = window.open("", "_blank"); if (!w) return toast("Autorisez les fenêtres pour imprimer.");
+    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(titre)}</title><style>body{font:14px/1.5 system-ui,sans-serif;color:#222;max-width:760px;margin:30px auto;padding:0 20px}h1{font-size:20px}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #bbb;padding:6px 8px;text-align:left}th{background:#f2f2f2}td:nth-child(n+3){text-align:right}.tot td{font-weight:700}.sign{margin-top:40px;display:flex;justify-content:space-between}.np{margin:20px 0}@media print{.np{display:none}}</style></head><body><div class="np"><button onclick="print()">🖨️ Imprimer</button></div>${corps}</body></html>`);
+    w.document.close();
+  }
+  /* Attestation de mise à disposition (valorisation de l'avantage en nature, utile aux subventions et aux comptes de l'association). */
+  function attestation(b, du, au) {
+    if (!b) return;
+    const fi = b.fiche || {}, aj = fr(new Date(), { day: "numeric", month: "long", year: "numeric" });
+    imprimer("Attestation — " + b.nom, `<h1>Attestation de mise à disposition de locaux</h1>`
+      + `<p>Je soussigné(e), le maire de ${esc(nomCommune())}, atteste que la commune a mis à disposition ${GRATUITS.includes(fi.type) || !b.facture ? "gracieusement " : ""}de <b>${esc(b.nom)}</b>${fi.rna ? " (RNA " + esc(fi.rna) + ")" : ""}${fi.adresse ? ", " + esc(fi.adresse) : ""}, les salles municipales suivantes sur ${esc(periodeTxt(du, au))} :</p>`
+      + `<table><thead><tr><th>Salle</th><th>Séances</th><th>Durée</th><th>Valeur locative</th><th>Payé</th></tr></thead><tbody>${Object.entries(b.salles).map(([n, x]) => `<tr><td>${esc(n)}</td><td>${x.seances}</td><td>${duree(x)}</td><td>${euros(x.valeur)}</td><td>${euros(x.facture)}</td></tr>`).join("")}`
+      + `<tr class="tot"><td>Total</td><td>${b.seances}</td><td>${duree(b)}</td><td>${euros(b.valeur)}</td><td>${euros(b.facture)}</td></tr></tbody></table>`
+      + `<p>La valeur de cette mise à disposition, calculée d'après les tarifs de location de la commune, s'élève à <b>${euros(b.valeur)}</b>. Le demandeur a réglé <b>${euros(b.facture)}</b> ; l'avantage en nature accordé par la commune représente donc <b>${euros(b.valeur - b.facture)}</b>.</p>`
+      + `<p>Cette somme peut figurer dans les comptes de l'association au titre des contributions volontaires en nature (mise à disposition gratuite de biens).</p>`
+      + `<div class="sign"><span>Fait à ${esc(nomCommune())}, le ${esc(aj)}</span><span>Le maire<br><br><br></span></div>`);
   }
 
   /* ── Fenêtres ── */
@@ -328,27 +516,31 @@
     if (r && !gestion()) {
       const s = salle(r.salle), f = fenetre(`<h2>${esc(r.qui)}</h2><p class="sous">${pic(s)} ${esc(s.nom)}</p>`
         + `<p>${esc(maj(fr(deIso(pre.date || r.date), { weekday: "long", day: "numeric", month: "long" })))}, ${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? `<br><small>${r.repetition === "bihebdo" ? "Toutes les deux semaines" : "Chaque semaine"}${r.repetition_fin ? " jusqu'au " + esc(fr(deIso(r.repetition_fin), { day: "numeric", month: "long", year: "numeric" })) : ""}</small>` : ""}</p>`
-        + (r.objet ? `<p>${esc(r.objet)}</p>` : "") + (r.option === "oui" ? `<p class="sous">Option : date posée, dossier non confirmé.</p>` : "")
+        + (r.objet ? `<p>${esc(r.objet)}</p>` : "") + (provisoire(r) ? `<p class="sous">${statutDe(r) === "demande" ? "Demande en attente de réponse." : "Option : date posée, dossier non confirmé."}</p>` : "")
         + `<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
       f.querySelector("[data-x]").onclick = f.fermer; return;
     }
     if (!gestion()) return;
     const nv = !r;
     const hDef = /^\d{2}:\d{2}$/.test(P("heure_debut") || "") ? P("heure_debut") : "18:00", dDef = Number(P("duree_min")) || 120;   // réglages de la commune
-    const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || hDef, fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "" };
+    const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || hDef, fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "", demandeur: "", valeur: "", facture: "" };
+    st.statut = r ? statutDe(r) : (pre.statut || "confirmee");
     st.pj = pjListe(r); st.envois = 0; st.apercus = {};
     if (!st.fin) { const m = Math.min(minutes(st.debut) + dDef, 23 * 60 + 59); st.fin = p2(Math.floor(m / 60)) + ":" + p2(m % 60); }
     const f = fenetre(""), box = f.querySelector(".fen");
     function dessiner() {
       box.innerHTML = `<h2>${nv ? "Nouvelle réservation" : "Réservation"}</h2>`
         + `<div class="champ"><span>Salle</span><div class="sch-l">${DATA.salles.map(s => `<button type="button" class="sch${s.id === st.salle ? " on" : ""}" data-cs="${esc(s.id)}" style="--c:${couleur(s)}">${pic(s)}<span>${esc(s.nom)}</span></button>`).join("")}</div></div>`
-        + `<label class="champ"><span>Pour qui (association, particulier…)</span><input type="text" id="f-qui" maxlength="80" list="l-qui" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><datalist id="l-qui">${DATA.qui.map(q => `<option value="${esc(q)}">`).join("")}</datalist></label>`
+        + `<label class="champ"><span>Pour qui (association, particulier…)</span><input type="text" id="f-qui" maxlength="80" list="l-qui" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><datalist id="l-qui">${[...new Set((DATA.demandeurs || []).map(d => d.nom).concat(DATA.qui))].map(q => `<option value="${esc(q)}">`).join("")}</datalist></label>`
+        + `<div class="lien-fiche" id="f-fiche"></div>`
         + `<label class="champ"><span>Objet</span><input type="text" id="f-obj" maxlength="120" value="${esc(st.objet)}" placeholder="Cours, assemblée générale, repas…"></label>`
         + `<label class="champ"><span>Date${!nv && st.repetition !== "aucune" ? " de la première séance" : ""}</span><input type="date" id="f-date" value="${esc(st.date)}"></label>`
         + `<div class="deux"><label class="champ"><span>Début</span><input type="time" id="f-deb" step="900" value="${esc(st.debut)}"></label><label class="champ"><span>Fin</span><input type="time" id="f-fin" step="900" value="${esc(st.fin)}"></label></div>`
         + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep"><option value="aucune">Une seule fois</option><option value="hebdo">Chaque semaine</option><option value="bihebdo">Toutes les deux semaines</option></select></label>`
         + `<label class="champ" id="l-frep"${st.repetition === "aucune" ? ' style="visibility:hidden"' : ""}><span>Jusqu'au</span><input type="date" id="f-frep" value="${esc(st.repetition_fin)}"></label></div>`
-        + `<label class="case"><input type="checkbox" id="f-opt"${st.option === "oui" ? " checked" : ""}> Option : date posée, en attente du dossier</label>`
+        + `<label class="champ"><span>Étape du dossier</span><select id="f-statut">${STATUTS.map(x => `<option value="${x[0]}"${x[0] === st.statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
+        + `<div class="champ"><span>Valorisation${st.repetition !== "aucune" ? " (par séance)" : ""}</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">Valeur locative (€)</span><input type="text" inputmode="decimal" id="f-val" value="${esc(st.valeur)}"></label>`
+        + `<label class="champ" style="margin:0"><span class="petit">Montant facturé (€)</span><input type="text" inputmode="decimal" id="f-fac" value="${esc(st.facture)}"></label></div><div class="petit" id="f-valinfo"></div></div>`
         + `<label class="champ"><span>Note (facultatif)</span><textarea id="f-note" maxlength="1000" rows="2" placeholder="Contact, clés, état des lieux…">${esc(st.note)}</textarea></label>`
         + `<div class="champ" id="f-pjs"><span>Pièces jointes (contrat, attestation d'assurance, état des lieux…)</span><div class="pj-l">${st.pj.map((p, i) => { const mini = st.apercus[p.id] && /^image\//.test(p.type || "");
           return `<div class="pj">${mini ? `<img class="pj-mini" src="${st.apercus[p.id]}" alt="">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${mini ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`; }).join("")}`
@@ -362,7 +554,10 @@
       q("#f-rep").value = st.repetition;
       q("#f-rep").onchange = () => { q("#l-frep").style.visibility = q("#f-rep").value === "aucune" ? "hidden" : "visible"; verifier(); };
       box.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { lireF(); st.salle = b.dataset.cs; dessiner(); });
-      ["#f-date", "#f-deb", "#f-fin", "#f-frep"].forEach(s => q(s).addEventListener("change", () => { lireF(); verifier(); }));
+      ["#f-date", "#f-deb", "#f-fin", "#f-frep"].forEach(s => q(s).addEventListener("change", () => { lireF(); verifier(); majDossier(); }));
+      ["#f-qui", "#f-val", "#f-fac", "#f-deb", "#f-fin"].forEach(s => q(s).addEventListener("input", () => { lireF(); majDossier(); }));
+      q("#f-statut").onchange = () => { lireF(); verifier(); };
+      majDossier();
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = enregistrer;
       const sp = q('[data-a="sup"]'); if (sp) sp.onclick = () => supprimer();
@@ -399,9 +594,26 @@
     }
     const q = s => box.querySelector(s);
     const dire = (t, c) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (c || ""); };
+    /* Lien avec la fiche du demandeur (par le nom) et valeur locative / montant facturé / avantage accordé. */
+    function majDossier() {
+      const fi = ficheDe({ demandeur: "", qui: st.qui }), el = q("#f-fiche");
+      el.innerHTML = !st.qui ? "" : fi ? `📇 Fiche : <b>${esc(fi.nom)}</b> · ${esc(lib(TYPES, fi.type))} <button type="button" class="lien" data-a="fiche">Ouvrir</button>`
+        : `Pas de fiche pour « ${esc(st.qui)} ». <button type="button" class="lien" data-a="fiche">Créer la fiche</button>`;
+      const bt = el.querySelector('[data-a="fiche"]');
+      if (bt) bt.onclick = () => ficheDemandeur(fi || { nom: st.qui, type: "association" }, d => { st.qui = d.nom; q("#f-qui").value = d.nom; lireF(); majDossier(); });
+      const sa = salle(st.salle), va = valeurAuto(st), r0 = Object.assign({}, st, { demandeur: fi ? fi.id : "" });
+      q("#f-val").placeholder = va ? String(Math.round(va * 100) / 100) + " (tarif)" : "pas de tarif";
+      q("#f-fac").placeholder = String(Math.round(factureDe(Object.assign({}, r0, { facture: "" })) * 100) / 100) + (fi && GRATUITS.includes(fi.type) ? " (gratuit)" : " (tarif)");
+      const v = valeurDe(r0), fa = factureDe(r0), av = Math.max(0, v - fa);
+      q("#f-valinfo").innerHTML = (num(sa.tarif_heure) || num(sa.tarif_journee) ? `Tarif de la salle : ${[num(sa.tarif_heure) ? euros(sa.tarif_heure) + "/h" : "", num(sa.tarif_journee) ? euros(sa.tarif_journee) + "/journée" : ""].filter(Boolean).join(", ")}.`
+          : `Pas de tarif pour ${esc(sa.nom)} : renseignez-le dans l'onglet Salles, ou saisissez la valeur.`)
+        + (v ? ` Avantage accordé : <b>${euros(av)}</b>${st.repetition !== "aucune" ? " par séance" : ""}.` : "") + " Laissez vide pour suivre le tarif.";
+    }
     function lireF() {
       st.qui = q("#f-qui").value.trim(); st.objet = q("#f-obj").value.trim(); st.date = q("#f-date").value; st.debut = q("#f-deb").value; st.fin = q("#f-fin").value;
-      st.repetition = q("#f-rep").value; st.repetition_fin = st.repetition === "aucune" ? "" : q("#f-frep").value; st.option = q("#f-opt").checked ? "oui" : "non"; st.note = q("#f-note").value.trim();
+      st.repetition = q("#f-rep").value; st.repetition_fin = st.repetition === "aucune" ? "" : q("#f-frep").value; st.statut = q("#f-statut").value; st.option = st.statut === "option" ? "oui" : "non"; st.note = q("#f-note").value.trim();
+      st.valeur = q("#f-val").value.trim().replace(",", "."); st.facture = q("#f-fac").value.trim().replace(",", ".");
+      const fi = ficheDe({ demandeur: "", qui: st.qui }); st.demandeur = fi ? fi.id : "";
     }
     /* Contrôle immédiat des chevauchements avec ce qui est chargé ; le serveur revérifie sur toute la série. */
     let dernierConflit = "";   // une seule alerte sonore par conflit (pas à chaque frappe)
@@ -409,8 +621,8 @@
       lireF();
       if (!st.debut || !st.fin || minutes(st.fin) <= minutes(st.debut)) { dire(`<div class="conflit">L'heure de fin doit être après le début.</div>`); return false; }
       const jours = st.repetition === "aucune" ? [deIso(st.date)] : Array.from({ length: 6 }, (_, i) => ajJ(deIso(st.date), i * (st.repetition === "bihebdo" ? 14 : 7))).filter(d => !st.repetition_fin || iso(d) <= st.repetition_fin);
-      for (const d of jours) for (const o of DATA.reservations)
-        if (o.id !== st.id && o.salle === st.salle && aLieu(o, d) && minutes(o.debut) < minutes(st.fin) && minutes(o.fin) > minutes(st.debut)) {
+      for (const d of jours) for (const o of (st.statut === "annulee" ? [] : DATA.reservations))
+        if (o.id !== st.id && !annulee(o) && o.salle === st.salle && aLieu(o, d) && minutes(o.debut) < minutes(st.fin) && minutes(o.fin) > minutes(st.debut)) {
           const cle = [st.salle, iso(d), o.id].join("|"); if (cle !== dernierConflit) { dernierConflit = cle; alerteSon(); }
           dire(`<div class="conflit">⚠️ ${esc(salle(st.salle).nom)} déjà occupée le ${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} par <b>${esc(o.qui)}</b> (${esc(o.debut)}–${esc(o.fin)}).</div>`);
           return false;
@@ -427,7 +639,7 @@
         const i = DATA.reservations.findIndex(x => x.id === j.reservation.id);
         if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation);
         if (st.qui && !DATA.qui.includes(st.qui)) DATA.qui.push(st.qui);
-        f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
+        TOUT = null; f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
       } catch (e) { b.disabled = false; if (e.conflit) alerteSon(); dire(`<div class="conflit">${esc(e.message)}</div>`); }
     }
     async function supprimer(date) {
@@ -436,7 +648,7 @@
         await api("supprimer", date ? { id: st.id, date } : { id: st.id });
         const r0 = DATA.reservations.find(x => x.id === st.id);
         if (date) r0.exceptions = [r0.exceptions, date].filter(Boolean).join(","); else DATA.reservations = DATA.reservations.filter(x => x.id !== st.id);
-        f.fermer(); rendre(); toast(date ? "Date retirée de la série." : "Réservation supprimée.");
+        TOUT = null; f.fermer(); rendre(); toast(date ? "Date retirée de la série." : "Réservation supprimée.");
       } catch (e) { dire(`<div class="conflit">${esc(e.message)}</div>`); }
     }
     let confirmer = null;
@@ -456,6 +668,7 @@
         + `<label class="champ"><span>Capacité</span><input type="text" id="s-cap" maxlength="120" value="${esc(st.capacite)}" placeholder="ex. 280 pers. debout, 200 assises"></label>`
         + `<label class="champ"><span>Équipements (séparés par ;)</span><input type="text" id="s-eq" maxlength="300" value="${esc(st.equipements)}" placeholder="Cuisine équipée; Parking; Sono"></label>`
         + `<label class="champ"><span>Description</span><input type="text" id="s-desc" maxlength="300" value="${esc(st.description)}"></label>`
+        + `<div class="champ"><span>Valeur locative (pour facturer ou valoriser les prêts gratuits)</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">€ par heure</span><input type="text" inputmode="decimal" id="s-th" value="${esc(st.tarif_heure || "")}" placeholder="ex. 25"></label><label class="champ" style="margin:0"><span class="petit">€ par journée</span><input type="text" inputmode="decimal" id="s-tj" value="${esc(st.tarif_journee || "")}" placeholder="ex. 180"></label></div></div>`
         + `<label class="champ"><span>Photo (adresse https:// d'une image, facultatif)</span><input type="url" id="s-photo" maxlength="400" value="${esc(st.photo)}" placeholder="https://…"></label>`
         + `<div class="champ"><span>Couleur au planning</span><div class="coul-l">${COULEURS.map(c => `<button type="button" data-c="${c}" class="${st.couleur === c ? "on" : ""}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join("")}</div></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
@@ -474,7 +687,7 @@
         catch (e) { confirmer = false; dessiner(e.message, "err"); }
       };
     }
-    function lireS() { st.nom = q("#s-nom").value.trim(); st.lieu = q("#s-lieu").value.trim(); st.louable = q("#s-louable").checked ? "oui" : "non"; st.capacite = q("#s-cap").value.trim(); st.equipements = q("#s-eq").value.trim(); st.description = q("#s-desc").value.trim(); st.photo = q("#s-photo").value.trim(); }
+    function lireS() { st.tarif_heure = q("#s-th").value.trim().replace(",", "."); st.tarif_journee = q("#s-tj").value.trim().replace(",", "."); st.nom = q("#s-nom").value.trim(); st.lieu = q("#s-lieu").value.trim(); st.louable = q("#s-louable").checked ? "oui" : "non"; st.capacite = q("#s-cap").value.trim(); st.equipements = q("#s-eq").value.trim(); st.description = q("#s-desc").value.trim(); st.photo = q("#s-photo").value.trim(); }
     dessiner();
   }
 
@@ -595,6 +808,10 @@
       const m = Math.min(Math.round(y / hh * 2) * 30 + H0 * 60, 23 * 60);
       fiche(null, { salle: col.dataset.s || undefined, date: col.dataset.d, debut: p2(Math.floor(m / 60)) + ":" + p2(m % 60) });
     }
+  });
+  $("liste-dem").addEventListener("click", e => {
+    const b = e.target.closest("[data-dem]"); if (b) return ficheDemandeur(DATA.demandeurs.find(d => d.id === b.dataset.dem) || null);
+    const n = e.target.closest("[data-demnom]"); if (n) ficheDemandeur({ nom: n.dataset.demnom, type: "association" });
   });
   $("liste-salles").addEventListener("click", e => { const b = e.target.closest("[data-sedit]"); if (b && gestion()) ficheSalle(DATA.salles.find(s => s.id === b.dataset.sedit) || null); });
   $("code-ok").onclick = () => entrer($("code-in").value);

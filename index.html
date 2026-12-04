@@ -318,6 +318,32 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .tag { font-size: .75rem; background: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
 .badge { font-size: .75rem; font-weight: 700; border-radius: 999px; padding: 3px 10px; align-self: flex-start; }
+.badge.alerte { background: color-mix(in srgb, var(--alert) 14%, var(--surface)); color: var(--alert); }
+.pan { max-width: 60rem; margin: 0 auto; padding: 6px 14px 90px; }
+.lien { appearance: none; border: 0; background: none; padding: 0; color: var(--brand); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; text-align: left; }
+.lien-fiche { font-size: .86rem; color: var(--muted); margin: -4px 0 8px; min-height: 1em; }
+.dem-barre { display: flex; gap: 8px; margin-bottom: 12px; } .dem-barre input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
+.dem-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.dem { appearance: none; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--ink); font: inherit; cursor: pointer; }
+.dem:hover { border-color: var(--brand); } .dem b { flex-basis: 100%; font-size: 1.02rem; } .dem small { flex-basis: 100%; color: var(--muted); }
+.dem .badge:not(.non):not(.alerte) { background: var(--soft); color: var(--ink); }
+.dem-sans { margin-top: 18px; } .dem-sans summary { cursor: pointer; font-weight: 600; color: var(--muted); } .dem-sans .tag { cursor: pointer; font: inherit; font-size: .82rem; color: var(--ink); }
+.d-dossiers h3 { font: 600 1rem var(--font-label); margin: 14px 0 6px; }
+.d-bilan { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .9rem; margin-bottom: 8px; }
+.d-res { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
+.d-r { appearance: none; text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 7px 10px; display: grid; grid-template-columns: auto 1fr; gap: 0 8px; font: inherit; color: var(--ink); cursor: pointer; }
+.d-r span { font-size: .8rem; white-space: nowrap; } .d-r small { grid-column: 1 / -1; color: var(--muted); }
+.bil-barre { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin-bottom: 12px; } .bil-barre .champ { margin: 0; }
+.bil-barre input, .bil-barre select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
+.bil-rapides { display: flex; gap: 6px; }
+.bil-tot { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.bil-tot div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; }
+.bil-tot small { color: var(--muted); } .bil-tot b { font-size: 1.2rem; font-variant-numeric: tabular-nums; } .bil-tot .av { border-color: var(--ok); } .bil-tot .av b { color: var(--ok); }
+.bil-t { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.bil-t table { width: 100%; border-collapse: collapse; font-size: .9rem; } .bil-t th, .bil-t td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bil-t th:first-child, .bil-t td:first-child { text-align: left; white-space: normal; } .bil-t td small { display: block; color: var(--muted); font-size: .78rem; } .bil-t .btn { padding: 4px 8px; }
+.avert { background: color-mix(in srgb, var(--warn) 14%, var(--surface)); border-radius: 10px; padding: 8px 12px; font-size: .88rem; }
+.onglets .l-court { display: none; } @media (max-width: 640px) { .onglets .l-long { display: none; } .onglets .l-court { display: inline; } }
 .badge.oui { background: color-mix(in srgb, var(--ok) 15%, var(--surface)); color: var(--ok); }
 .badge.non { background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
 .onglets { display: flex; gap: 4px; }
@@ -356,7 +382,7 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 <header class="bar">
   <div class="bar-in">
     <div class="titre"><b id="t-commune">Salles de la commune</b><span id="t-qui"></span></div>
-    <div class="onglets" role="tablist" id="onglets" hidden><button type="button" data-ong="planning" class="on">Planning</button><button type="button" data-ong="salles">Salles</button></div>
+    <div class="onglets" role="tablist" id="onglets" hidden><button type="button" data-ong="planning" class="on">Planning</button><button type="button" data-ong="salles">Salles</button><button type="button" data-ong="demandeurs" data-ong-g hidden><span class="l-long">Demandeurs</span><span class="l-court">Fiches</span></button><button type="button" data-ong="bilan" data-ong-g hidden>Bilan</button></div>
     <button type="button" class="btn prim" id="b-ajout" hidden aria-label="Réserver une salle"><span class="plus-l">+ Réserver</span><span class="plus-c">+</span></button>
     <button type="button" class="btn ico" id="b-menu" aria-label="Menu" title="Mon code, installation, apparence">☰</button>
   </div>
@@ -386,6 +412,8 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
     <div class="grille-w" id="vue" aria-live="polite"></div>
   </div>
   <div id="liste-salles" hidden></div>
+  <div id="liste-dem" class="pan" hidden></div>
+  <div id="bilan" class="pan" hidden></div>
   <div class="inst" id="inst" role="dialog" aria-labelledby="inst-b" hidden>
     <img src="icon-192.png" alt="" onerror="this.remove()">
     <div><b id="inst-b">Installer l'appli Salles</b><span id="inst-txt"></span>
