@@ -125,6 +125,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .plus { font-size: .75rem; color: var(--muted); padding-left: 4px; }
 @media (max-width: 640px) {
   .mois .j { min-height: 64px; }
+  .mois .j .jpj { display: block; }
   .mois .ev { font-size: 0; padding: 0; height: 6px; border-left-width: 0; background: var(--c, var(--brand)); border-radius: 3px; pointer-events: none; }
   .mois .ev b { display: none; }
 }
@@ -242,6 +243,8 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .pj-x:hover { color: var(--alert); background: var(--soft); }
 .pj-aj { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin-top: 2px; }
 .pj-ind { font-size: .85em; }
+.mois .ev .pj-ind { margin-right: 2px; }
+.mois .j { position: relative; } .mois .jpj { display: none; position: absolute; top: 3px; right: 4px; font-size: .75rem; }
 .prive-note { font-size: .85rem; color: var(--muted); background: var(--soft); border-radius: 8px; padding: 6px 10px; }
 .prive-case { margin: 10px 0 4px; }
 .lien-ev { display: inline-flex; gap: 6px; text-decoration: none; color: var(--ink); font-weight: 600; }

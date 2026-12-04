@@ -201,8 +201,8 @@
       for (let i = 0; i < 42; i++) {
         const d = ajJ(debut, i); if (i === 35 && d.getMonth() !== m0.getMonth()) break;
         const di = iso(d), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
-        h += `<div class="j${d.getMonth() !== m0.getMonth() ? " hors" : ""}${di === aujIso ? " auj" : ""}" data-mj="${di}" title="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} : ${l2.length} réservation${l2.length > 1 ? "s" : ""}"><span class="n">${d.getDate()}</span>`
-          + l2.slice(0, max).map(r => { const sa = salle(r.salle); return `<button type="button" class="ev${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${di}" style="--c:${couleur(sa)}" title="${esc(r.qui + " — " + sa.nom + (journee(r) ? " (journée entière)" : " " + r.debut + "–" + r.fin))}"><b>${journee(r) ? "Jour" : esc(r.debut)}</b>${esc(r.qui)}${trombone(r)}</button>`; }).join("")
+        h += `<div class="j${d.getMonth() !== m0.getMonth() ? " hors" : ""}${di === aujIso ? " auj" : ""}" data-mj="${di}" title="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} : ${l2.length} réservation${l2.length > 1 ? "s" : ""}"><span class="n">${d.getDate()}</span>${l2.some(r => pjListe(r).length) ? '<span class="jpj" title="Pièce jointe">📎</span>' : ""}`
+          + l2.slice(0, max).map(r => { const sa = salle(r.salle); return `<button type="button" class="ev${r.option === "oui" ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${di}" style="--c:${couleur(sa)}" title="${esc(r.qui + " — " + sa.nom + (journee(r) ? " (journée entière)" : " " + r.debut + "–" + r.fin))}">${pjListe(r).length ? '<span class="pj-ind">📎</span>' : ""}<b>${journee(r) ? "Jour" : esc(r.debut)}</b>${esc(r.qui)}</button>`; }).join("")
           + (l2.length > max ? `<span class="plus">+${l2.length - max}</span>` : "") + `</div>`;
       }
       $("vue").innerHTML = h + `</div>` + prochains();
