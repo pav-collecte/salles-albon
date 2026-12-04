@@ -85,11 +85,13 @@
     dos = dos || lireDossier(r);
     const fi = ficheDe(r), type = fi ? fi.type : "autre", auj = iso(new Date()), j = r.date;
     const retirees = new Set(dos.retirees || []), recus = dos.pieces || {};
+    // Alertes de retard seulement pour les dossiers suivis : réservation faite depuis la mise en service du dossier, ou dossier commencé (pas l'historique repris de Teamup).
+    const suivi = (r.cree_le || "") >= "2026-12-05" || !r.id || Object.keys(dos).some(k => k !== "retirees" && dos[k] && Object.keys(dos[k]).length);
     const dues = piecesListe().filter(p => !retirees.has(p.id) && (!p.types || !p.types.length || p.types.includes(type))).concat((dos.extra || []).map(x => Object.assign({ extra: true }, x)));
     const pieces = dues.map(p => {
       const rc = (recus[p.id] || {}).recu || "", parFiche = p.id === "assurance" && fi && fi.assurance_fin && fi.assurance_fin >= j;
       const du = iso(ajJ(deIso(j), -(Number(p.delai) || 0))), ok = !!rc || !!parFiche;
-      return { id: p.id, nom: p.nom, delai: Number(p.delai) || 0, extra: !!p.extra, recu: rc, parFiche: !!parFiche, du, ok, retard: !ok && !annulee(r) && du < auj && j >= auj };
+      return { id: p.id, nom: p.nom, delai: Number(p.delai) || 0, extra: !!p.extra, recu: rc, parFiche: !!parFiche, du, ok, retard: suivi && !ok && !annulee(r) && du < auj && j >= auj };
     });
     const manque = pieces.filter(p => !p.ok);
     return { pieces, manque, complet: !manque.length, retard: pieces.some(p => p.retard), dos };
