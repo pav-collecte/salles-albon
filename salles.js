@@ -86,7 +86,7 @@
     const fi = ficheDe(r), type = fi ? fi.type : "autre", auj = iso(new Date()), j = r.date;
     const retirees = new Set(dos.retirees || []), recus = dos.pieces || {};
     // Alertes de retard seulement pour les dossiers suivis : réservation faite depuis la mise en service du dossier, ou dossier commencé (pas l'historique repris de Teamup).
-    const suivi = (r.cree_le || "") >= "2026-12-05" || !r.id || Object.keys(dos).some(k => k !== "retirees" && dos[k] && Object.keys(dos[k]).length);
+    const suivi = (r.cree_le || "") >= "2026-12-04T16" || !r.id || Object.keys(dos).some(k => k !== "retirees" && dos[k] && Object.keys(dos[k]).length);
     const dues = piecesListe().filter(p => !retirees.has(p.id) && (!p.types || !p.types.length || p.types.includes(type))).concat((dos.extra || []).map(x => Object.assign({ extra: true }, x)));
     const pieces = dues.map(p => {
       const rc = (recus[p.id] || {}).recu || "", parFiche = p.id === "assurance" && fi && fi.assurance_fin && fi.assurance_fin >= j;
