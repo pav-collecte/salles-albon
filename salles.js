@@ -69,6 +69,32 @@
   }
   const valeurDe = r => saisi(r.valeur) ? num(r.valeur) : valeurAuto(r);
   const factureDe = r => saisi(r.facture) ? num(r.facture) : (GRATUITS.includes((ficheDe(r) || {}).type) ? 0 : valeurDe(r));
+  /* ── Pièces à fournir : liste réglée par le gestionnaire (☰ › Réglages du dossier), sinon celle-ci ── */
+  const SAUF_SERVICE = ["association", "particulier", "entreprise", "ecole", "autre"];
+  const PIECES_DEFAUT = [
+    { id: "convention", nom: "Convention signée", types: SAUF_SERVICE, delai: 15 },
+    { id: "assurance", nom: "Attestation d'assurance", types: SAUF_SERVICE, delai: 15 },
+    { id: "caution", nom: "Chèque de caution", types: ["particulier", "entreprise"], delai: 7 },
+    { id: "reglement", nom: "Règlement de la location", types: ["particulier"], delai: 7 },
+  ];
+  const piecesListe = () => Array.isArray((DATA.reglages || {}).pieces) ? DATA.reglages.pieces : PIECES_DEFAUT;
+  const lireDossier = r => { if (r && r.dossier && typeof r.dossier === "object") return r.dossier; try { const d = JSON.parse((r && r.dossier) || "{}"); return d && typeof d === "object" ? d : {}; } catch { return {}; } };
+  const ETAPES = ["demande", "option", "confirmee", "cles_remises", "terminee", "soldee"];
+  // État du dossier : pièces dues (selon le type de demandeur), reçues, en retard (délai avant le jour J dépassé).
+  function etatDossier(r, dos) {
+    dos = dos || lireDossier(r);
+    const fi = ficheDe(r), type = fi ? fi.type : "autre", auj = iso(new Date()), j = r.date;
+    const retirees = new Set(dos.retirees || []), recus = dos.pieces || {};
+    const dues = piecesListe().filter(p => !retirees.has(p.id) && (!p.types || !p.types.length || p.types.includes(type))).concat((dos.extra || []).map(x => Object.assign({ extra: true }, x)));
+    const pieces = dues.map(p => {
+      const rc = (recus[p.id] || {}).recu || "", parFiche = p.id === "assurance" && fi && fi.assurance_fin && fi.assurance_fin >= j;
+      const du = iso(ajJ(deIso(j), -(Number(p.delai) || 0))), ok = !!rc || !!parFiche;
+      return { id: p.id, nom: p.nom, delai: Number(p.delai) || 0, extra: !!p.extra, recu: rc, parFiche: !!parFiche, du, ok, retard: !ok && !annulee(r) && du < auj && j >= auj };
+    });
+    const manque = pieces.filter(p => !p.ok);
+    return { pieces, manque, complet: !manque.length, retard: pieces.some(p => p.retard), dos };
+  }
+  const alerteDossier = r => gestion() && !annulee(r) && r.date >= iso(new Date()) && etatDossier(r).retard ? ` <span class="pj-ind" title="Pièce en retard dans le dossier">⚠️</span>` : "";
   const duJour = (d, sid) => DATA.reservations.filter(r => (!sid || r.salle === sid) && !annulee(r) && aLieu(r, d));
   const salle = id => DATA.salles.find(s => s.id === id) || { id, nom: "Salle supprimée", couleur: "#888" };
   const couleur = s => /^#[0-9a-f]{6}$/i.test(s.couleur || "") ? s.couleur : COULEURS[Math.max(0, DATA.salles.indexOf(s)) % COULEURS.length];
@@ -149,7 +175,7 @@
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
       const j = await api("lister", { du, au });
-      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [] }; TOUT = null;
+      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {} }; TOUT = null;
       if (SESSION) SESSION.gestion = !!j.gestion;
       CHARGE = { du, au }; rendre();
     } catch (e) { if (e.refus) return ecranCode(e.message); toast(e.message); }
@@ -160,7 +186,7 @@
   const journee = r => minutes(r.debut) === 0 && (minutes(r.fin) === 0 || minutes(r.fin) >= 23 * 60 + 59);
   const parHeure = (a, b) => (journee(b) - journee(a)) || minutes(a.debut) - minutes(b.debut);
   const ETROIT = matchMedia("(max-width: 640px)");
-  const trombone = r => pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "";
+  const trombone = r => alerteDossier(r) + (pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "");
   const detail = r => [r.objet, r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", provisoire(r) ? lib(STATUTS, statutDe(r)).replace(/^\S+ /, "").toLowerCase() : ""].filter(Boolean).map(esc).join(" · ");
   function bandeau(r, s, d, avecSalle) {
     return `<button type="button" class="jbande${provisoire(r) ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${d}" style="background-color:${couleur(s)}" title="Journée entière">`
@@ -379,16 +405,44 @@
         el.innerHTML = `<h3>Avantages accordés en ${a}</h3>`
           + (b ? `<div class="d-bilan"><span>${b.seances} séance${b.seances > 1 ? "s" : ""} · ${duree(b)}</span><span>Valeur locative <b>${euros(b.valeur)}</b></span><span>Facturé <b>${euros(b.facture)}</b></span><span>Avantage <b>${euros(b.valeur - b.facture)}</b></span></div>`
             + `<button type="button" class="btn" data-a="att">📄 Attestation ${a}</button>` : `<p class="sous">Aucune séance en ${a}.</p>`)
+          + gantt(l)
           + `<h3>Réservations (${l.length})</h3>` + (l.length ? `<div class="d-res">${l.sort((x, y) => y.date.localeCompare(x.date)).slice(0, 30).map(r => {
               const pro = seances(r, auj, "2100-12-31")[0];
               return `<button type="button" class="d-r" data-dr="${esc(r.id)}" data-d="${esc(pro || r.date)}"><span>${esc(lib(STATUTS, statutDe(r)))}</span><b>${esc(salle(r.salle).nom)}</b><small>${esc(r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "Toutes les 2 semaines" : "Chaque semaine") + " depuis le " + fr(deIso(r.date), { day: "numeric", month: "short", year: "numeric" }) + (pro ? " · prochaine le " + fr(deIso(pro), { day: "numeric", month: "short" }) : "") : fr(deIso(r.date), { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} · ${esc(r.debut)}–${esc(r.fin)}${pjListe(r).length ? " · 📎" : ""}</small></button>`; }).join("")}</div>`
             : `<p class="sous">Aucune réservation à ce nom.</p>`)
           + (prochaines.length ? "" : "");
         const at = el.querySelector('[data-a="att"]'); if (at) at.onclick = () => attestation(b, a + "-01-01", a + "-12-31");
+        el.querySelectorAll("[data-gr]").forEach(x => x.onclick = () => { const r = l.find(y => y.id === x.dataset.gr); f.fermer(); fiche(r, { date: r.date }); });
         el.querySelectorAll("[data-dr]").forEach(x => x.onclick = () => { const r = l.find(y => y.id === x.dataset.dr); f.fermer(); fiche(r, { date: x.dataset.d }); });
       } catch (e) { el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
     }
     dessiner();
+  }
+
+  /* ── Gantt des dossiers d'un demandeur : de la demande au jour J (couleur = avancement), jalons (pièces, caution, clés) ── */
+  function gantt(l) {
+    const auj = iso(new Date()), jours = (a, b) => Math.round((deIso(b) - deIso(a)) / 864e5);
+    const ds = l.filter(r => !annulee(r) && (r.repetition !== "aucune" ? (!r.repetition_fin || r.repetition_fin >= iso(ajJ(new Date(), -60))) : r.date >= iso(ajJ(new Date(), -60))))
+      .map(r => { const e = etatDossier(r), cree = (r.cree_le || "").slice(0, 10), deb = /^\d{4}-\d{2}-\d{2}$/.test(cree) && cree <= r.date ? cree : iso(ajJ(deIso(r.date), -30));
+        const fin = r.repetition !== "aucune" ? (r.repetition_fin && r.repetition_fin < iso(ajJ(new Date(), 240)) ? r.repetition_fin : iso(ajJ(new Date(), 240))) : r.date;
+        return { r, e, deb, fin: fin < r.date ? r.date : fin }; })
+      .sort((a, b) => a.r.date.localeCompare(b.r.date)).slice(-12);
+    if (!ds.length) return `<h3>Suivi des dossiers</h3><p class="sous">Aucun dossier en cours.</p>`;
+    let a0 = ds.reduce((m, x) => x.deb < m ? x.deb : m, auj), a1 = ds.reduce((m, x) => x.fin > m ? x.fin : m, iso(ajJ(new Date(), 14)));
+    a0 = iso(ajJ(deIso(a0), -3)); a1 = iso(ajJ(deIso(a1), 3)); if (jours(a0, a1) > 420) a0 = iso(ajJ(deIso(a1), -420));
+    const tot = Math.max(1, jours(a0, a1)), pos = d => Math.max(0, Math.min(100, jours(a0, d < a0 ? a0 : d > a1 ? a1 : d) / tot * 100));
+    const mois = []; for (let d = new Date(deIso(a0).getFullYear(), deIso(a0).getMonth() + 1, 1, 12); iso(d) <= a1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12)) mois.push(iso(d));
+    const coul = x => x.r.statut === "demande" ? "g-dem" : x.e.retard ? "g-ret" : x.e.complet ? "g-ok" : "g-cours";
+    const jal = (d, t, ico) => d && d >= a0 && d <= a1 ? `<span class="gj" style="left:${pos(d)}%" title="${esc(t + " le " + fr(deIso(d), { day: "numeric", month: "short", year: "numeric" }))}">${ico}</span>` : "";
+    return `<h3>Suivi des dossiers</h3><div class="gantt"><div class="g-axe">${mois.map(m => `<span style="left:${pos(m)}%">${esc(fr(deIso(m), { month: "short" }))}${m.slice(5, 7) === "01" ? " " + m.slice(0, 4) : ""}</span>`).join("")}</div>`
+      + `<div class="g-lignes"><div class="g-zone"><div class="g-auj" style="left:${pos(auj)}%" title="Aujourd'hui"></div></div>${ds.map(x => { const D = x.e.dos, c = D.caution || {}, k = D.cles || {};
+        return `<button type="button" class="g-l" data-gr="${esc(x.r.id)}"><span class="g-n"><b>${esc(salle(x.r.salle).nom)}</b><small>${esc(fr(deIso(x.r.date), { day: "numeric", month: "short", year: "2-digit" }))}${x.r.repetition !== "aucune" ? " ↻" : ""} · ${esc(lib(STATUTS, statutDe(x.r)).replace(/^\S+ /, ""))}</small></span>`
+          + `<span class="g-p"><i class="g-b ${coul(x)}" style="left:${pos(x.deb)}%;width:${Math.max(0.8, pos(x.r.date) - pos(x.deb))}%"></i>`
+          + (x.fin > x.r.date ? `<i class="g-s" style="left:${pos(x.r.date)}%;width:${pos(x.fin) - pos(x.r.date)}%"></i>` : "")
+          + `<i class="g-jj" style="left:${pos(x.r.date)}%" title="Jour J"></i>`
+          + x.e.pieces.filter(p => p.recu).map(p => jal(p.recu, p.nom + " reçue", "✓")).join("") + jal(c.recue, "Caution reçue", "€") + jal(k.remises, "Clés remises", "🔑") + jal(k.rendues, "Clés rendues", "↩")
+          + `</span></button>`; }).join("")}</div>`
+      + `<div class="g-leg"><span><i class="g-b g-dem"></i>demande</span><span><i class="g-b g-cours"></i>en cours</span><span><i class="g-b g-ret"></i>pièce en retard</span><span><i class="g-b g-ok"></i>complet</span><span><i class="g-jj"></i>jour J</span><span>✓ pièce · € caution · 🔑 clés</span></div></div>`;
   }
 
   /* ── Onglet Bilan : valorisation des mises à disposition sur une période ── */
@@ -444,6 +498,35 @@
       + `<p>La valeur de cette mise à disposition, calculée d'après les tarifs de location de la commune, s'élève à <b>${euros(b.valeur)}</b>. Le demandeur a réglé <b>${euros(b.facture)}</b> ; l'avantage en nature accordé par la commune représente donc <b>${euros(b.valeur - b.facture)}</b>.</p>`
       + `<p>Cette somme peut figurer dans les comptes de l'association au titre des contributions volontaires en nature (mise à disposition gratuite de biens).</p>`
       + `<div class="sign"><span>Fait à ${esc(nomCommune())}, le ${esc(aj)}</span><span>Le maire<br><br><br></span></div>`);
+  }
+
+  /* ── Réglages du dossier : la liste des pièces à fournir, par type de demandeur, avec un délai avant le jour J ── */
+  function reglagesDossier() {
+    let l = piecesListe().map(p => Object.assign({}, p, { types: (p.types || []).slice() }));
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    function lireR() { box.querySelectorAll("[data-pn]").forEach(e => { const p = l[+e.dataset.pn]; p.nom = e.value.trim(); }); box.querySelectorAll("[data-pd]").forEach(e => { l[+e.dataset.pd].delai = Math.max(0, Math.round(num(e.value))); }); }
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>Pièces à fournir</h2><p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
+        + l.map((p, i) => `<div class="rg-p"><div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Nom de la pièce"><label class="rg-d">J-<input type="number" min="0" max="365" data-pd="${i}" value="${esc(p.delai)}"></label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`
+          + `<div class="rg-t">${TYPES.map(t => `<button type="button" class="chip-t${!p.types.length || p.types.includes(t[0]) ? " on" : ""}" data-pt="${i}" data-t="${t[0]}">${t[1]}</button>`).join("")}${p.id === "assurance" ? `<small>reçue d'office si la fiche du demandeur a une assurance valable</small>` : ""}</div></div>`).join("")
+        + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+      box.querySelectorAll("[data-px]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.px, 1); dessiner(); });
+      box.querySelectorAll("[data-pt]").forEach(b => b.onclick = () => {
+        lireR(); const p = l[+b.dataset.pt], t = b.dataset.t; if (!p.types.length) p.types = TYPES.map(x => x[0]);
+        p.types = p.types.includes(t) ? p.types.filter(x => x !== t) : p.types.concat(t); if (p.types.length === TYPES.length) p.types = []; dessiner();
+      });
+      q('[data-a="plus"]').onclick = () => { lireR(); l.push({ id: "p" + Date.now().toString(36), nom: "", types: [], delai: 7 }); dessiner(); const e = box.querySelector(`[data-pn="${l.length - 1}"]`); if (e) e.focus(); };
+      q('[data-a="defaut"]').onclick = () => { l = PIECES_DEFAUT.map(p => Object.assign({}, p, { types: p.types.slice() })); dessiner("Liste de départ remise : enregistrez pour la garder."); };
+      q('[data-a="x"]').onclick = f.fermer;
+      q('[data-a="ok"]').onclick = async () => {
+        lireR(); l = l.filter(p => p.nom); 
+        try { const j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces }); f.fermer(); toast("Pièces à fournir enregistrées."); rendre(); }
+        catch (e) { dessiner(e.message, "err"); }
+      };
+    }
+    dessiner();
   }
 
   /* ── Fenêtres ── */
@@ -525,6 +608,7 @@
     const hDef = /^\d{2}:\d{2}$/.test(P("heure_debut") || "") ? P("heure_debut") : "18:00", dDef = Number(P("duree_min")) || 120;   // réglages de la commune
     const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || hDef, fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "", demandeur: "", valeur: "", facture: "" };
     st.statut = r ? statutDe(r) : (pre.statut || "confirmee");
+    st.dos = JSON.parse(JSON.stringify(lireDossier(r)));
     st.pj = pjListe(r); st.envois = 0; st.apercus = {};
     const orig = { salle: st.salle, debut: st.debut, fin: st.fin }; let valTouche = false;
     if (!st.fin) { const m = Math.min(minutes(st.debut) + dDef, 23 * 60 + 59); st.fin = p2(Math.floor(m / 60)) + ":" + p2(m % 60); }
@@ -540,6 +624,7 @@
         + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep"><option value="aucune">Une seule fois</option><option value="hebdo">Chaque semaine</option><option value="bihebdo">Toutes les deux semaines</option></select></label>`
         + `<label class="champ" id="l-frep"${st.repetition === "aucune" ? ' style="visibility:hidden"' : ""}><span>Jusqu'au</span><input type="date" id="f-frep" value="${esc(st.repetition_fin)}"></label></div>`
         + `<label class="champ"><span>Étape du dossier</span><select id="f-statut">${STATUTS.map(x => `<option value="${x[0]}"${x[0] === st.statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
+        + `<details class="dos" id="f-dos" open></details>`
         + `<div class="champ"><span>Valorisation${st.repetition !== "aucune" ? " (par séance)" : ""}</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">Valeur locative (€)</span><input type="text" inputmode="decimal" id="f-val" value="${esc(st.valeur)}"></label>`
         + `<label class="champ" style="margin:0"><span class="petit">Montant facturé (€)</span><input type="text" inputmode="decimal" id="f-fac" value="${esc(st.facture)}"></label></div><div class="petit" id="f-valinfo"></div></div>`
         + `<label class="champ"><span>Note (facultatif)</span><textarea id="f-note" maxlength="1000" rows="2" placeholder="Contact, clés, état des lieux…">${esc(st.note)}</textarea></label>`
@@ -558,7 +643,8 @@
       ["#f-date", "#f-deb", "#f-fin", "#f-frep"].forEach(s => q(s).addEventListener("change", () => { lireF(); verifier(); majDossier(); }));
       ["#f-qui", "#f-val", "#f-fac", "#f-deb", "#f-fin"].forEach(s => q(s).addEventListener("input", () => { lireF(); majDossier(); }));
       q("#f-val").addEventListener("input", () => { valTouche = true; });
-      q("#f-statut").onchange = () => { lireF(); verifier(); };
+      q("#f-statut").onchange = () => { lireF(); verifier(); majDos(); };
+      brancherDos();
       brancherSugg(); majDossier();
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = enregistrer;
@@ -643,6 +729,7 @@
       const fi = ficheChoisie(), el = q("#f-fiche");
       el.innerHTML = !st.qui ? "" : fi ? `📇 Fiche : <b>${esc(fi.nom)}</b> · ${esc(lib(TYPES, fi.type))} <button type="button" class="lien" data-a="fiche">Ouvrir</button>`
         : `Pas de fiche pour « ${esc(st.qui)} ». <button type="button" class="lien" data-a="fiche">Créer la fiche</button>`;
+      majDos();
       const bt = el.querySelector('[data-a="fiche"]');
       if (bt) bt.onclick = () => ficheDemandeur(fi || { nom: st.qui, type: "association" }, d => { st.qui = d.nom; q("#f-qui").value = d.nom; lireF(); st.demandeur = d.id; majDossier(); });
       // Horaires ou salle changés sans toucher à la valeur : elle repart du tarif actuel (elle sera figée à l'enregistrement).
@@ -654,6 +741,43 @@
       q("#f-valinfo").innerHTML = (num(sa.tarif_heure) || num(sa.tarif_journee) ? `Tarif de la salle : ${[num(sa.tarif_heure) ? euros(sa.tarif_heure) + "/h" : "", num(sa.tarif_journee) ? euros(sa.tarif_journee) + "/journée" : ""].filter(Boolean).join(", ")}.`
           : `Pas de tarif pour ${esc(sa.nom)} : renseignez-le dans l'onglet Salles, ou saisissez la valeur.`)
         + (v ? ` Avantage accordé : <b>${euros(av)}</b>${st.repetition !== "aucune" ? " par séance" : ""}.` : "") + (saisi(st.valeur) ? " Prix figé pour cette réservation." : " Le prix du tarif sera figé à l'enregistrement.");
+    }
+    /* ── Dossier : étapes, pièces à fournir, caution, clés ── */
+    function majDos() {
+      const el = q("#f-dos"); if (!el) return;
+      const e = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos), d = st.dos, c = d.caution || {}, k = d.cles || {}, ix = ETAPES.indexOf(st.statut);
+      const fait = e.pieces.filter(p => p.ok).length, retirees = piecesListe().filter(p => (d.retirees || []).includes(p.id));
+      el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
+        + `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}</div>`
+        + `<div class="dos-t">Pièces à fournir</div>`
+        + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
+            + (p.recu ? `<span class="petit">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.parFiche ? `<span class="petit">valable (fiche du demandeur)</span>` : `<span class="petit${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
+            + `<button type="button" class="pj-x" data-dpx="${esc(p.id)}" data-extra="${p.extra ? 1 : ""}" aria-label="Retirer ${esc(p.nom)} de ce dossier">✕</button></div>`).join("") : `<p class="petit">Aucune pièce pour ce type de demandeur.</p>`)
+        + (retirees.length ? `<p class="petit">Retirée${retirees.length > 1 ? "s" : ""} de ce dossier : ${retirees.map(p => `<button type="button" class="lien" data-dpr="${esc(p.id)}">${esc(p.nom)} (remettre)</button>`).join(", ")}</p>` : "")
+        + `<div class="dp-plus"><input type="text" id="f-dpn" maxlength="80" placeholder="Pièce ponctuelle (plan de table, autorisation de buvette…)"><button type="button" class="btn" data-a="dpplus">+ Ajouter</button></div>`
+        + `<div class="dos-t">Caution</div><div class="dos-g"><label>Montant (€)<input type="text" inputmode="decimal" data-dc="montant" value="${esc(c.montant || "")}"></label><label>Reçue le<input type="date" data-dc="recue" value="${esc(c.recue || "")}"></label><label>Rendue le<input type="date" data-dc="rendue" value="${esc(c.rendue || "")}"></label><label>Encaissée le<input type="date" data-dc="encaissee" value="${esc(c.encaissee || "")}"></label></div>`
+        + `<div class="dos-t">Clés</div><div class="dos-g"><label>Remises le<input type="date" data-dk="remises" value="${esc(k.remises || "")}"></label><label>À qui<input type="text" data-dk="a" maxlength="60" value="${esc(k.a || "")}"></label><label>Rendues le<input type="date" data-dk="rendues" value="${esc(k.rendues || "")}"></label></div>`;
+    }
+    function brancherDos() {
+      const el = q("#f-dos"); if (!el) return;
+      const d = () => st.dos, auj = () => iso(new Date());
+      const avancer = cible => { const i = ETAPES.indexOf(st.statut), j = ETAPES.indexOf(cible); if (i >= 0 && j > i) { st.statut = cible; q("#f-statut").value = cible; } };
+      el.addEventListener("click", ev => {
+        const t = ev.target;
+        const et = t.closest("[data-et]"); if (et) { st.statut = et.dataset.et; q("#f-statut").value = st.statut; lireF(); verifier(); return majDos(); }
+        const x = t.closest("[data-dpx]"); if (x) { const id = x.dataset.dpx; if (x.dataset.extra) d().extra = (d().extra || []).filter(p => p.id !== id); else d().retirees = [...new Set((d().retirees || []).concat(id))]; if (d().pieces) delete d().pieces[id]; return majDos(); }
+        const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
+        if (t.closest('[data-a="dpplus"]')) { const n = q("#f-dpn").value.trim(); if (!n) return q("#f-dpn").focus(); d().extra = (d().extra || []).concat({ id: "x" + Date.now().toString(36), nom: n.slice(0, 80), delai: 0 }); return majDos(); }
+      });
+      el.addEventListener("change", ev => {
+        const t = ev.target, D = d();
+        if (t.dataset.dp) { D.pieces = D.pieces || {}; if (t.checked) D.pieces[t.dataset.dp] = { recu: auj() }; else delete D.pieces[t.dataset.dp]; return majDos(); }
+        if (t.dataset.dpd) { D.pieces = D.pieces || {}; if (t.value) D.pieces[t.dataset.dpd] = { recu: t.value }; else delete D.pieces[t.dataset.dpd]; return majDos(); }
+        if (t.dataset.dc) { D.caution = Object.assign({}, D.caution, { [t.dataset.dc]: t.value.trim().replace(",", ".") }); return majDos(); }
+        if (t.dataset.dk) { D.cles = Object.assign({}, D.cles, { [t.dataset.dk]: t.value.trim() }); if (t.dataset.dk === "remises" && t.value) avancer("cles_remises"); if (t.dataset.dk === "rendues" && t.value) avancer("terminee"); return majDos(); }
+      });
+      el.addEventListener("keydown", ev => { if (ev.target.id === "f-dpn" && ev.key === "Enter") { ev.preventDefault(); el.querySelector('[data-a="dpplus"]').click(); } });
+      majDos();
     }
     function lireF() {
       st.qui = q("#f-qui").value.trim(); st.objet = q("#f-obj").value.trim(); st.date = q("#f-date").value; st.debut = q("#f-deb").value; st.fin = q("#f-fin").value;
@@ -681,6 +805,7 @@
       if (!verifier()) return;
       const b = q('[data-a="ok"]'); b.disabled = true; dire("Enregistrement…");
       try {
+        st.dossier = st.dos;
         if (!saisi(st.valeur) && valeurAuto(st) > 0) st.valeur = String(Math.round(valeurAuto(st) * 100) / 100);   // on garde le prix du moment
         const j = await api("reserver", { reservation: st });
         const i = DATA.reservations.findIndex(x => x.id === j.reservation.id);
@@ -747,6 +872,7 @@
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + `<div class="theme-ch" role="group" aria-label="Affichage du planning"><span>Planning</span>${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble (chevauchement)"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div>`
+      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages du dossier (pièces à fournir)</button>` : "")
       + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
@@ -773,6 +899,7 @@
     };
     box.querySelector('[data-m="moncode"]').onclick = () => { f.fermer(); monCode(); };
     box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
+    const bp = box.querySelector('[data-m="pieces"]'); if (bp) bp.onclick = () => { f.fermer(); reglagesDossier(); };
     box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-salles-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisissez un code d'accès pour revenir."); };
   }
   function monCode() {

@@ -38,7 +38,12 @@
   ];
   let RES = BASE.map((b, i) => ({ id: "d" + i, salle: b[0], date: b[6] === "hebdo" ? j(b[1] - 70) : j(b[1]), debut: b[2], fin: b[3], qui: b[4], objet: b[5], repetition: b[6], repetition_fin: b[6] === "aucune" ? "" : "2027-06-30", exceptions: "", option: b[7] || "non", note: "", supprime: "" }));
   const TARIFS = { sdf: ["30", "250"], fa: ["15", "100"], sv: ["15", "100"], reu: ["8", "50"], pv: ["8", "50"], cons: ["", ""] };
+  RES.forEach(r => {
+    if (r.qui === "Famille Martin") { r.cree_le = j(-20) + "T10:00"; r.demandeur = "dem-martin"; r.dossier = JSON.stringify({ pieces: { convention: { recu: j(-3) } }, caution: { montant: "500" } }); }
+    if (r.qui === "Gym volontaire") r.cree_le = j(-80) + "T10:00";
+  });
   let SAL = SALLES.map(s => Object.assign({}, s, { tarif_heure: TARIFS[s.id][0], tarif_journee: TARIFS[s.id][1] })), n = 100;
+  let REG = null;
   let DEM = [
     { id: "dem-gym", nom: "Gym volontaire", type: "association", contact: "Mme Durand (présidente)", telephone: "06 11 22 33 44", email: "gym@exemple.fr", adresse: "", rna: "W261000123", assurance_fin: j(20), notes: "" },
     { id: "dem-danse", nom: "Pôle danse", type: "association", contact: "M. Roux", telephone: "", email: "", adresse: "", rna: "", assurance_fin: "", notes: "" },
@@ -64,10 +69,11 @@
     const gestion = q.code === "DEMO-GESTION";
     if (q.code !== "DEMO-GESTION" && q.code !== "DEMO-LECTURE") return { ok: false, motif: "Code inconnu. En démonstration : DEMO-GESTION ou DEMO-LECTURE." };
     if (q.action === "session") return { ok: true, id: q.code, nom: gestion ? "Gestionnaire des salles" : "Élu (consultation)", gestion };
-    if (q.action === "lister") return { ok: true, gestion, salles: SAL, demandeurs: gestion ? DEM : [], reservations: RES.filter(r => r.supprime !== "oui"), qui: [...new Set(RES.map(r => r.qui))].sort() };
+    if (q.action === "lister") return { ok: true, gestion, salles: SAL, demandeurs: gestion ? DEM : [], reglages: gestion ? { pieces: REG } : {}, reservations: RES.filter(r => r.supprime !== "oui"), qui: [...new Set(RES.map(r => r.qui))].sort() };
     if (!gestion) return { ok: false, motif: "Votre accès aux salles est en consultation seulement." };
     if (q.action === "reserver") {
       const r = Object.assign({}, q.reservation);
+      if (r.dossier && typeof r.dossier === "object") r.dossier = JSON.stringify(r.dossier);
       if (Array.isArray(r.pj)) r.pj = r.pj.length ? JSON.stringify(r.pj.map(({ id, nom, type, taille, sha }) => ({ id, nom, type, taille, sha }))) : "";
       if (!r.qui || !SAL.some(s => s.id === r.salle) || min(r.fin) <= min(r.debut)) return { ok: false, motif: "Réservation incomplète." };
       for (const d of (r.statut === "annulee" ? [] : occurrences(r))) for (const o of RES)
@@ -92,6 +98,7 @@
       if (q.date) r.exceptions = [r.exceptions, q.date].filter(Boolean).join(","); else r.supprime = "oui";
       return { ok: true };
     }
+    if (q.action === "reglages-dossier") { REG = q.pieces; return { ok: true, pieces: REG }; }
     if (q.action === "demandeur") {
       const d = q.demandeur || {};
       if (d.supprimer) { DEM = DEM.filter(x => x.id !== d.id); return { ok: true }; }

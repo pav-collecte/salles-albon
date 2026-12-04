@@ -326,6 +326,41 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .sugg .sg { padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
 .sugg .sg b { font-weight: 600; } .sugg .sg small { color: var(--muted); font-size: .8rem; }
 .sugg .sg.on, .sugg .sg:hover { background: var(--soft); }
+.dos { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin: 10px 0; background: var(--surface); }
+.dos summary { cursor: pointer; padding: 2px 0; } .dos summary b { font-weight: 600; } .ko { color: var(--alert); font-weight: 600; }
+.etapes { display: flex; gap: 4px; margin: 10px 0 6px; overflow-x: auto; }
+.et { appearance: none; flex: 1; min-width: 70px; border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 5px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; font: inherit; font-size: .72rem; color: var(--muted); cursor: pointer; }
+.et i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: .72rem; }
+.et.passe { color: var(--ok); } .et.passe i { background: var(--ok); color: #fff; border-color: var(--ok); }
+.et.cour { color: var(--ink); border-color: var(--brand); font-weight: 700; } .et.cour i { background: var(--brand); color: #fff; border-color: var(--brand); }
+.dos-t { font-weight: 600; font-size: .84rem; margin: 10px 0 4px; }
+.dp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0; border-top: 1px solid var(--soft); }
+.dp label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 160px; margin: 0; } .dp input[type=checkbox] { width: 18px; height: 18px; }
+.dp input[type=date] { padding: 2px 6px; font: inherit; font-size: .8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.dp.retard b { color: var(--alert); }
+.dp-plus { display: flex; gap: 6px; margin-top: 6px; } .dp-plus input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: .88rem; background: var(--surface); color: var(--ink); }
+.dos-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px 10px; }
+.dos-g label { display: flex; flex-direction: column; gap: 2px; font-size: .78rem; color: var(--muted); margin: 0; }
+.dos-g input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: .88rem; background: var(--surface); color: var(--ink); }
+.rg-p { border-top: 1px solid var(--line); padding: 8px 0; } .rg-l { display: flex; gap: 6px; align-items: center; }
+.rg-l > input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; font: inherit; background: var(--surface); color: var(--ink); }
+.rg-d { display: flex; align-items: center; gap: 2px; font-weight: 600; font-size: .85rem; margin: 0; } .rg-d input { width: 4.2em; padding: 7px 6px; border: 1px solid var(--line); border-radius: 9px; font: inherit; background: var(--surface); color: var(--ink); }
+.rg-t { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; align-items: center; } .rg-t small { color: var(--muted); font-size: .76rem; }
+.chip-t { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .76rem; cursor: pointer; }
+.chip-t.on { background: color-mix(in srgb, var(--brand) 14%, var(--surface)); color: var(--ink); border-color: var(--brand); }
+.gantt { font-size: .8rem; margin-bottom: 6px; } .g-axe { position: relative; height: 18px; margin-left: 132px; color: var(--muted); font-size: .72rem; }
+.g-axe span { position: absolute; transform: translateX(-2px); white-space: nowrap; border-left: 1px solid var(--line); padding-left: 3px; }
+.g-lignes { position: relative; } .g-zone { position: absolute; left: 132px; right: 0; top: 0; bottom: 0; pointer-events: none; z-index: 2; }
+.g-auj { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--alert); }
+.g-l { appearance: none; display: grid; grid-template-columns: 132px 1fr; align-items: center; width: 100%; border: 0; border-top: 1px solid var(--soft); background: none; padding: 5px 0; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.g-l:hover { background: var(--soft); } .g-n { display: flex; flex-direction: column; padding-right: 6px; min-width: 0; } .g-n b { font-weight: 600; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .g-n small { color: var(--muted); font-size: .72rem; }
+.g-p { position: relative; height: 22px; display: block; }
+.g-b { position: absolute; top: 7px; height: 9px; border-radius: 5px; display: inline-block; } .g-leg .g-b { position: static; width: 16px; vertical-align: middle; margin-right: 3px; }
+.g-b.g-dem { border: 1px dashed var(--muted); background: none; height: 7px; } .g-b.g-cours { background: #85B7EB; } .g-b.g-ret { background: #EF9F27; } .g-b.g-ok { background: #5DCAA5; }
+.g-s { position: absolute; top: 10px; height: 3px; background: var(--line); border-radius: 2px; }
+.g-jj { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--brand); border: 2px solid var(--surface); display: inline-block; } .g-leg .g-jj { position: static; margin: 0 3px 0 0; vertical-align: middle; width: 11px; height: 11px; }
+.gj { position: absolute; top: -2px; transform: translateX(-50%); font-size: .7rem; line-height: 1; background: var(--surface); border-radius: 4px; padding: 0 1px; }
+.g-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: .72rem; margin-top: 6px; }
 .lien-fiche { font-size: .86rem; color: var(--muted); margin: -4px 0 8px; min-height: 1em; }
 .dem-barre { display: flex; gap: 8px; margin-bottom: 12px; } .dem-barre input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--surface); color: var(--ink); }
 .dem-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
