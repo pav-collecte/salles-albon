@@ -952,7 +952,11 @@
     cv.addEventListener("pointerdown", e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); trace = true; vide = false; const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .1, y); g.stroke(); });
     cv.addEventListener("pointermove", e => { if (!trace) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); });
     ["pointerup", "pointercancel"].forEach(t => cv.addEventListener(t, () => { trace = false; }));
-    return { vide: () => vide, effacer: () => { g.clearRect(0, 0, cv.width, cv.height); vide = true; } };
+    return { vide: () => vide, effacer: () => { g.clearRect(0, 0, cv.width, cv.height); vide = true; },
+      // Signature déjà faite (reprise pour une modification) : redessinée telle quelle
+      charger: url => new Promise(ok => { const i = new Image(); i.onload = () => { g.drawImage(i, 0, 0, cv.width, cv.height); vide = false; ok(); }; i.onerror = () => ok(); i.src = url; }),
+      // Image réduite (gardée dans le dossier, quelques kilo-octets)
+      compacte: () => { if (vide) return ""; const c = document.createElement("canvas"); c.width = 354; c.height = 122; c.getContext("2d").drawImage(cv, 0, 0, c.width, c.height); return c.toDataURL("image/png"); } };
   }
   /* Fenêtre de l'état des lieux. ctx : { st (réservation en cours), sens, jour, fiche, envoyerPj(file), apres() } */
   function etatDesLieux(ctx) {
@@ -962,7 +966,7 @@
     const it0 = edlListe();
     // À la sortie, les points repartent de l'entrée (état et nombre) : on ne change que ce qui a bougé.
     const conf = edlConf(), items = {}; it0.forEach(p => { items[p.id] = Object.assign({ e: "", n: "", o: "", ph: [] }, sens === "sortie" && !E.fait ? { e: ((ent.items || {})[p.id] || {}).e || "", n: ((ent.items || {})[p.id] || {}).n || "" } : {}, (E.items || {})[p.id]); });
-    let obs = E.obs || "", nomG = E.gest || "", nomD = E.dem || (fi && fi.contact) || st.qui || "";
+    let obs = E.obs || "", nomG = E.gest || "", nomD = E.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, E.sign);   // signatures reprises pour « refaire »
     let envA = (E.envoi || {}).a || (fi && fi.email) || "", envOn = !!envA;
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -972,6 +976,7 @@
       box.querySelectorAll("[data-eo]").forEach(x => { items[x.dataset.eo].o = x.value.trim().slice(0, 200); });
       const o = q("#e-obs"); if (o) obs = o.value.trim().slice(0, 1000);
       const g = q("#e-nomg"); if (g) nomG = g.value.trim().slice(0, 60); const dd = q("#e-nomd"); if (dd) nomD = dd.value.trim().slice(0, 60);
+      if (sigG && q("#e-sg")) sigs.g = sigG.compacte() || ""; if (sigD && q("#e-sd")) sigs.d = sigD.compacte() || "";
       const ea = q("#e-mail"); if (ea) envA = ea.value.trim(); const ec = q("#e-envc"); if (ec) envOn = ec.checked;
       const r = q("#e-ret"); if (r) caution.retenue = r.value.trim().replace(",", "."); const m = q("#e-mot"); if (m) caution.motif = m.value.trim().slice(0, 200);
     }
@@ -1003,7 +1008,7 @@
             : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-rempli</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">Valider et ranger dans le dossier</button>` : ""}</div>`;
-      if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); }
+      if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-ei]").forEach(b => b.onclick = () => { lire(); const v = items[b.dataset.ei]; v.e = v.e === b.dataset.e ? "" : b.dataset.e; box.querySelectorAll(`[data-ei="${b.dataset.ei}"]`).forEach(x => x.classList.toggle("on", x.dataset.e === v.e)); });
       q('[data-a="toutrien"]').onclick = () => { lire(); it0.forEach(p => { items[p.id].e = ""; }); dessiner(); };
@@ -1025,7 +1030,7 @@
       box.querySelectorAll("[data-epv]").forEach(b => b.onclick = () => { const x = st.pj.find(y => y.id === b.dataset.epv); if (x) ctx.voirPj(x); });
       box.querySelectorAll("[data-epx]").forEach(b => b.onclick = () => { lire(); const [id, pid] = b.dataset.epx.split("|"); items[id].ph = (items[id].ph || []).filter(x => x !== pid); const k = st.pj.findIndex(x => x.id === pid); if (k >= 0) st.pj.splice(k, 1); garder(false); dessiner(); });
       box.querySelectorAll("[data-cau]").forEach(b => b.onclick = () => { lire(); caution.decision = b.dataset.cau; dessiner(); });
-      box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => (b.dataset.ef === "g" ? sigG : sigD).effacer());
+      box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…"); imprimerPages(pagesEdl(donnees(true, { photos: await photos(), logo: await logoEdl() }))); dire2(""); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
@@ -1036,7 +1041,7 @@
     function garder(fait, m) {
       const its = {}; it0.forEach(p => { const v = items[p.id], ph = (v.ph || []).filter(id => st.pj.some(x => x.id === id)); if (v.e || v.n || v.o || ph.length) its[p.id] = Object.assign({ e: v.e, n: v.n, o: v.o }, ph.length ? { ph } : {}); });
       D.edl = D.edl || {};
-      D.edl[sens] = Object.assign({}, E, { items: its, obs, gest: nomG, dem: nomD, mode: m || mode }, fait ? { fait: auj } : {});
+      D.edl[sens] = Object.assign({}, E, { items: its, obs, gest: nomG, dem: nomD, mode: m || mode, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
       if (!fait) return;
       D.cles = Object.assign({}, D.cles);
       if (sens === "entree") { if (!D.cles.remises) D.cles.remises = auj; if (!D.cles.a) D.cles.a = nomD; }
@@ -1076,7 +1081,7 @@
         + `<div class="msg" aria-live="polite"></div>`
         + `<div class="actions"><button type="button" class="btn" data-a="modif">✏️ Modifier</button><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="env">✉️ Envoyer</button></div>`;
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
-      q('[data-a="modif"]').onclick = () => dessiner("Modifiez puis validez de nouveau : le nouveau document remplacera celui-ci (les deux signatures sont à refaire).");
+      q('[data-a="modif"]').onclick = () => dessiner("Tout est repris tel quel (cases, photos, signatures) : modifiez ce qu'il faut, puis validez de nouveau. Le nouveau document remplacera celui-ci.");
       q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
       q('[data-a="env"]').onclick = async () => {
         envA = q("#e-mail").value.trim();
