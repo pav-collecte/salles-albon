@@ -69,7 +69,7 @@
     const gestion = q.code === "DEMO-GESTION";
     if (q.code !== "DEMO-GESTION" && q.code !== "DEMO-LECTURE") return { ok: false, motif: "Code inconnu. En démonstration : DEMO-GESTION ou DEMO-LECTURE." };
     if (q.action === "session") return { ok: true, id: q.code, nom: gestion ? "Gestionnaire des salles" : "Élu (consultation)", gestion };
-    if (q.action === "lister") return { ok: true, gestion, salles: SAL, demandeurs: gestion ? DEM : [], reglages: gestion ? { pieces: REG, edl: REG_EDL, courriel: REG_COUR, defauts: REG_DEF } : {}, reservations: RES.filter(r => r.supprime !== "oui"), qui: [...new Set(RES.map(r => r.qui))].sort() };
+    if (q.action === "lister") return { ok: true, gestion, salles: SAL, demandeurs: gestion ? DEM : [], reglages: gestion ? { pieces: REG, edl: REG_EDL, courriel: REG_COUR, defauts: REG_DEF } : { defauts: REG_DEF }, reservations: RES.filter(r => r.supprime !== "oui"), qui: [...new Set(RES.map(r => r.qui))].sort() };
     if (!gestion) return { ok: false, motif: "Votre accès aux salles est en consultation seulement." };
     if (q.action === "reserver") {
       const r = Object.assign({}, q.reservation);

@@ -17,7 +17,7 @@
 
   let CONF = {}, CODE = "", SESSION = null, DEMO = false, VERSION = "";
   let DATA = { salles: [], reservations: [], qui: [], demandeurs: [] }, HORS_LIGNE = false, DERNIERE_PANNE = "";
-  let VUE = lire("salles-vue") || "jour", ONG = "planning";
+  let VUE = "mois", ONG = "planning", VUE_CHOISIE = false;   // vue à l'ouverture : réglage de la commune (☰ › Réglages du dossier), mois sinon
   /* Affichage (menu ☰) : « colonnes » = une colonne par salle (vue Jour) et liste en portrait (vue Semaine) ;
      « chevauchement » = toutes les salles sur la même colonne du jour, côte à côte quand les horaires se croisent. */
   let MODE = lire("salles-mode") === "chevauchement" ? "chevauchement" : "colonnes";
@@ -299,6 +299,7 @@
       const j = await api("lister", { du, au });
       DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {} }; TOUT_T = 0;
       HORS_LIGNE = false; marquerReseau(); await ATTENTE.appliquer();   // les enregistrements en attente restent visibles
+      { const v = ((DATA.reglages || {}).defauts || {}).vue; if (!VUE_CHOISIE && v && v !== VUE) { VUE = v; setTimeout(() => charger(), 0); } }
       ecrire("pav-salles-donnees", JSON.stringify({ code: CODE, quand: new Date().toISOString(), du, au, data: DATA }));
       if (gestion() && !TOUT && !TOUT_P) setTimeout(() => toutes().catch(() => {}), 1200);   // préchargement : les fiches s'ouvrent ensuite sans attente
       if (SESSION) SESSION.gestion = !!j.gestion;
@@ -692,7 +693,7 @@
   // Va au planning, vue Jour, à la date donnée.
   function allerAuPlanning(date) {
     document.querySelectorAll(".fond").forEach(x => x.remove());
-    REF = deIso(date); VUE = "jour"; ONG = "planning"; charger(); rendre(); scrollTo({ top: 0, behavior: "smooth" });
+    REF = deIso(date); VUE = "jour"; VUE_CHOISIE = true; ONG = "planning"; charger(); rendre(); scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function rendreBilan() {
@@ -1183,7 +1184,9 @@
     function lireR() { box.querySelectorAll("[data-pn]").forEach(e => { const p = l[+e.dataset.pn]; p.nom = e.value.trim(); }); box.querySelectorAll("[data-pd]").forEach(e => { l[+e.dataset.pd].delai = Math.max(0, Math.round(num(e.value))); }); }
     function dessiner(msg, cl) {
       const sd = (q("#r-statut") && q("#r-statut").value) || ((DATA.reglages || {}).defauts || {}).statut || "option";   // choix gardé si la fenêtre est redessinée
+      const sv = (q("#r-vue") && q("#r-vue").value) || ((DATA.reglages || {}).defauts || {}).vue || "mois";
       box.innerHTML = `<h2>Réglages du dossier</h2>`
+        + `<label class="champ"><span>Vue du planning à l'ouverture</span><select id="r-vue">${[["jour", "Jour"], ["semaine", "Semaine"], ["mois", "Mois"]].map(x => `<option value="${x[0]}"${x[0] === sv ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
         + `<label class="champ"><span>Étape d'une nouvelle réservation</span><select id="r-statut">${STATUTS.filter(x => ["demande", "option", "confirmee"].includes(x[0])).map(x => `<option value="${x[0]}"${x[0] === sd ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
         + `<h3 style="margin:14px 0 4px">Pièces à fournir</h3><p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
         + l.map((p, i) => `<div class="rg-p"><div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Nom de la pièce"><label class="rg-d">J-<input type="number" min="0" max="365" data-pd="${i}" value="${esc(p.delai)}"></label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`
@@ -1202,10 +1205,11 @@
       q('[data-a="ok"]').onclick = async () => {
         lireR(); l = l.filter(p => p.nom); 
         try {
-          const ns = q("#r-statut").value, j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces });
-          if (ns !== (((DATA.reglages || {}).defauts || {}).statut || "option")) { const k = await api("reglages-dossier", { defauts: { statut: ns }, pieces: l });
+          const ns = q("#r-statut").value, nv = q("#r-vue").value, j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces });
+          const df = (DATA.reglages || {}).defauts || {};
+          if (ns !== (df.statut || "option") || nv !== (df.vue || "mois")) { const k = await api("reglages-dossier", { defauts: { statut: ns, vue: nv }, pieces: l });
             if (!k.defauts) throw new Error("Le serveur n'est pas encore à jour pour l'étape par défaut : réessayez un peu plus tard."); DATA.reglages.defauts = k.defauts; }
-          f.fermer(); toast("Réglages du dossier enregistrés."); rendre(); }
+          f.fermer(); toast("Réglages enregistrés."); charger(true); }
         catch (e) { dessiner(e.message, "err"); }
       };
     }
@@ -1656,7 +1660,7 @@
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + `<div class="theme-ch" role="group" aria-label="Affichage du planning"><span>Planning</span>${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble (chevauchement)"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div>`
-      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages du dossier (étape par défaut, pièces)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button><button type="button" class="btn" data-m="courriel">✉️ Modèle des e-mails</button>` : "")
+      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages (vue du planning, étape par défaut, pièces)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button><button type="button" class="btn" data-m="courriel">✉️ Modèle des e-mails</button>` : "")
       + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
@@ -1767,7 +1771,7 @@
   const avancer = n => { if (VUE === "mois") { REF = new Date(REF.getFullYear(), REF.getMonth() + n, 1, 12); } else REF = ajJ(REF, (VUE === "jour" ? 1 : 7) * n); charger(false); };
   $("b-prec").onclick = () => avancer(-1);
   $("b-suiv").onclick = () => avancer(1);
-  document.querySelectorAll("[data-vue]").forEach(b => b.onclick = () => { VUE = b.dataset.vue; ecrire("salles-vue", VUE); rendre(); });
+  document.querySelectorAll("[data-vue]").forEach(b => b.onclick = () => { VUE = b.dataset.vue; VUE_CHOISIE = true; rendre(); });
   document.querySelectorAll("[data-ong]").forEach(b => b.onclick = () => { ONG = b.dataset.ong; rendre(); });
   $("puces").addEventListener("click", e => {
     const b = e.target.closest("[data-masque]"); if (!b) return; const id = b.dataset.masque;
@@ -1779,7 +1783,7 @@
     if (rb) { const r = DATA.reservations.find(x => x.id === rb.dataset.r); if (r) fiche(r, { date: rb.dataset.d || (col && col.dataset.d) }); return; }
     if (nv && gestion()) { fiche(null, { salle: nv.dataset.s || undefined, date: nv.dataset.d }); return; }
     const mj = e.target.closest("[data-mj]");
-    if (mj) { REF = deIso(mj.dataset.mj); VUE = "jour"; ecrire("salles-vue", VUE); charger(false); return; }
+    if (mj) { REF = deIso(mj.dataset.mj); VUE = "jour"; VUE_CHOISIE = true; charger(false); return; }
     if (col && gestion()) {
       const hh = parseFloat(getComputedStyle(col).getPropertyValue("--heure")) || 52, y = e.clientY - col.getBoundingClientRect().top;
       const m = Math.min(Math.round(y / hh * 2) * 30 + H0 * 60, 23 * 60);
@@ -1816,7 +1820,7 @@
     { const m = document.querySelector('meta[name="theme-color"]'), cadre = P("couleur_cadre"); if (m) m.content = /^#[0-9a-f]{6}$/i.test(cadre || "") ? cadre : "#E8B000"; }
     if (P("logo")) { const i = document.createElement("img"); i.src = P("logo"); i.alt = ""; i.className = "logo"; i.onerror = () => i.remove(); $("t-commune").parentNode.before(i); }
     /* Réglages de la commune (console → Salles → Réglages) : vue et affichage à l'ouverture, tant que la personne n'a pas choisi sur cet appareil. */
-    if (!lire("salles-vue")) VUE = (ETROIT.matches ? P("vue_mobile") : P("vue_bureau")) || "jour";
+    { let g = null; try { g = JSON.parse(lire("pav-salles-donnees") || "null"); } catch {} VUE = (g && g.data && g.data.reglages && g.data.reglages.defauts && g.data.reglages.defauts.vue) || "mois"; }
     if (!lire("salles-mode") && P("affichage") === "chevauchement") MODE = "chevauchement";
     if (VUE !== "jour" && VUE !== "semaine" && VUE !== "mois") VUE = "jour";
     const c = lire("pav-salles-code");
