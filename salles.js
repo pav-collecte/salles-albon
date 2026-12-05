@@ -185,7 +185,10 @@
           let j;
           try { j = await api("reserver", { reservation: st }); }
           catch (e) { if (e.reseau) throw e; a.erreur = e.message; await tx("attente", "readwrite", s => s.put(a)); err = "Pas envoyé (" + (st.qui || "réservation") + ") : " + e.message; continue; }
-          if (a.envoi) try { await api("envoyer-doc", Object.assign({ reservation: j.reservation.id }, a.envoi)); } catch (e) { err = "Envoi par e-mail impossible : " + e.message; }
+          if (a.envoi) try {
+            await api("envoyer-doc", { reservation: j.reservation.id, pj: a.envoi.pj, a: a.envoi.a, objet: a.envoi.objet, message: a.envoi.message });
+            if (a.envoi.sens) { st.dos.edl = st.dos.edl || {}; st.dos.edl[a.envoi.sens] = Object.assign({}, st.dos.edl[a.envoi.sens], { envoi: { a: a.envoi.a, le: iso(new Date()) } }); st.dossier = st.dos; j = await api("reserver", { reservation: Object.assign({}, st, { id: j.reservation.id }) }); }
+          } catch (e) { err = "Envoi par e-mail impossible : " + e.message; }
           await tx("attente", "readwrite", s => s.delete(a.id));
           DATA.reservations = DATA.reservations.filter(x => x.id !== (st.id || a.id) && x.id !== j.reservation.id); DATA.reservations.push(j.reservation); majTout(j.reservation); n++;
         }
@@ -915,7 +918,7 @@
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
-      const sc = q("#e-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dessiner("⏳ Envoi…"); const p = await ctx.envoyerPj(fi2); if (!p) return dessiner("Envoi impossible.", "err"); E.pj = p.id; const env = envoi(); garder(true, "papier"); f.fermer(); ctx.apres(true, env); };
+      const sc = q("#e-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dessiner("⏳ Envoi…"); const p = await ctx.envoyerPj(fi2); if (!p) return dessiner("Envoi impossible.", "err"); remplacer(p.id); const env = envoi(); garder(true, "papier"); f.fermer(); ctx.apres(true, env); };
     }
     // Garde la saisie dans le dossier ; fait = état des lieux terminé (document rangé).
     function garder(fait, m) {
@@ -943,14 +946,15 @@
         const nom = (sens === "entree" ? "Etat des lieux entree " : "Etat des lieux sortie ") + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
         const p = await ctx.envoyerPj(new File([pdf], nom, { type: "application/pdf" }));
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
-        E.pj = p.id; const env = envoi(); garder(true, "ecran"); f.fermer(); ctx.apres(true, env);
+        remplacer(p.id); const env = envoi(); garder(true, "ecran"); f.fermer(); ctx.apres(true, env);
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
-    // Envoi au signataire demandé : noté dans le dossier, fait après l'enregistrement de la réservation.
+    // Refait avant envoi : le nouveau document remplace l'ancien (qui disparaît des pièces jointes).
+    function remplacer(id) { if (E.pj && E.pj !== id) { const k = st.pj.findIndex(x => x.id === E.pj); if (k >= 0) st.pj.splice(k, 1); } E.pj = id; }
+    // Envoi au signataire demandé : fait après l'enregistrement ; noté (et l'état des lieux verrouillé) une fois parti.
     function envoi() {
       if (!envOn || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return null;
-      E.envoi = { a: envA, le: auj };
-      return { a: envA, pj: E.pj, objet: SENS_EDL[sens] + " — " + sa.nom + " — " + fr(deIso(ctx.jour), { day: "numeric", month: "long", year: "numeric" }),
+      return { sens, a: envA, pj: E.pj, objet: SENS_EDL[sens] + " — " + sa.nom + " — " + fr(deIso(ctx.jour), { day: "numeric", month: "long", year: "numeric" }),
         message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sens].charAt(0).toLowerCase() + SENS_EDL[sens].slice(1) + " de la salle « " + sa.nom + " » du " + jourTxt + ", signé par les deux parties.\n\nCordialement,\nLa mairie de " + nomCommune() };
     }
     // Photos des points, chargées pour l'annexe du document (les HEIC, illisibles ici, sont laissées de côté).
@@ -1188,6 +1192,12 @@
     const pieceDuPj = id => { const ed = (st.dos || {}).edl || {};
       for (const sn of ["entree", "sortie"]) { const x = ed[sn] || {}; if (x.pj === id) return SENS_EDL[sn]; const it = Object.entries(x.items || {}).find(([, v]) => (v.ph || []).includes(id)); if (it) { const pt = edlListe().find(p => p.id === it[0]); return "Photo " + (sn === "entree" ? "entrée" : "sortie") + (pt ? " · " + pt.nom : ""); } }
       const e = Object.entries((st.dos || {}).pieces || {}).find(([, v]) => v && v.pj === id); if (!e) return ""; const pc = piecesListe().concat(st.dos.extra || []).find(x => x.id === e[0]); return pc ? pc.nom : ""; };
+    // État des lieux envoyé : noté dans le dossier et enregistré tout de suite (il devient verrouillé).
+    async function noterEnvoi(sn, a, resId) {
+      st.dos.edl = st.dos.edl || {}; st.dos.edl[sn] = Object.assign({}, st.dos.edl[sn], { envoi: { a, le: iso(new Date()) } });
+      try { const j = await api("reserver", { reservation: Object.assign({}, st, { id: resId, dossier: st.dos }) }); majTout(j.reservation); rendre(); } catch (e) { toast("Envoi fait, mais pas encore noté dans le dossier : " + e.message); }
+      majDos();
+    }
     async function urlPj(p) {
       if (st.apercus[p.id]) return st.apercus[p.id];
       if (p.local) { const b = (st.locaux || {})[p.id] || await ATTENTE.fichier(p.id); if (!b) throw new Error("Fichier gardé sur un autre appareil."); return (st.apercus[p.id] = URL.createObjectURL(b)); }
@@ -1283,9 +1293,9 @@
         + ["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj), jr = (pre && pre.date) || st.date, le = sn === "entree" ? jr : (jr ? iso(ajJ(deIso(jr), 1)) : "");
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>${SENS_EDL[sn]}</b></label>`
               + `<span class="petit dp-info">${x.fait ? "fait le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : " (signé)") : (Object.keys(x.items || {}).length ? "commencé · " : "") + (le ? "le " + esc(fr(deIso(le), { day: "numeric", month: "short" })) : "")}</span>`
-              + `<span class="dp-act"><button type="button" class="dp-doc" data-edl="${sn}">📝 ${x.fait ? "revoir" : "faire"}</button>`
+              + `<span class="dp-act">${x.envoi ? "" : `<button type="button" class="dp-doc" data-edl="${sn}">📝 ${x.fait ? "refaire" : "faire"}</button>`}`
               + (doc ? `<button type="button" class="dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button><button type="button" class="dp-doc" data-dsend="${esc(doc.id)}" data-sn="${sn}" aria-label="Envoyer par e-mail">✉️</button>` : "") + `</span>` + `<span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>`
-              + (x.envoi ? `<small class="petit dp-env">envoyé à ${esc(x.envoi.a)}</small>` : "") + `</div>`; }).join("")
+              + (x.envoi ? `<small class="petit dp-env">🔒 envoyé à ${esc(x.envoi.a)} le ${esc(fr(deIso(x.envoi.le), { day: "numeric", month: "short" }))} : verrouillé</small>` : "") + `</div>`; }).join("")
         + (retirees.length ? `<p class="petit">Retirée${retirees.length > 1 ? "s" : ""} de ce dossier : ${retirees.map(p => `<button type="button" class="lien" data-dpr="${esc(p.id)}">${esc(p.nom)} (remettre)</button>`).join(", ")}</p>` : "")
         + `<div class="dp-plus"><input type="text" id="f-dpn" maxlength="80" placeholder="Pièce ponctuelle (plan de table, autorisation de buvette…)"><button type="button" class="btn" data-a="dpplus">+ Ajouter</button></div>`
         + `<div class="dos-t">Caution</div><div class="dos-g"><label>Montant (€)<input type="text" inputmode="decimal" data-dc="montant" value="${esc(c.montant || "")}"></label><label>Reçue le<input type="date" data-dc="recue" value="${esc(c.recue || "")}"></label><label>Rendue le<input type="date" data-dc="rendue" value="${esc(c.rendue || "")}"></label><label>Encaissée le<input type="date" data-dc="encaissee" value="${esc(c.encaissee || "")}"></label></div>`
@@ -1305,12 +1315,14 @@
           const fi = ficheChoisie(), sn = ds.dataset.sn;
           const jr = fr(deIso((pre && pre.date) || st.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
           return envoyerDocument({ resId: r.id, pj: p, a: ((d().edl || {})[sn] || {}).envoi ? d().edl[sn].envoi.a : (fi && fi.email) || "", objet: SENS_EDL[sn] + " — " + salle(st.salle).nom,
-            message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sn].charAt(0).toLowerCase() + SENS_EDL[sn].slice(1) + " de la salle « " + salle(st.salle).nom + " » du " + jr + ".\n\nCordialement,\nLa mairie de " + nomCommune() }); }
+            message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sn].charAt(0).toLowerCase() + SENS_EDL[sn].slice(1) + " de la salle « " + salle(st.salle).nom + " » du " + jr + ".\n\nCordialement,\nLa mairie de " + nomCommune(),
+            apres: a => noterEnvoi(sn, a, r.id) }); }
         const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
+          if (((d().edl || {})[sn] || {}).envoi) return dire("Cet état des lieux a été envoyé au demandeur : il est verrouillé.", "err");
           return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
             apres: async (fini, env) => { if (fini) avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); if (!fini) return;
               const res = await enregistrer(env); if (!res || !env || res.enAttente) return;
-              try { await api("envoyer-doc", { reservation: res.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message }); toast("État des lieux envoyé à " + env.a + "."); }
+              try { await api("envoyer-doc", { reservation: res.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message }); await noterEnvoi(sn, env.a, res.id); toast("État des lieux envoyé à " + env.a + " : il est maintenant verrouillé."); }
               catch (e) { toast("Envoi par e-mail impossible : " + e.message); } } }); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
         if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
