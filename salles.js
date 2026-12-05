@@ -1088,17 +1088,15 @@
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="modif"]').onclick = () => dessiner("Tout est repris tel quel (cases, photos, signatures) : modifiez ce qu'il faut, puis validez de nouveau. Le nouveau document remplacera celui-ci.");
       q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
-      q('[data-a="env"]').onclick = async () => {
+      // Envoyer : on passe par la fenêtre d'e-mail (destinataire, objet et message modifiables avant l'envoi)
+      q('[data-a="env"]').onclick = () => {
         envA = q("#e-mail").value.trim();
-        if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return dire2("Adresse e-mail invalide.", "err");
-        const b = q('[data-a="env"]'); b.disabled = true; dire2("⏳ Envoi…");
-        const env = Object.assign({ sens, a: envA, pj: E.pj, couleur: P("couleur") || "" }, modele);
-        try {
-          const r2 = await ctx.envoyer(env);
+        if (!doc) return dire2("Document introuvable.", "err");
+        ctx.ecrire({ pj: doc, a: envA, objet: modele.objet, message: modele.message, apres: a => {
+          envA = a;
           box.querySelector(".actions").innerHTML = `<button type="button" class="btn prim" data-a="x">Fermer</button>`; q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
-          q('[data-a="modif"]') && q('[data-a="modif"]').remove();
-          dire2(r2 && r2.enAttente ? "📴 Hors ligne : l'e-mail partira au retour du réseau, puis l'état des lieux sera verrouillé." : "✅ Envoyé à " + esc(envA) + " : l'état des lieux est maintenant verrouillé.", "ok");
-        } catch (e) { b.disabled = false; dire2("Envoi impossible : " + esc(e.message), "err"); }
+          dire2("✅ Envoyé à " + esc(a) + " : l'état des lieux est maintenant verrouillé.", "ok");
+        } });
       };
     }
     // Photos des points, chargées pour l'annexe du document (les HEIC, illisibles ici, sont laissées de côté).
@@ -1494,6 +1492,10 @@
             apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; },   // tout redessiné (liste des pièces jointes comprise), à la même position
             // Enregistre la réservation sans fermer (l'état des lieux reste affiché pour relecture)
             sauver: async () => { avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); return await enregistrer(null, true); },
+            ecrire: o => {
+              if (st.pj.some(p => p.local) || String(st.id).startsWith("att-")) { ATTENTE.ajouter(st, Object.assign({ sens: sn, a: o.a, pj: o.pj.id, couleur: P("couleur") || "", objet: o.objet, message: o.message })).then(loc => { majTout(loc); toast("Hors ligne : l'e-mail partira au retour du réseau."); }); return; }
+              envoyerDocument({ resId: st.id, pj: o.pj, a: o.a, objet: o.objet, message: o.message, apres: async a => { await noterEnvoi(sn, a, st.id); o.apres(a); } });
+            },
             envoyer: async env => {
               if (st.pj.some(p => p.local) || String(st.id).startsWith("att-")) { const loc = await ATTENTE.ajouter(st, env); majTout(loc); return { enAttente: true }; }
               await api("envoyer-doc", { reservation: st.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur, logo: await logoData() });
