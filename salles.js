@@ -767,7 +767,22 @@
         police(20, true); g.fillStyle = "#111"; g.fillText(ph.nom, x, y + lh + 10);
       });
     }
-    pages.forEach((p, i) => { const k = p.getContext("2d"); k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText(SENS_EDL[d.sens] + " · " + d.salle + " · " + d.date + " · page " + (i + 1) + "/" + pages.length, M, H - 60); });
+    // Sur chaque page : pied (document, page n/N) et paraphes des deux parties (signatures en petit, ou cases à parapher sur papier) ;
+    // à partir de la 2e page, rappel en tête avec le logo de la commune.
+    pages.forEach((p, i) => {
+      const k = p.getContext("2d"); k.textBaseline = "top";
+      k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText(SENS_EDL[d.sens] + " · " + d.salle + " · " + d.date + " · page " + (i + 1) + "/" + pages.length, M, H - 62);
+      if (pages.length > 1) [["Commune", d.gest], ["Demandeur", d.dem]].forEach(([t, sg], j) => {
+        const x = W - M - 260 + j * 135, yy = H - 84;
+        k.strokeStyle = "#999"; k.lineWidth = 1.2; k.strokeRect(x, yy, 125, 52);
+        k.font = "13px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText("Paraphe " + t.toLowerCase(), x + 4, yy - 16);
+        if (sg.img) k.drawImage(sg.img, x + 3, yy + 3, 119, 46);
+      });
+      if (i > 0) {
+        if (d.logo) { const r = Math.min(110 / d.logo.width, 56 / d.logo.height); k.drawImage(d.logo, W - M - d.logo.width * r, 22, d.logo.width * r, d.logo.height * r); }
+        k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#555"; k.fillText(d.commune + " — " + SENS_EDL[d.sens] + " (suite)", M, 40);
+      }
+    });
     return pages;
   }
   // PDF minimal : une image JPEG par page A4.
