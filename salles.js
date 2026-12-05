@@ -749,6 +749,14 @@
   }
 
   /* ── Réglages du dossier : la liste des pièces à fournir, par type de demandeur, avec un délai avant le jour J ── */
+  /* Jauge d'envoi flottante, en haut de l'écran (toujours visible, quelle que soit la fenêtre) ; jaugeFlot(null) la retire. */
+  function jaugeFlot(titre, x, etape) {
+    let el = document.getElementById("jauge-flot");
+    if (titre == null) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.id = "jauge-flot"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+    const pc = etape === "préparation" ? 0 : Math.round((x || 0) * 100);
+    el.innerHTML = `<div class="jauge-l"><span>${esc(titre)} · ${etape === "préparation" ? "préparation…" : pc + " %"}</span><div class="jauge${etape === "préparation" ? " attente" : ""}"><i style="width:${etape === "préparation" ? 30 : Math.max(4, pc)}%"></i></div></div>`;
+  }
   /* ── État des lieux d'entrée (remise des clés) et de sortie (retour des clés) ──
      Rempli et signé sur l'écran (PDF rangé dans le dossier), ou imprimé pré-rempli, signé sur papier puis joint en photo ou scan. */
   const EDL_DEFAUT = [
@@ -989,12 +997,16 @@
       q('[data-a="toutbon"]').onclick = () => { lire(); it0.forEach(p => { if (!items[p.id].e) items[p.id].e = "bon"; }); dessiner(); };
       box.querySelectorAll("[data-ep]").forEach(inp => inp.onchange = async () => {
         const id = inp.dataset.ep, fs = [...inp.files]; inp.value = ""; lire();
+        const zone = document.createElement("div"); zone.className = "e-jauge"; (inp.closest(".e-phs") || inp.closest(".e-i")).after(zone); zone.scrollIntoView({ block: "nearest" });
         for (let k = 0; k < fs.length; k++) {
           if (st.pj.length >= PJ_NB) { dessiner(PJ_NB + " pièces jointes au plus par réservation.", "err"); break; }
-          const jauge = (x, etape) => dire2(`<div class="jauge-l"><span>📷 Photo ${k + 1}/${fs.length} · ${etape === "préparation" ? "préparation…" : Math.round(x * 100) + " %"}</span><div class="jauge"><i style="width:${etape === "préparation" ? 4 : Math.max(4, Math.round(x * 100))}%"></i></div></div>`);
+          // Jauge sur la ligne du point photographié
+          const jauge = (x, etape) => { const pc = etape === "préparation" ? 0 : Math.round((x || 0) * 100);
+            zone.innerHTML = `<div class="jauge-l"><span>📷 Photo ${k + 1}/${fs.length} · ${etape === "préparation" ? "préparation…" : pc + " %"}</span><div class="jauge${etape === "préparation" ? " attente" : ""}"><i style="width:${etape === "préparation" ? 30 : Math.max(4, pc)}%"></i></div></div>`; };
           jauge(0, "préparation");
           const ph = await ctx.envoyerPj(fs[k], jauge); if (ph) items[id].ph = (items[id].ph || []).concat(ph.id);
         }
+        zone.remove();
         garder(false); dessiner();
       });
       box.querySelectorAll("[data-epv]").forEach(b => b.onclick = () => { const x = st.pj.find(y => y.id === b.dataset.epv); if (x) ctx.voirPj(x); });
@@ -1031,7 +1043,7 @@
         const imgs = { g: await img("#e-sg"), d: await img("#e-sd"), photos: await photos(), logo: await logoEdl() };
         const pdf = await pdfDePages(pagesEdl(donnees(false, imgs)));
         const nom = (sens === "entree" ? "Etat des lieux entree " : "Etat des lieux sortie ") + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
-        const p = await ctx.envoyerPj(new File([pdf], nom, { type: "application/pdf" }), (x, et) => dire2(`<div class="jauge-l"><span>📄 Document signé · ${et === "préparation" ? "préparation…" : Math.round(x * 100) + " %"}</span><div class="jauge"><i style="width:${et === "préparation" ? 4 : Math.max(4, Math.round(x * 100))}%"></i></div></div>`));
+        const p = await ctx.envoyerPj(new File([pdf], nom, { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Document signé", x, et)); jaugeFlot(null);
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
         remplacer(p.id); const env = envoi(); garder(true, "ecran"); f.fermer(); ctx.apres(true, env);
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
@@ -1273,7 +1285,8 @@
       verifier();
     }
     /* Envoi d'un fichier (pièce jointe de la réservation) ; rend la pièce jointe, ou rien en cas d'erreur (message affiché). */
-    async function envoyerPj(fi, progres) {
+    async function envoyerPj(fi, progres0) {
+      const progres = progres0 || ((x, et) => jaugeFlot("📎 " + fi.name, x, et));   // jauge pour tout fichier envoyé
       const ext = (fi.name.split(".").pop() || "").toLowerCase();
       if (!PJ_EXT.includes(ext)) { dire("« " + esc(fi.name) + " » : type de fichier non accepté.", "err"); return null; }
       st.envois++; dessiner();
@@ -1291,6 +1304,7 @@
         }
         st.apercus[pj.id] = URL.createObjectURL(blob); st.pj.push(pj);
       } catch (er) { msg = er.message; }
+      if (!progres0) jaugeFlot(null);
       st.envois--; lireF(); dessiner(); if (msg) dire(esc(msg), pj ? "" : "err");
       return pj;
     }
