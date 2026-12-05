@@ -219,7 +219,9 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .theme-ch .btn.on::before { content: "✓ "; }
 /* Fiche d'événement : Annuler / Enregistrer restent collés en bas de la fenêtre, sans avoir à descendre. */
 .actions.colle .msg:empty { display: none; }
-.actions.colle { position: sticky; bottom: -18px; margin: 16px -18px -18px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line); z-index: 2; }
+.fen > .msg:not(:empty) { position: sticky; bottom: 62px; z-index: 2; background: var(--surface); padding: 6px 0; }
+/* Boutons Enregistrer / Annuler toujours visibles en bas de la fenêtre, sans descendre jusqu'au bout. */
+.fen > .actions:last-child, .actions.colle { position: sticky; bottom: -18px; margin: 16px -18px -18px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line); z-index: 2; }
 .actions .btn { flex: 1; padding: 11px; }
 .msg { min-height: 1.2em; font-size: .9rem; margin-top: 8px; }
 .msg.err { color: var(--alert); } .msg.bon { color: var(--ok); }
