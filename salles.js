@@ -113,17 +113,29 @@
     const a = CONF.salles || {}, d = CONF.depot || {};
     return a.endpoint || (CONF.agenda && CONF.agenda.endpoint ? CONF.agenda.endpoint.replace(/pav-agenda(\/?)$/, "pav-salles$1") : "") || (d.endpoint ? String(d.endpoint).replace(/pav-photo(\/?)$/, "pav-salles$1") : "");
   }
-  async function api(action, donnees) {
+  // progres (facultatif) : fonction appelée avec la part envoyée (0 à 1), pour les fichiers lourds (photos).
+  async function api(action, donnees, progres) {
     const corps = Object.assign({ action, code: CODE, commune: (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "" }, donnees || {});
     if (DEMO && window.__horsLigne) { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true; throw e; }   // essais hors ligne en démonstration
-    if (DEMO) { const j = await window.PAV_SALLES_DEMO(corps); if (!j || !j.ok) { const e = new Error((j && j.motif) || "Refusé."); e.conflit = j && j.conflit; throw e; } return j; }
+    if (DEMO) { if (progres) for (let i = 1; i <= 4; i++) { await new Promise(ok => setTimeout(ok, 120)); progres(i / 4); }
+      const j = await window.PAV_SALLES_DEMO(corps); if (!j || !j.ok) { const e = new Error((j && j.motif) || "Refusé."); e.conflit = j && j.conflit; throw e; } return j; }
     const url = endpoint(); if (!url) throw new Error("Aucun serveur configuré pour les salles de cette commune.");
-    let r;
     // Réponse attendue au plus 25 s (90 s pour un fichier) : au-delà, on considère le réseau comme absent.
-    const ab = new AbortController(), t0 = setTimeout(() => ab.abort(), action === "pj-ajouter" || action === "envoyer-doc" ? 90000 : 25000);
-    try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: ab.signal }); }
-    catch (er) { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true; DERNIERE_PANNE = (ab.signal.aborted ? "le serveur n'a pas répondu à temps" : "serveur injoignable") + " (" + new Date().toLocaleTimeString("fr-FR") + ", " + (navigator.onLine ? "le téléphone se dit connecté" : "le téléphone se dit sans réseau") + ")"; throw e; }
-    finally { clearTimeout(t0); }
+    const ms = action === "pj-ajouter" || action === "envoyer-doc" ? 90000 : 25000, panne = delai => { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true;
+      DERNIERE_PANNE = (delai ? "le serveur n'a pas répondu à temps" : "serveur injoignable") + " (" + new Date().toLocaleTimeString("fr-FR") + ", " + (navigator.onLine ? "le téléphone se dit connecté" : "le téléphone se dit sans réseau") + ")"; return e; };
+    let r;
+    if (progres) r = await new Promise((ok, ko) => {   // XMLHttpRequest : seul moyen de suivre l'envoi d'un fichier
+      const x = new XMLHttpRequest(); x.open("POST", url); x.setRequestHeader("Content-Type", "application/json"); x.timeout = ms;
+      x.upload.onprogress = e => { if (e.lengthComputable) progres(Math.min(1, e.loaded / e.total)); };
+      x.onload = () => ok({ status: x.status, text: () => Promise.resolve(x.responseText) }); x.onerror = () => ko(panne(false)); x.ontimeout = () => ko(panne(true));
+      x.send(JSON.stringify(corps));
+    });
+    else {
+      const ab = new AbortController(), t0 = setTimeout(() => ab.abort(), ms);
+      try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: ab.signal }); }
+      catch (er) { throw panne(ab.signal.aborted); }
+      finally { clearTimeout(t0); }
+    }
     const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
     if (r.status === 401 || (r.status === 403 && j && /code|accès/i.test(j.motif || ""))) { const e = new Error((j && j.motif) || "Code refusé."); e.refus = true; throw e; }
     if (!j) throw new Error(r.status >= 500 ? "Le serveur a rencontré une erreur : réessayez plus tard." : "Réponse inattendue du serveur (" + r.status + ").");
@@ -357,8 +369,9 @@
   function rendre() {
     document.querySelectorAll("[data-ong]").forEach(b => b.classList.toggle("on", b.dataset.ong === ONG));
     document.querySelectorAll("[data-ong-g]").forEach(b => { b.hidden = !gestion(); });
-    if (!gestion() && (ONG === "demandeurs" || ONG === "bilan")) ONG = "planning";
-    $("planning").hidden = ONG !== "planning"; $("liste-salles").hidden = ONG !== "salles"; $("liste-dem").hidden = ONG !== "demandeurs"; $("bilan").hidden = ONG !== "bilan";
+    if (!gestion() && (ONG === "demandeurs" || ONG === "bilan" || ONG === "dossiers")) ONG = "planning";
+    $("planning").hidden = ONG !== "planning"; $("liste-salles").hidden = ONG !== "salles"; $("liste-dem").hidden = ONG !== "demandeurs"; $("bilan").hidden = ONG !== "bilan"; $("suivi-dos").hidden = ONG !== "dossiers";
+    if (ONG === "dossiers") return rendreDossiers();
     if (ONG === "salles") return rendreSalles();
     if (ONG === "demandeurs") return rendreDemandeurs();
     if (ONG === "bilan") return rendreBilan();
@@ -544,7 +557,7 @@
             + `<button type="button" class="btn" data-a="att">📄 Attestation ${a}</button>` : `<p class="sous">Aucune séance en ${a}.</p>`)
           + documents(l)
           + gantt(l)
-          + `<h3>Réservations (${l.length})</h3>` + (l.length ? `<div class="d-res">${l.sort((x, y) => y.date.localeCompare(x.date)).slice(0, 30).map(r => {
+          + `<h3>Réservations (${l.length}) <small class="petit" style="font-weight:400">· touchez pour ouvrir</small></h3>` + (l.length ? `<div class="d-res">${l.sort((x, y) => y.date.localeCompare(x.date)).slice(0, 30).map(r => {
               const pro = seances(r, auj, "2100-12-31")[0];
               return `<button type="button" class="d-r" data-dr="${esc(r.id)}" data-d="${esc(pro || r.date)}"><span>${esc(lib(STATUTS, statutDe(r)))}</span><b>${esc(salle(r.salle).nom)}</b><small>${esc(r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "Toutes les 2 semaines" : "Chaque semaine") + " depuis le " + fr(deIso(r.date), { day: "numeric", month: "short", year: "numeric" }) + (pro ? " · prochaine le " + fr(deIso(pro), { day: "numeric", month: "short" }) : "") : fr(deIso(r.date), { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} · ${esc(r.debut)}–${esc(r.fin)}${pjListe(r).length ? " · 📎" : ""}</small></button>`; }).join("")}</div>`
             : `<p class="sous">Aucune réservation à ce nom.</p>`)
@@ -626,6 +639,61 @@
   }
 
   /* ── Onglet Bilan : valorisation des mises à disposition sur une période ── */
+  /* ── Suivi des dossiers en cours (gestionnaire) : tout ce qui reste à faire, en retard d'abord ── */
+  let FILTRE_DOS = "tous";
+  function dossiersEnCours(l) {
+    const auj = iso(new Date()), loin = iso(ajJ(new Date(), 120)), avant = iso(ajJ(new Date(), -45));
+    return l.filter(r => {
+      if (annulee(r) || statutDe(r) === "soldee") return false;
+      const fin = r.repetition && r.repetition !== "aucune" ? (r.repetition_fin || r.date) : r.date;
+      if (fin < avant || r.date > loin) return false;
+      const dos = lireDossier(r), suivi = (r.auteur || "") !== "teamup" || Object.keys(dos).some(k => k !== "retirees" && dos[k] && Object.keys(dos[k]).length);
+      return suivi;
+    }).map(r => {
+      const e = etatDossier(r), d = e.dos, edl = d.edl || {}, c = d.caution || {}, k = d.cles || {};
+      const dus = e.pieces.filter(p => !p.parFiche || p.recu), recues = dus.filter(p => p.ok || p.recu).length, retards = e.pieces.filter(p => p.retard).length;
+      const aFaire = [];
+      if (retards) aFaire.push("⚠️ " + retards + " pièce" + (retards > 1 ? "s" : "") + " en retard");
+      if (r.date <= auj && !(edl.entree || {}).fait) aFaire.push("📝 état des lieux d'entrée");
+      if (r.date < auj && !(edl.sortie || {}).fait) aFaire.push("📝 état des lieux de sortie");
+      if (k.remises && !k.rendues && r.date < auj) aFaire.push("🔑 clés à récupérer");
+      if (c.recue && !c.rendue && !c.encaissee && r.date < auj) aFaire.push("💶 caution à rendre");
+      const serie = r.repetition && r.repetition !== "aucune", jour = serie ? (seances(r, auj, "2100-12-31")[0] || r.date) : r.date;   // série : la prochaine séance
+      return { r, e, recues, dus: dus.length, retards, aFaire, edl, c, k, jour, serie };
+    }).sort((a, b) => (b.retards > 0) - (a.retards > 0) || (b.aFaire.length > 0) - (a.aFaire.length > 0) || a.jour.localeCompare(b.jour));
+  }
+  async function rendreDossiers() {
+    const el = $("suivi-dos");
+    el.innerHTML = `<p class="sous">Chargement des dossiers…</p>`;
+    let l;
+    try { l = dossiersEnCours(await toutes(() => { if (ONG === "dossiers") rendreDossiers(); })); } catch (e) { el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; return; }
+    if (ONG !== "dossiers") return;
+    const auj = iso(new Date()), sem = iso(ajJ(new Date(), 7));
+    const F = { tous: ["Tous", () => true], afaire: ["À faire", x => x.aFaire.length], retard: ["En retard", x => x.retards], semaine: ["7 prochains jours", x => x.jour >= auj && x.jour <= sem], cles: ["Clés / caution", x => x.aFaire.some(t => /clés|caution/.test(t))] };
+    const vis = l.filter(F[FILTRE_DOS][1]);
+    const court = d => fr(deIso(d), { weekday: "short", day: "numeric", month: "short" });
+    const coche = (ok, t) => `<span class="sd-c${ok ? " ok" : ""}" title="${esc(t)}">${ok ? "✓" : "○"} ${esc(t)}</span>`;
+    el.innerHTML = `<div class="sd-filtres">${Object.entries(F).map(([k, f]) => `<button type="button" class="chip-t${k === FILTRE_DOS ? " on" : ""}" data-fd="${k}">${f[0]} <b>${l.filter(f[1]).length}</b></button>`).join("")}</div>`
+      + (vis.length ? vis.map(x => { const r = x.r, fi = ficheDe(r);
+          return `<div class="sd${x.retards ? " retard" : ""}"><button type="button" class="sd-ouv" data-sd="${esc(r.id)}" title="Ouvrir la réservation">`
+            + `<div class="sd-t"><b>${esc(r.qui || "Sans nom")}</b><span class="badge">${esc(lib(STATUTS, statutDe(r)))}</span></div>`
+            + `<div class="petit">${x.serie ? "prochaine le " : ""}${esc(court(x.jour))} · ${esc(r.debut)}–${esc(r.fin)} · ${esc(salle(r.salle).nom)}${x.serie ? " · 🔁" : ""}</div>`
+            + `<div class="sd-cs">${x.dus ? coche(x.recues === x.dus, "pièces " + x.recues + "/" + x.dus) : ""}${coche((x.edl.entree || {}).fait, "entrée")}${coche((x.edl.sortie || {}).fait, "sortie")}${x.c.montant ? coche(x.c.rendue || x.c.encaissee, "caution") : ""}</div>`
+            + (x.aFaire.length ? `<div class="sd-af">${x.aFaire.map(esc).join(" · ")}</div>` : "") + `</button>`
+            + `<div class="sd-liens">${fi ? `<button type="button" class="lien" data-sdf="${esc(fi.id)}">📇 Fiche</button>` : ""}<button type="button" class="lien" data-sdp="${esc(x.jour)}">📅 Planning</button></div></div>`; }).join("")
+        : `<p class="sous">Aucun dossier ${FILTRE_DOS === "tous" ? "en cours" : "dans ce filtre"}.</p>`)
+      + `<p class="petit">Dossiers suivis entre 45 jours en arrière et 4 mois à venir, ni annulés ni soldés.</p>`;
+    el.querySelectorAll("[data-fd]").forEach(b => b.onclick = () => { FILTRE_DOS = b.dataset.fd; rendreDossiers(); });
+    el.querySelectorAll("[data-sd]").forEach(b => b.onclick = () => { const r = l.find(x => x.r.id === b.dataset.sd); if (r) fiche(r.r, { date: r.jour }); });
+    el.querySelectorAll("[data-sdf]").forEach(b => b.onclick = () => { const fi = (DATA.demandeurs || []).find(f => f.id === b.dataset.sdf); if (fi) ficheDemandeur(fi); });
+    el.querySelectorAll("[data-sdp]").forEach(b => b.onclick = () => allerAuPlanning(b.dataset.sdp));
+  }
+  // Va au planning, vue Jour, à la date donnée.
+  function allerAuPlanning(date) {
+    document.querySelectorAll(".fond").forEach(x => x.remove());
+    REF = deIso(date); VUE = "jour"; ONG = "planning"; charger(); rendre(); scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function rendreBilan() {
     const el = $("bilan"), a = new Date().getFullYear();
     el.innerHTML = `<div class="bil-barre"><label class="champ"><span>Du</span><input type="date" id="b-du" value="${PERIODE.du}"></label><label class="champ"><span>Au</span><input type="date" id="b-au" value="${PERIODE.au}"></label>`
@@ -921,7 +989,12 @@
       q('[data-a="toutbon"]').onclick = () => { lire(); it0.forEach(p => { if (!items[p.id].e) items[p.id].e = "bon"; }); dessiner(); };
       box.querySelectorAll("[data-ep]").forEach(inp => inp.onchange = async () => {
         const id = inp.dataset.ep, fs = [...inp.files]; inp.value = ""; lire();
-        for (const fi2 of fs) { if (st.pj.length >= PJ_NB) { dessiner(PJ_NB + " pièces jointes au plus par réservation.", "err"); break; } dire2("⏳ Envoi de la photo…"); const ph = await ctx.envoyerPj(fi2); if (ph) items[id].ph = (items[id].ph || []).concat(ph.id); }
+        for (let k = 0; k < fs.length; k++) {
+          if (st.pj.length >= PJ_NB) { dessiner(PJ_NB + " pièces jointes au plus par réservation.", "err"); break; }
+          const jauge = (x, etape) => dire2(`<div class="jauge-l"><span>📷 Photo ${k + 1}/${fs.length} · ${etape === "préparation" ? "préparation…" : Math.round(x * 100) + " %"}</span><div class="jauge"><i style="width:${etape === "préparation" ? 4 : Math.max(4, Math.round(x * 100))}%"></i></div></div>`);
+          jauge(0, "préparation");
+          const ph = await ctx.envoyerPj(fs[k], jauge); if (ph) items[id].ph = (items[id].ph || []).concat(ph.id);
+        }
         garder(false); dessiner();
       });
       box.querySelectorAll("[data-epv]").forEach(b => b.onclick = () => { const x = st.pj.find(y => y.id === b.dataset.epv); if (x) ctx.voirPj(x); });
@@ -958,7 +1031,7 @@
         const imgs = { g: await img("#e-sg"), d: await img("#e-sd"), photos: await photos(), logo: await logoEdl() };
         const pdf = await pdfDePages(pagesEdl(donnees(false, imgs)));
         const nom = (sens === "entree" ? "Etat des lieux entree " : "Etat des lieux sortie ") + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
-        const p = await ctx.envoyerPj(new File([pdf], nom, { type: "application/pdf" }));
+        const p = await ctx.envoyerPj(new File([pdf], nom, { type: "application/pdf" }), (x, et) => dire2(`<div class="jauge-l"><span>📄 Document signé · ${et === "préparation" ? "préparation…" : Math.round(x * 100) + " %"}</span><div class="jauge"><i style="width:${et === "préparation" ? 4 : Math.max(4, Math.round(x * 100))}%"></i></div></div>`));
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
         remplacer(p.id); const env = envoi(); garder(true, "ecran"); f.fermer(); ctx.apres(true, env);
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
@@ -1200,16 +1273,17 @@
       verifier();
     }
     /* Envoi d'un fichier (pièce jointe de la réservation) ; rend la pièce jointe, ou rien en cas d'erreur (message affiché). */
-    async function envoyerPj(fi) {
+    async function envoyerPj(fi, progres) {
       const ext = (fi.name.split(".").pop() || "").toLowerCase();
       if (!PJ_EXT.includes(ext)) { dire("« " + esc(fi.name) + " » : type de fichier non accepté.", "err"); return null; }
       st.envois++; dessiner();
       let msg = "", pj = null;
       try {
+        if (progres) progres(0, "préparation");
         const d = await preparerPj(fi);
         if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
         const blob = d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob();
-        try { const j = await api("pj-ajouter", d); pj = j.pj; }
+        try { const j = await api("pj-ajouter", d, progres && (x => progres(x, "envoi"))); pj = j.pj; }
         catch (er) {   // sans réseau : fichier gardé sur l'appareil, envoyé avec la réservation au retour du réseau
           if (!er.reseau) throw er;
           pj = { id: "loc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nom: d.nom, type: d.type, taille: blob.size, local: true };
@@ -1290,8 +1364,10 @@
     /* Lien avec la fiche du demandeur (par le nom) et valeur locative / montant facturé / avantage accordé. */
     function majDossier() {
       const fi = ficheChoisie(), el = q("#f-fiche");
-      el.innerHTML = !st.qui ? "" : fi ? `📇 Fiche : <b>${esc(fi.nom)}</b> · ${esc(lib(TYPES, fi.type))} <button type="button" class="lien" data-a="fiche">Ouvrir</button>`
-        : `Pas de fiche pour « ${esc(st.qui)} ». <button type="button" class="lien" data-a="fiche">Créer la fiche</button>`;
+      const pl = st.id ? ` · <button type="button" class="lien" data-a="planning">📅 Voir au planning</button>` : "";
+      el.innerHTML = (!st.qui ? "" : fi ? `📇 Fiche : <b>${esc(fi.nom)}</b> · ${esc(lib(TYPES, fi.type))} <button type="button" class="lien" data-a="fiche">Ouvrir la fiche</button>`
+        : `Pas de fiche pour « ${esc(st.qui)} ». <button type="button" class="lien" data-a="fiche">Créer la fiche</button>`) + (st.qui ? pl : "");
+      const bpl = el.querySelector('[data-a="planning"]'); if (bpl) bpl.onclick = () => allerAuPlanning((pre && pre.date) || st.date);
       majDos();
       const bt = el.querySelector('[data-a="fiche"]');
       if (bt) bt.onclick = () => ficheDemandeur(fi || { nom: st.qui, type: "association" }, d => { st.qui = d.nom; q("#f-qui").value = d.nom; lireF(); st.demandeur = d.id; majDossier(); });

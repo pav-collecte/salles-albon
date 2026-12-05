@@ -416,6 +416,14 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .r-logo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .r-logo img { max-height: 64px; max-width: 160px; border: 1px solid var(--line); border-radius: 6px; padding: 4px; background: #fff; }
 .attente { font-size: .8rem; padding: 6px 10px; background: #FFF4D6; border-color: #E8B000; color: #5c4400; white-space: nowrap; } .attente.err { background: #FDE2E2; border-color: #c62828; color: #7a1414; }
 body.hors-ligne .titre::after { content: "Hors ligne"; display: inline-block; margin-left: 8px; font-size: .7rem; padding: 1px 6px; border-radius: 6px; background: #5c4400; color: #fff; vertical-align: middle; }
+.jauge-l { display: flex; flex-direction: column; gap: 6px; font-size: .88rem; font-weight: 600; color: var(--ink); } .jauge { height: 10px; border-radius: 6px; background: var(--soft); overflow: hidden; } .jauge i { display: block; height: 100%; background: var(--brand); border-radius: 6px; transition: width .2s; }
+.sd-filtres { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.sd { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; background: var(--surface); overflow: hidden; } .sd.retard { border-color: var(--alert); }
+.sd-ouv { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 10px 12px 6px; font: inherit; color: var(--ink); cursor: pointer; }
+.sd-t { display: flex; justify-content: space-between; gap: 8px; align-items: center; } .sd-t b { font-size: 1rem; }
+.sd-cs { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: .82rem; } .sd-c { color: var(--muted); } .sd-c.ok { color: var(--ok, #2e7d32); font-weight: 600; }
+.sd-af { margin-top: 6px; font-size: .84rem; font-weight: 600; color: var(--alert); }
+.sd-liens { display: flex; gap: 14px; padding: 4px 12px 10px; font-size: .85rem; }
 .e-coches { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: -4px 0 10px; font-size: .86rem; } .e-coches label { display: flex; align-items: center; gap: 6px; } .e-coches input { width: 17px; height: 17px; accent-color: var(--ok, #2e7d32); }
 .e-env { display: flex; flex-direction: column; gap: 6px; } .e-env label { display: flex; align-items: center; gap: 6px; font-size: .88rem; }
 .d-docs { display: grid; gap: 6px; margin-bottom: 6px; } .d-doc { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; } .d-doc > b { font-weight: 600; font-size: .86rem; }
@@ -473,7 +481,7 @@ body.hors-ligne .titre::after { content: "Hors ligne"; display: inline-block; ma
 <header class="bar">
   <div class="bar-in">
     <div class="titre"><b id="t-commune">Salles de la commune</b><span id="t-qui"></span></div>
-    <div class="onglets" role="tablist" id="onglets" hidden><button type="button" data-ong="planning" class="on">Planning</button><button type="button" data-ong="salles">Salles</button><button type="button" data-ong="demandeurs" data-ong-g hidden><span class="l-long">Demandeurs</span><span class="l-court">Fiches</span></button><button type="button" data-ong="bilan" data-ong-g hidden>Bilan</button></div>
+    <div class="onglets" role="tablist" id="onglets" hidden><button type="button" data-ong="planning" class="on">Planning</button><button type="button" data-ong="salles">Salles</button><button type="button" data-ong="demandeurs" data-ong-g hidden><span class="l-long">Demandeurs</span><span class="l-court">Fiches</span></button><button type="button" data-ong="dossiers" data-ong-g hidden>Dossiers</button><button type="button" data-ong="bilan" data-ong-g hidden>Bilan</button></div>
     <button type="button" class="btn attente" id="b-attente" hidden></button>
     <button type="button" class="btn prim" id="b-ajout" hidden aria-label="Réserver une salle"><span class="plus-l">+ Réserver</span><span class="plus-c">+</span></button>
     <button type="button" class="btn ico" id="b-menu" aria-label="Menu" title="Mon code, installation, apparence">☰</button>
@@ -505,6 +513,7 @@ body.hors-ligne .titre::after { content: "Hors ligne"; display: inline-block; ma
   </div>
   <div id="liste-salles" hidden></div>
   <div id="liste-dem" class="pan" hidden></div>
+  <div id="suivi-dos" class="pan" hidden></div>
   <div id="bilan" class="pan" hidden></div>
   <div class="inst" id="inst" role="dialog" aria-labelledby="inst-b" hidden>
     <img src="icon-192.png" alt="" onerror="this.remove()">
