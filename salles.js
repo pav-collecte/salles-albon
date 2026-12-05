@@ -1287,7 +1287,8 @@
         + `<div class="lien-fiche" id="f-fiche"></div>`
         + `<label class="champ"><span>Objet</span><input type="text" id="f-obj" maxlength="120" value="${esc(st.objet)}" placeholder="Cours, assemblée générale, repas…"></label>`
         + `<label class="champ"><span>Date${!nv && st.repetition !== "aucune" ? " de la première séance" : ""}</span><input type="date" id="f-date" value="${esc(st.date)}"></label>`
-        + `<div class="deux"><label class="champ"><span>Début</span><input type="time" id="f-deb" step="900" value="${esc(st.debut)}"></label><label class="champ"><span>Fin</span><input type="time" id="f-fin" step="900" value="${esc(st.fin === "24:00" ? "23:59" : st.fin)}"></label></div>`
+        + `<label class="champ jour-entier"><input type="checkbox" id="f-jour"${journee(st) ? " checked" : ""}> Toute la journée</label>`
+        + `<div class="deux" id="f-heures"${journee(st) ? " hidden" : ""}><label class="champ"><span>Début</span><input type="time" id="f-deb" step="900" value="${esc(st.debut)}"></label><label class="champ"><span>Fin</span><input type="time" id="f-fin" step="900" value="${esc(st.fin === "24:00" ? "23:59" : st.fin)}"></label></div>`
         + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep"><option value="aucune">Une seule fois</option><option value="hebdo">Chaque semaine</option><option value="bihebdo">Toutes les deux semaines</option></select></label>`
         + `<label class="champ" id="l-frep"${st.repetition === "aucune" ? ' style="visibility:hidden"' : ""}><span>Jusqu'au</span><input type="date" id="f-frep" value="${esc(st.repetition_fin)}"></label></div>`
         + `<label class="champ"><span>Étape du dossier</span><select id="f-statut">${STATUTS.map(x => `<option value="${x[0]}"${x[0] === st.statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
@@ -1308,6 +1309,9 @@
         + `<button type="button" class="btn prim" data-a="ok">${nv ? "Réserver" : "Enregistrer"}</button></div>`;
       const q = s => box.querySelector(s);
       q("#f-rep").value = st.repetition;
+      q("#f-jour").onchange = () => { const on = q("#f-jour").checked; q("#f-heures").hidden = on;
+        if (!on && journee(st)) { q("#f-deb").value = "08:00"; q("#f-fin").value = "18:00"; }
+        lireF(); verifier(); majDossier(); };
       q("#f-rep").onchange = () => { q("#l-frep").style.visibility = q("#f-rep").value === "aucune" ? "hidden" : "visible"; verifier(); };
       box.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { lireF(); st.salle = b.dataset.cs; dessiner(); });
       ["#f-date", "#f-deb", "#f-fin", "#f-frep"].forEach(s => q(s).addEventListener("change", () => { lireF(); verifier(); majDossier(); }));
@@ -1526,6 +1530,7 @@
     function lireF() {
       st.qui = q("#f-qui").value.trim(); st.objet = q("#f-obj").value.trim(); st.date = q("#f-date").value; st.debut = q("#f-deb").value; st.fin = q("#f-fin").value;
       if (st.fin === "23:59" && orig.fin === "24:00") st.fin = "24:00";   // minuit (journée entière) : le champ heure ne connaît pas 24:00
+      if (q("#f-jour") && q("#f-jour").checked) { st.debut = "00:00"; st.fin = "24:00"; }   // toute la journée
       st.repetition = q("#f-rep").value; st.repetition_fin = st.repetition === "aucune" ? "" : q("#f-frep").value; st.statut = q("#f-statut").value; st.option = st.statut === "option" ? "oui" : "non"; st.note = q("#f-note").value.trim();
       st.valeur = q("#f-val").value.trim().replace(",", "."); st.facture = q("#f-fac").value.trim().replace(",", ".");
       const fi = ficheChoisie(); st.demandeur = fi ? fi.id : "";
