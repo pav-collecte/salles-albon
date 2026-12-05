@@ -1309,7 +1309,11 @@
       q('[data-a="ok"]').onclick = enregistrer;
       const sp = q('[data-a="sup"]'); if (sp) sp.onclick = () => supprimer();
       const s1 = q('[data-a="sup1"]'); if (s1) s1.onclick = () => supprimer(pre.date);
-      box.querySelectorAll("[data-pjx]").forEach(b => b.onclick = () => { lireF(); st.pj.splice(Number(b.dataset.pjx), 1); dessiner(); });
+      // Retrait d'une pièce jointe : elle disparaît aussi du dossier (photo d'état des lieux, document d'une pièce).
+      box.querySelectorAll("[data-pjx]").forEach(b => b.onclick = () => { lireF(); const [p] = st.pj.splice(Number(b.dataset.pjx), 1);
+        if (p && st.dos) { Object.values(st.dos.edl || {}).forEach(x => Object.values((x && x.items) || {}).forEach(v => { if (v.ph) v.ph = v.ph.filter(id => id !== p.id); }));
+          Object.values(st.dos.pieces || {}).forEach(v => { if (v && v.pj === p.id) delete v.pj; }); }
+        dessiner(); dire("Pièce jointe retirée : touchez « Enregistrer » pour confirmer."); });
       box.querySelectorAll("[data-pjv]").forEach(b => b.onclick = () => { const p = st.pj[Number(b.dataset.pjv)]; if (p) voirPj(p, b); });
       const fp = q("#f-pj");
       if (fp) fp.onchange = async () => {
