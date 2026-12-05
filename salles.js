@@ -723,8 +723,9 @@
     box.innerHTML = `<h2>✉️ Envoyer « ${esc(o.pj.nom)} »</h2><p class="sous">Le document part en pièce jointe, depuis la boîte de l'application.</p>`
       + `<label class="champ"><span>À</span><input type="email" id="v-a" maxlength="120" value="${esc(o.a || "")}" placeholder="adresse e-mail"></label>`
       + `<label class="champ"><span>Objet</span><input type="text" id="v-o" maxlength="150" value="${esc(o.objet || o.pj.nom)}"></label>`
-      + `<label class="champ"><span>Message</span><textarea id="v-m" maxlength="3000" rows="6">${esc(o.message || ("Bonjour,\n\nVeuillez trouver ci-joint le document « " + o.pj.nom + " ».\n\nCordialement,\n" + $("t-commune").textContent))}</textarea></label>`
+      + `<label class="champ"><span>Message</span><textarea id="v-m" maxlength="3000" rows="6">${esc(o.message || ("Bonjour,\n\nVeuillez trouver ci-joint le document « " + o.pj.nom + " ».\n\nCordialement,\nLa mairie de " + nomCommune()))}</textarea></label>`
       + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Envoyer</button></div>`;
+    const ta = q("#v-m"), grandir = () => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; }; ta.addEventListener("input", grandir); setTimeout(grandir, 0);   // tout le message visible, sans défilement dans la case
     q('[data-a="x"]').onclick = f.fermer;
     q('[data-a="ok"]').onclick = async () => {
       const a = q("#v-a").value.trim(), m = q(".msg"); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(a)) { m.className = "msg err"; m.textContent = "Adresse e-mail invalide."; return; }
@@ -868,7 +869,7 @@
       const r = q("#e-ret"); if (r) caution.retenue = r.value.trim().replace(",", "."); const m = q("#e-mot"); if (m) caution.motif = m.value.trim().slice(0, 200);
     }
     const donnees = (papier, imgs) => ({
-      sens, papier, commune: $("t-commune").textContent, salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin,
+      sens, papier, commune: "Commune de " + nomCommune(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin,
       demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "", intro: conf.intro, mention: sens === "entree" ? conf.mention : conf.mention_sortie, photos: imgs && imgs.photos, logo: imgs && imgs.logo,
       items: it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, nph: (v.ph || []).filter(id => st.pj.some(x => x.id === id)).length, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
       obs, faitLe: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
@@ -950,7 +951,7 @@
       if (!envOn || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return null;
       E.envoi = { a: envA, le: auj };
       return { a: envA, pj: E.pj, objet: SENS_EDL[sens] + " — " + sa.nom + " — " + fr(deIso(ctx.jour), { day: "numeric", month: "long", year: "numeric" }),
-        message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sens].charAt(0).toLowerCase() + SENS_EDL[sens].slice(1) + " de la salle « " + sa.nom + " » du " + jourTxt + ", signé par les deux parties.\n\nCordialement,\n" + $("t-commune").textContent };
+        message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sens].charAt(0).toLowerCase() + SENS_EDL[sens].slice(1) + " de la salle « " + sa.nom + " » du " + jourTxt + ", signé par les deux parties.\n\nCordialement,\nLa mairie de " + nomCommune() };
     }
     // Photos des points, chargées pour l'annexe du document (les HEIC, illisibles ici, sont laissées de côté).
     async function photos() {
@@ -1302,7 +1303,9 @@
         const ds = t.closest("[data-dsend]"); if (ds) { const p = st.pj.find(x => x.id === ds.dataset.dsend);
           if (!r || !p || !pjListe(r).some(x => x.id === p.id)) return dire("Enregistrez d'abord la réservation pour envoyer ce document.", "err");
           const fi = ficheChoisie(), sn = ds.dataset.sn;
-          return envoyerDocument({ resId: r.id, pj: p, a: ((d().edl || {})[sn] || {}).envoi ? d().edl[sn].envoi.a : (fi && fi.email) || "", objet: SENS_EDL[sn] + " — " + salle(st.salle).nom }); }
+          const jr = fr(deIso((pre && pre.date) || st.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+          return envoyerDocument({ resId: r.id, pj: p, a: ((d().edl || {})[sn] || {}).envoi ? d().edl[sn].envoi.a : (fi && fi.email) || "", objet: SENS_EDL[sn] + " — " + salle(st.salle).nom,
+            message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sn].charAt(0).toLowerCase() + SENS_EDL[sn].slice(1) + " de la salle « " + salle(st.salle).nom + " » du " + jr + ".\n\nCordialement,\nLa mairie de " + nomCommune() }); }
         const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
           return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
             apres: async (fini, env) => { if (fini) avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); if (!fini) return;
