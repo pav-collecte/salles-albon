@@ -987,7 +987,6 @@
         + (mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="e-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom de l'agent"></label><canvas class="sig" id="e-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>Le demandeur</span><input type="text" id="e-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom de la personne présente"></label><canvas class="sig" id="e-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
             : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-rempli</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
-        + `<div class="champ e-env"><label><input type="checkbox" id="e-envc"${envOn ? " checked" : ""}> Envoyer le document ${mode === "ecran" ? "signé" : "joint"} au signataire par e-mail</label><input type="email" id="e-mail" maxlength="120" value="${esc(envA)}" placeholder="adresse e-mail du signataire"></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">Valider et ranger dans le dossier</button>` : ""}</div>`;
       if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); }
@@ -1017,7 +1016,7 @@
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
-      const sc = q("#e-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dessiner("⏳ Envoi…"); const p = await ctx.envoyerPj(fi2); if (!p) return dessiner("Envoi impossible.", "err"); remplacer(p.id); const env = envoi(); garder(true, "papier"); f.fermer(); ctx.apres(true, env); };
+      const sc = q("#e-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dessiner("⏳ Envoi…"); const p = await ctx.envoyerPj(fi2); if (!p) return dessiner("Envoi impossible.", "err"); remplacer(p.id); garder(true, "papier"); const res = await ctx.sauver(); if (!res) return dessiner("La réservation n'a pas pu être enregistrée.", "err"); apercu(null, res); };
     }
     // Garde la saisie dans le dossier ; fait = état des lieux terminé (document rangé).
     function garder(fait, m) {
@@ -1036,7 +1035,6 @@
       lire();
       if (sigG.vide() || sigD.vide()) return dessiner("Les deux signatures sont nécessaires (commune et demandeur).", "err");
       if (!nomD) return dessiner("Indiquez le nom du demandeur présent.", "err");
-      if (envOn && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return dessiner("Adresse e-mail du signataire invalide (ou décochez l'envoi).", "err");
       const img = id => { const cv = q(id), i = new Image(); i.src = cv.toDataURL("image/png"); return new Promise(ok => { i.onload = () => ok(i); }); };
       const b = q('[data-a="ok"]'); b.disabled = true; dire2("⏳ Préparation du document signé…");
       try {
@@ -1045,15 +1043,39 @@
         const nom = (sens === "entree" ? "Etat des lieux entree " : "Etat des lieux sortie ") + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
         const p = await ctx.envoyerPj(new File([pdf], nom, { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Document signé", x, et)); jaugeFlot(null);
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
-        remplacer(p.id); const env = envoi(); garder(true, "ecran"); f.fermer(); ctx.apres(true, env);
+        remplacer(p.id); garder(true, "ecran");
+        const res = await ctx.sauver();   // rangé dans le dossier, la réservation reste ouverte
+        if (!res) { b.disabled = false; return dire2("Document prêt, mais la réservation n'a pas pu être enregistrée : voir le message de la réservation.", "err"); }
+        apercu(pagesEdl(donnees(false, imgs)), res);
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
     // Refait avant envoi : le nouveau document remplace l'ancien (qui disparaît des pièces jointes).
     function remplacer(id) { if (E.pj && E.pj !== id) { const k = st.pj.findIndex(x => x.id === E.pj); if (k >= 0) st.pj.splice(k, 1); } E.pj = id; }
-    // Envoi au signataire demandé : fait après l'enregistrement ; noté (et l'état des lieux verrouillé) une fois parti.
-    function envoi() {
-      if (!envOn || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return null;
-      return Object.assign({ sens, a: envA, pj: E.pj, couleur: P("couleur") || "" }, modeleEnvoi(varsCourriel(Object.assign({}, st, { date: ctx.jour }), {}, sens)));
+    /* Après l'enregistrement : on reste ici, on relit le document, on peut le modifier, puis l'envoyer quand on veut.
+       Une fois envoyé, il est verrouillé. */
+    function apercu(pages, res) {
+      const doc = st.pj.find(x => x.id === E.pj), modele = modeleEnvoi(varsCourriel(Object.assign({}, st, { date: ctx.jour }), {}, sens));
+      box.innerHTML = `<h2>${SENS_EDL[sens]}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}</p>`
+        + `<p class="msg ok">✅ Rangé dans le dossier${res.enAttente ? " (sur l'appareil : envoi au retour du réseau)" : ""}. Relisez-le : vous pouvez encore le modifier tant qu'il n'est pas envoyé.</p>`
+        + (pages ? `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .8)}" alt="Page du document">`).join("")}</div>` : doc ? `<p><button type="button" class="btn" data-a="voir">📄 Voir le document joint</button></p>` : "")
+        + `<div class="champ"><span>Envoyer au signataire</span><input type="email" id="e-mail" maxlength="120" value="${esc(envA)}" placeholder="adresse e-mail du signataire"></div>`
+        + `<div class="msg" aria-live="polite"></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="modif">✏️ Modifier</button><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="env">✉️ Envoyer</button></div>`;
+      const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
+      q('[data-a="modif"]').onclick = () => dessiner("Modifiez puis validez de nouveau : le nouveau document remplacera celui-ci (les deux signatures sont à refaire).");
+      q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
+      q('[data-a="env"]').onclick = async () => {
+        envA = q("#e-mail").value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return dire2("Adresse e-mail invalide.", "err");
+        const b = q('[data-a="env"]'); b.disabled = true; dire2("⏳ Envoi…");
+        const env = Object.assign({ sens, a: envA, pj: E.pj, couleur: P("couleur") || "" }, modele);
+        try {
+          const r2 = await ctx.envoyer(env);
+          box.querySelector(".actions").innerHTML = `<button type="button" class="btn prim" data-a="x">Fermer</button>`; q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
+          q('[data-a="modif"]') && q('[data-a="modif"]').remove();
+          dire2(r2 && r2.enAttente ? "📴 Hors ligne : l'e-mail partira au retour du réseau, puis l'état des lieux sera verrouillé." : "✅ Envoyé à " + esc(envA) + " : l'état des lieux est maintenant verrouillé.", "ok");
+        } catch (e) { b.disabled = false; dire2("Envoi impossible : " + esc(e.message), "err"); }
+      };
     }
     // Photos des points, chargées pour l'annexe du document (les HEIC, illisibles ici, sont laissées de côté).
     async function photos() {
@@ -1439,10 +1461,14 @@
         const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
           if (((d().edl || {})[sn] || {}).envoi) return dire("Cet état des lieux a été envoyé au demandeur : il est verrouillé.", "err");
           return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
-            apres: async (fini, env) => { if (fini) avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); if (!fini) return;
-              const res = await enregistrer(env); if (!res || !env || res.enAttente) return;
-              try { await api("envoyer-doc", { reservation: res.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur }); await noterEnvoi(sn, env.a, res.id); toast("État des lieux envoyé à " + env.a + " : il est maintenant verrouillé."); }
-              catch (e) { toast("Envoi par e-mail impossible : " + e.message); } } }); }
+            apres: () => majDos(),
+            // Enregistre la réservation sans fermer (l'état des lieux reste affiché pour relecture)
+            sauver: async () => { avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); return await enregistrer(null, true); },
+            envoyer: async env => {
+              if (st.pj.some(p => p.local) || String(st.id).startsWith("att-")) { const loc = await ATTENTE.ajouter(st, env); majTout(loc); return { enAttente: true }; }
+              await api("envoyer-doc", { reservation: st.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur });
+              await noterEnvoi(sn, env.a, st.id); return { ok: true };
+            } }); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
         if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
         if (t.closest('[data-a="dpplus"]')) { const n = q("#f-dpn").value.trim(); if (!n) return q("#f-dpn").focus(); d().extra = (d().extra || []).concat({ id: "x" + Date.now().toString(36), nom: n.slice(0, 80), delai: 0 }); return majDos(); }
@@ -1485,7 +1511,7 @@
         }
       dernierConflit = ""; dire(""); return true;
     }
-    async function enregistrer(envoi) {
+    async function enregistrer(envoi, rester) {
       lireF();
       if (!st.qui) { dire(`<div class="conflit">Indiquez pour qui est la réservation.</div>`); q("#f-qui").focus(); return; }
       if (!verifier()) return;
@@ -1501,13 +1527,15 @@
           if (!e.reseau) throw e;
           // Sans réseau : gardé sur l'appareil, envoyé au retour du réseau (fichiers, dossier, e-mail).
           const loc = await ATTENTE.ajouter(st, envoi);
-          majTout(loc); f.fermer(); REF = deIso(st.date); rendre();
+          if (rester) { st.id = loc.id; b.disabled = false; dire(""); } else f.fermer();
+          majTout(loc); REF = deIso(st.date); rendre();
           toast("Enregistré sur l'appareil : envoi automatique dès que le réseau revient."); if (!HORS_LIGNE) ATTENTE.synchroniser(true);
           return Object.assign(loc, { enAttente: true });
         }
         const i = DATA.reservations.findIndex(x => x.id === j.reservation.id);
         if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation);
         if (st.qui && !DATA.qui.includes(st.qui)) DATA.qui.push(st.qui);
+        if (rester) { r = j.reservation; st.id = j.reservation.id; b.disabled = false; dire(""); majTout(j.reservation); rendre(); return j.reservation; }
         majTout(j.reservation); f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
         return j.reservation;
       } catch (e) { b.disabled = false; if (e.conflit) alerteSon(); dire(`<div class="conflit">${esc(e.message)}</div>`); }
