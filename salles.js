@@ -1172,7 +1172,10 @@
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     function lireR() { box.querySelectorAll("[data-pn]").forEach(e => { const p = l[+e.dataset.pn]; p.nom = e.value.trim(); }); box.querySelectorAll("[data-pd]").forEach(e => { l[+e.dataset.pd].delai = Math.max(0, Math.round(num(e.value))); }); }
     function dessiner(msg, cl) {
-      box.innerHTML = `<h2>Pièces à fournir</h2><p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
+      const sd = (q("#r-statut") && q("#r-statut").value) || ((DATA.reglages || {}).defauts || {}).statut || "option";   // choix gardé si la fenêtre est redessinée
+      box.innerHTML = `<h2>Réglages du dossier</h2>`
+        + `<label class="champ"><span>Étape d'une nouvelle réservation</span><select id="r-statut">${STATUTS.filter(x => ["demande", "option", "confirmee"].includes(x[0])).map(x => `<option value="${x[0]}"${x[0] === sd ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
+        + `<h3 style="margin:14px 0 4px">Pièces à fournir</h3><p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
         + l.map((p, i) => `<div class="rg-p"><div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Nom de la pièce"><label class="rg-d">J-<input type="number" min="0" max="365" data-pd="${i}" value="${esc(p.delai)}"></label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`
           + `<div class="rg-t">${TYPES.map(t => `<button type="button" class="chip-t${!p.types.length || p.types.includes(t[0]) ? " on" : ""}" data-pt="${i}" data-t="${t[0]}">${t[1]}</button>`).join("")}${p.id === "assurance" ? `<small>reçue d'office si la fiche du demandeur a une assurance valable</small>` : ""}</div></div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
@@ -1188,7 +1191,11 @@
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
         lireR(); l = l.filter(p => p.nom); 
-        try { const j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces }); f.fermer(); toast("Pièces à fournir enregistrées."); rendre(); }
+        try {
+          const ns = q("#r-statut").value, j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces });
+          if (ns !== (((DATA.reglages || {}).defauts || {}).statut || "option")) { const k = await api("reglages-dossier", { defauts: { statut: ns }, pieces: l });
+            if (!k.defauts) throw new Error("Le serveur n'est pas encore à jour pour l'étape par défaut : réessayez un peu plus tard."); DATA.reglages.defauts = k.defauts; }
+          f.fermer(); toast("Réglages du dossier enregistrés."); rendre(); }
         catch (e) { dessiner(e.message, "err"); }
       };
     }
@@ -1274,7 +1281,7 @@
     const nv = !r;
     const hDef = /^\d{2}:\d{2}$/.test(P("heure_debut") || "") ? P("heure_debut") : "18:00", dDef = Number(P("duree_min")) || 120;   // réglages de la commune
     const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || hDef, fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "", demandeur: "", valeur: "", facture: "" };
-    st.statut = r ? statutDe(r) : (pre.statut || "confirmee");
+    st.statut = r ? statutDe(r) : (pre.statut || ((DATA.reglages || {}).defauts || {}).statut || "option");   // nouvelle réservation : étape réglée par la commune (option par défaut)
     st.dos = JSON.parse(JSON.stringify(lireDossier(r)));
     st.pj = pjListe(r); st.envois = 0; st.apercus = {};
     const orig = { salle: st.salle, debut: st.debut, fin: st.fin }; let valTouche = false;
@@ -1639,7 +1646,7 @@
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + `<div class="theme-ch" role="group" aria-label="Affichage du planning"><span>Planning</span>${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble (chevauchement)"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div>`
-      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages du dossier (pièces à fournir)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button><button type="button" class="btn" data-m="courriel">✉️ Modèle des e-mails</button>` : "")
+      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages du dossier (étape par défaut, pièces)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button><button type="button" class="btn" data-m="courriel">✉️ Modèle des e-mails</button>` : "")
       + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
