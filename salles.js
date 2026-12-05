@@ -680,11 +680,12 @@
             + `<div class="petit">${x.serie ? "prochaine le " : ""}${esc(court(x.jour))} · ${esc(r.debut)}–${esc(r.fin)} · ${esc(salle(r.salle).nom)}${x.serie ? " · 🔁" : ""}</div>`
             + `<div class="sd-cs">${x.dus ? coche(x.recues === x.dus, "pièces " + x.recues + "/" + x.dus) : ""}${coche((x.edl.entree || {}).fait, "entrée")}${coche((x.edl.sortie || {}).fait, "sortie")}${x.c.montant ? coche(x.c.rendue || x.c.encaissee, "caution") : ""}</div>`
             + (x.aFaire.length ? `<div class="sd-af">${x.aFaire.map(esc).join(" · ")}</div>` : "") + `</button>`
-            + `<div class="sd-liens">${fi ? `<button type="button" class="lien" data-sdf="${esc(fi.id)}">📇 Fiche</button>` : ""}<button type="button" class="lien" data-sdp="${esc(x.jour)}">📅 Planning</button></div></div>`; }).join("")
+            + `<div class="sd-liens"><button type="button" class="lien" data-sdd="${esc(r.id)}">📋 Pièces du dossier</button>${fi ? `<button type="button" class="lien" data-sdf="${esc(fi.id)}">📇 Fiche</button>` : ""}<button type="button" class="lien" data-sdp="${esc(x.jour)}">📅 Planning</button></div></div>`; }).join("")
         : `<p class="sous">Aucun dossier ${FILTRE_DOS === "tous" ? "en cours" : "dans ce filtre"}.</p>`)
       + `<p class="petit">Dossiers suivis entre 45 jours en arrière et 4 mois à venir, ni annulés ni soldés.</p>`;
     el.querySelectorAll("[data-fd]").forEach(b => b.onclick = () => { FILTRE_DOS = b.dataset.fd; rendreDossiers(); });
     el.querySelectorAll("[data-sd]").forEach(b => b.onclick = () => { const r = l.find(x => x.r.id === b.dataset.sd); if (r) fiche(r.r, { date: r.jour }); });
+    el.querySelectorAll("[data-sdd]").forEach(b => b.onclick = () => { const r = l.find(x => x.r.id === b.dataset.sdd); if (r) fiche(r.r, { date: r.jour, versPieces: true }); });
     el.querySelectorAll("[data-sdf]").forEach(b => b.onclick = () => { const fi = (DATA.demandeurs || []).find(f => f.id === b.dataset.sdf); if (fi) ficheDemandeur(fi); });
     el.querySelectorAll("[data-sdp]").forEach(b => b.onclick = () => allerAuPlanning(b.dataset.sdp));
   }
@@ -1278,7 +1279,7 @@
         + `<div class="lien-fiche" id="f-fiche"></div>`
         + `<label class="champ"><span>Objet</span><input type="text" id="f-obj" maxlength="120" value="${esc(st.objet)}" placeholder="Cours, assemblée générale, repas…"></label>`
         + `<label class="champ"><span>Date${!nv && st.repetition !== "aucune" ? " de la première séance" : ""}</span><input type="date" id="f-date" value="${esc(st.date)}"></label>`
-        + `<div class="deux"><label class="champ"><span>Début</span><input type="time" id="f-deb" step="900" value="${esc(st.debut)}"></label><label class="champ"><span>Fin</span><input type="time" id="f-fin" step="900" value="${esc(st.fin)}"></label></div>`
+        + `<div class="deux"><label class="champ"><span>Début</span><input type="time" id="f-deb" step="900" value="${esc(st.debut)}"></label><label class="champ"><span>Fin</span><input type="time" id="f-fin" step="900" value="${esc(st.fin === "24:00" ? "23:59" : st.fin)}"></label></div>`
         + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep"><option value="aucune">Une seule fois</option><option value="hebdo">Chaque semaine</option><option value="bihebdo">Toutes les deux semaines</option></select></label>`
         + `<label class="champ" id="l-frep"${st.repetition === "aucune" ? ' style="visibility:hidden"' : ""}><span>Jusqu'au</span><input type="date" id="f-frep" value="${esc(st.repetition_fin)}"></label></div>`
         + `<label class="champ"><span>Étape du dossier</span><select id="f-statut">${STATUTS.map(x => `<option value="${x[0]}"${x[0] === st.statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
@@ -1510,6 +1511,7 @@
     }
     function lireF() {
       st.qui = q("#f-qui").value.trim(); st.objet = q("#f-obj").value.trim(); st.date = q("#f-date").value; st.debut = q("#f-deb").value; st.fin = q("#f-fin").value;
+      if (st.fin === "23:59" && orig.fin === "24:00") st.fin = "24:00";   // minuit (journée entière) : le champ heure ne connaît pas 24:00
       st.repetition = q("#f-rep").value; st.repetition_fin = st.repetition === "aucune" ? "" : q("#f-frep").value; st.statut = q("#f-statut").value; st.option = st.statut === "option" ? "oui" : "non"; st.note = q("#f-note").value.trim();
       st.valeur = q("#f-val").value.trim().replace(",", "."); st.facture = q("#f-fac").value.trim().replace(",", ".");
       const fi = ficheChoisie(); st.demandeur = fi ? fi.id : "";
@@ -1569,6 +1571,8 @@
     }
     let confirmer = null;
     dessiner();
+    // Ouverture directe sur les pièces du dossier (depuis l'onglet Dossiers)
+    if (pre.versPieces) setTimeout(() => { const d = q("#f-dos"); if (!d) return; d.open = true; const t = [...d.querySelectorAll(".dos-t")].find(x => /Pièces/.test(x.textContent)) || d; t.scrollIntoView({ block: "start", behavior: "smooth" }); }, 80);
   }
 
   /* ── Salle : ajout et modification (gestion) ── */
