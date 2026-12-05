@@ -16,7 +16,7 @@
   const ecrire = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
 
   let CONF = {}, CODE = "", SESSION = null, DEMO = false, VERSION = "";
-  let DATA = { salles: [], reservations: [], qui: [], demandeurs: [] }, HORS_LIGNE = false;
+  let DATA = { salles: [], reservations: [], qui: [], demandeurs: [] }, HORS_LIGNE = false, DERNIERE_PANNE = "";
   let VUE = lire("salles-vue") || "jour", ONG = "planning";
   /* Affichage (menu ☰) : « colonnes » = une colonne par salle (vue Jour) et liste en portrait (vue Semaine) ;
      « chevauchement » = toutes les salles sur la même colonne du jour, côte à côte quand les horaires se croisent. */
@@ -122,7 +122,7 @@
     // Réponse attendue au plus 25 s (90 s pour un fichier) : au-delà, on considère le réseau comme absent.
     const ab = new AbortController(), t0 = setTimeout(() => ab.abort(), action === "pj-ajouter" || action === "envoyer-doc" ? 90000 : 25000);
     try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: ab.signal }); }
-    catch { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true; throw e; }
+    catch (er) { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true; DERNIERE_PANNE = (ab.signal.aborted ? "le serveur n'a pas répondu à temps" : "serveur injoignable") + " (" + new Date().toLocaleTimeString("fr-FR") + ", " + (navigator.onLine ? "le téléphone se dit connecté" : "le téléphone se dit sans réseau") + ")"; throw e; }
     finally { clearTimeout(t0); }
     const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
     if (r.status === 401 || (r.status === 403 && j && /code|accès/i.test(j.motif || ""))) { const e = new Error((j && j.motif) || "Code refusé."); e.refus = true; throw e; }
@@ -165,7 +165,7 @@
       b.hidden = !liste.length && !HORS_LIGNE;
       b.textContent = liste.length ? "⏳ " + liste.length + " en attente" + (HORS_LIGNE ? " · hors ligne" : "") : "📴 Hors ligne";
       b.classList.toggle("err", liste.some(a => a.erreur));
-      b.title = liste.length ? "Enregistré sur cet appareil, pas encore envoyé : touchez pour envoyer maintenant." : "Pas de réseau : vous pouvez continuer, l'envoi se fera au retour du réseau.";
+      b.title = (liste.length ? "Enregistré sur cet appareil, pas encore envoyé : touchez pour envoyer maintenant." : "Le serveur ne répond pas : vous pouvez continuer, l'envoi se fera au retour du réseau. Touchez pour réessayer.") + (DERNIERE_PANNE ? "\nDernière panne : " + DERNIERE_PANNE : "");
     }
     async function synchroniser(auto) {
       if (enCours || DEMO && window.__horsLigne) return; enCours = true;
@@ -200,7 +200,9 @@
       if (lance) return; lance = true;
       addEventListener("online", () => synchroniser(true));
       setInterval(() => { if (liste.length && !document.hidden) synchroniser(true); }, 60000);
-      const b = $("b-attente"); if (b) b.onclick = () => { liste.forEach(a => { delete a.erreur; }); Promise.all(liste.map(a => tx("attente", "readwrite", s => s.put(a)))).then(() => synchroniser(false)); };
+      // Hors ligne : on réessaie toutes les 30 s ; dès que le serveur répond, l'appli repasse en ligne d'elle-même.
+      setInterval(() => { if (HORS_LIGNE && !document.hidden && SESSION) charger(true); }, 30000);
+      const b = $("b-attente"); if (b) b.onclick = () => { if (!liste.length) { toast("Nouvel essai… " + (DERNIERE_PANNE ? "(dernière panne : " + DERNIERE_PANNE + ")" : "")); return charger(true); } liste.forEach(a => { delete a.erreur; }); Promise.all(liste.map(a => tx("attente", "readwrite", s => s.put(a)))).then(() => synchroniser(false)); };
     }
     return { ajouter, fichier, appliquer, synchroniser, demarrer, badge, enAttente: () => liste.length };
   })();
@@ -231,21 +233,38 @@
     if (texte) $("code-texte").textContent = texte;
     $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
   }
+  const gardee = cle => { try { const v = JSON.parse(lire(cle) || "null"); return v && v.code === CODE ? v : null; } catch { return null; } };
+  function ouvrirSession(j) {
+    SESSION = { id: j.id, nom: j.nom || "", gestion: !!j.gestion };
+    ecrire("pav-salles-code", CODE); iosEcranAccueil();
+    $("code-msg").textContent = "";
+    $("ecran-code").hidden = true; $("ecran-salles").hidden = false; $("onglets").hidden = false; $("b-ajout").hidden = !SESSION.gestion;
+    $("t-qui").textContent = (SESSION.id === "admin" ? "Administrateur commun" : SESSION.nom || "") + (SESSION.gestion ? " · gestion des salles" : " · consultation");
+  }
   async function entrer(code) {
     CODE = String(code || "").trim().toUpperCase(); if (!CODE) return ecranCode();
     $("code-msg").textContent = "Vérification…"; $("code-msg").className = "msg";
+    const m = gardee("pav-salles-session"), g = gardee("pav-salles-donnees");
+    if (m) {
+      // Ouverture immédiate avec la dernière session et les dernières données de cet appareil ;
+      // le code est vérifié et les données rechargées en même temps, en arrière-plan.
+      ouvrirSession(m); ONG = "planning";
+      if (g) { DATA = g.data; CHARGE = { du: "", au: "" }; await ATTENTE.appliquer(); rendre(); } else CHARGE = { du: "", au: "" };
+      const [s] = await Promise.allSettled([api("session"), charger(true)]);
+      if (s.status === "fulfilled") {
+        const j = s.value; ecrire("pav-salles-session", JSON.stringify({ code: CODE, id: j.id, nom: j.nom || "", gestion: !!j.gestion }));
+        if (!!j.gestion !== !!m.gestion || j.nom !== m.nom) { ouvrirSession(j); rendre(); }
+      } else if (s.reason && s.reason.refus) {
+        ecrire("pav-salles-code", null); ecrire("pav-salles-session", null); CODE = ""; SESSION = null;
+        ecranCode(); $("code-msg").textContent = s.reason.message; $("code-msg").className = "msg err"; return;
+      } else if (s.reason && s.reason.reseau) { HORS_LIGNE = true; marquerReseau(); }
+      ATTENTE.demarrer(); return;
+    }
     try {
       let j;
       try { j = await api("session"); ecrire("pav-salles-session", JSON.stringify({ code: CODE, id: j.id, nom: j.nom || "", gestion: !!j.gestion })); }
-      catch (e) {   // sans réseau : la dernière session ouverte sur cet appareil avec ce code
-        const m = e.reseau && (() => { try { return JSON.parse(lire("pav-salles-session") || "null"); } catch { return null; } })();
-        if (!m || m.code !== CODE) throw e; j = m; HORS_LIGNE = true;
-      }
-      SESSION = { id: j.id, nom: j.nom || "", gestion: !!j.gestion };
-      ecrire("pav-salles-code", CODE); iosEcranAccueil();
-      $("code-msg").textContent = "";
-      $("ecran-code").hidden = true; $("ecran-salles").hidden = false; $("onglets").hidden = false; $("b-ajout").hidden = !SESSION.gestion;
-      $("t-qui").textContent = (SESSION.id === "admin" ? "Administrateur commun" : SESSION.nom || "") + (SESSION.gestion ? " · gestion des salles" : " · consultation");
+      catch (e) { throw e; }
+      ouvrirSession(j);
       CHARGE = { du: "", au: "" }; ONG = "planning"; await charger(true); ATTENTE.demarrer();
     } catch (e) {
       if (e.refus) { ecrire("pav-salles-code", null); CODE = ""; }
