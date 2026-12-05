@@ -98,7 +98,7 @@
       if (q.date) r.exceptions = [r.exceptions, q.date].filter(Boolean).join(","); else r.supprime = "oui";
       return { ok: true };
     }
-    if (q.action === "reglages-dossier") { if (q.edl) { REG_EDL = q.edl; return { ok: true, edl: REG_EDL }; } REG = q.pieces; return { ok: true, pieces: REG }; }
+    if (q.action === "reglages-dossier") { if (q.edl) { REG_EDL = Array.isArray(q.edl) ? { points: q.edl } : q.edl; return { ok: true, edl: REG_EDL }; } REG = q.pieces; return { ok: true, pieces: REG }; }
     if (q.action === "demandeur") {
       const d = q.demandeur || {};
       if (d.supprimer) { DEM = DEM.filter(x => x.id !== d.id); return { ok: true }; }

@@ -561,7 +561,18 @@
     { id: "vaisselle", nom: "Vaisselle" }, { id: "sanitaires", nom: "Sanitaires" }, { id: "eclairage", nom: "Éclairage et chauffage" },
     { id: "exterieurs", nom: "Abords extérieurs" }, { id: "poubelles", nom: "Poubelles et tri" }, { id: "cles", nom: "Clés et badges", compte: true },
   ];
-  const edlListe = () => Array.isArray((DATA.reglages || {}).edl) && DATA.reglages.edl.length ? DATA.reglages.edl : EDL_DEFAUT;
+  const EDL_TEXTES = {
+    intro: "État des lieux établi contradictoirement entre la commune et le demandeur.",
+    mention: "Le demandeur reconnaît avoir reçu les clés et trouvé la salle dans l'état décrit ci-dessus. Il s'engage à la rendre dans le même état, rangée et nettoyée.",
+    mention_sortie: "Les deux parties reconnaissent l'état de la salle au retour des clés tel que décrit ci-dessus.",
+  };
+  // Réglage de la commune (ancienne forme : simple liste de points), sinon la liste de départ.
+  function edlConf() {
+    const e = (DATA.reglages || {}).edl, o = Array.isArray(e) ? { points: e } : (e && typeof e === "object" ? e : {});
+    return { points: Array.isArray(o.points) && o.points.length ? o.points : EDL_DEFAUT, intro: saisi(o.intro) ? o.intro : EDL_TEXTES.intro,
+      mention: saisi(o.mention) ? o.mention : EDL_TEXTES.mention, mention_sortie: saisi(o.mention_sortie) ? o.mention_sortie : EDL_TEXTES.mention_sortie };
+  }
+  const edlListe = () => edlConf().points;
   const ETATS_EDL = [["bon", "Bon"], ["moyen", "Moyen"], ["mauvais", "À revoir"]];
   const SENS_EDL = { entree: "État des lieux d'entrée", sortie: "État des lieux de sortie" };
 
@@ -580,16 +591,18 @@
     y += texte(SENS_EDL[d.sens], M, W - 2 * M, 46, true) + 10;
     const info = [["Salle", d.salle], ["Date", d.date], ["Horaires", d.horaires], ["Demandeur", d.demandeur], ["Contact", d.contact]].filter(x => x[1]);
     info.forEach(([k, v]) => { police(24, true); g.fillText(k, M, y); const h = texte(v, M + 200, W - 2 * M - 200, 24); y += Math.max(h, 32); });
+    if (d.intro) { y += 8; y += texte(d.intro, M, W - 2 * M, 21, false, "#333"); }
     y += 18;
     // Tableau des points
     const xE = d.sens === "sortie" ? 640 : 560, cols = [xE, xE + 120, xE + 250];
     const entete = () => { g.fillStyle = "#eee"; g.fillRect(M, y, W - 2 * M, 40); police(21, true); g.fillStyle = "#111"; g.fillText("Point vérifié", M + 10, y + 10); if (d.sens === "sortie") g.fillText("À l'entrée", 470, y + 10); ETATS_EDL.forEach((e, i) => g.fillText(e[1], cols[i] + 30, y + 10)); g.fillText("Observations", xE + 400, y + 10); y += 44; };
     entete();
     d.items.forEach(it => {
-      police(20); const obs = lignes(it.o || "", W - M - (xE + 400) - 10), haut = Math.max(46, obs.length * 26 + 16) + (it.compte ? 26 : 0);
+      police(20); const obs = lignes(it.o || "", W - M - (xE + 400) - 10), haut = Math.max(46, obs.length * 26 + 16) + (it.compte ? 26 : 0) + (it.nph ? 26 : 0);
       if (y + haut > H - M - 40) { page(); entete(); }
       police(22, true); g.fillStyle = "#111"; g.fillText(it.nom, M + 10, y + 10);
       if (it.compte) { police(20); g.fillStyle = "#333"; g.fillText("Nombre : " + (it.n !== "" && it.n != null ? it.n : "______"), M + 10, y + 40); }
+      if (it.nph) { police(18); g.fillStyle = "#555"; g.fillText(it.nph + " photo" + (it.nph > 1 ? "s" : "") + " (en annexe)", M + 10, y + (it.compte ? 66 : 40)); }
       if (d.sens === "sortie" && it.entree) { police(19); g.fillStyle = "#555"; g.fillText(it.entree, 470, y + 12); }
       ETATS_EDL.forEach((e, i) => caseC(cols[i], y + 10, it.e === e[0]));
       police(20); g.fillStyle = "#111"; obs.forEach((l, i) => g.fillText(l, xE + 400, y + 10 + i * 26));
@@ -597,13 +610,25 @@
     });
     y += 20;
     place(130); police(24, true); g.fillText("Observations générales", M, y); y += 36;
-    if (d.obs) y += texte(d.obs, M, W - 2 * M, 22) + 10; else { g.strokeStyle = "#bbb"; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(M, y + 34); g.lineTo(W - M, y + 34); g.stroke(); y += 40; } }
+    if (d.obs) y += texte(d.obs, M, W - 2 * M, 22) + 10; else { g.strokeStyle = "#bbb"; for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(M, y + 34); g.lineTo(W - M, y + 34); g.stroke(); y += 40; } }
     if (d.caution) { y += 10; place(80); y += texte(d.caution, M, W - 2 * M, 22, true) + 10; }
     // Signatures
-    y += 20; place(300);
+    y += 14; place(d.mention ? 330 : 270);
+    if (d.mention) y += texte(d.mention, M, W - 2 * M, 21, false, "#222") + 14;
     y += texte("Fait le " + d.faitLe + (d.papier ? "" : ", signé sur l'écran") + ".", M, W - 2 * M, 22) + 16;
-    const bloc = (x, titre, s) => { police(22, true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(20); g.fillText(s.nom || "Nom : ____________________", x, y + 32); g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + 64, 480, 170); if (s.img) g.drawImage(s.img, x + 4, y + 68, 472, 162); };
+    const bloc = (x, titre, s) => { police(22, true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(20); g.fillText(s.nom || "Nom : ____________________", x, y + 32); g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + 60, 440, 151); if (s.img) g.drawImage(s.img, x + 4, y + 64, 432, 143); };
     bloc(M, "Pour la commune", d.gest); bloc(W / 2 + 10, "Le demandeur", d.dem);
+    // Annexe : les photos, deux par ligne, avec le point concerné.
+    if ((d.photos || []).length) {
+      page(); y += texte("Photos — " + SENS_EDL[d.sens].toLowerCase(), M, W - 2 * M, 34, true) + 14;
+      const lw = (W - 2 * M - 30) / 2, lh = lw * .75;
+      d.photos.forEach((ph, i) => {
+        if (i % 2 === 0) { if (i) y += lh + 56; if (y + lh + 50 > H - M - 40) { page(); } }
+        const x = M + (i % 2) * (lw + 30), k = Math.min(lw / ph.img.width, lh / ph.img.height), w = ph.img.width * k, h = ph.img.height * k;
+        g.fillStyle = "#f2f2f2"; g.fillRect(x, y, lw, lh); g.drawImage(ph.img, x + (lw - w) / 2, y + (lh - h) / 2, w, h);
+        police(20, true); g.fillStyle = "#111"; g.fillText(ph.nom, x, y + lh + 10);
+      });
+    }
     pages.forEach((p, i) => { const k = p.getContext("2d"); k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText(SENS_EDL[d.sens] + " · " + d.salle + " · " + d.date + " · page " + (i + 1) + "/" + pages.length, M, H - 60); });
     return pages;
   }
@@ -654,7 +679,7 @@
     let mode = E.mode || "ecran", caution = { decision: c.retenue ? "retenir" : "rendre", retenue: c.retenue || "", motif: c.motif || "" };
     const it0 = edlListe();
     // À la sortie, les points repartent de l'entrée (état et nombre) : on ne change que ce qui a bougé.
-    const items = {}; it0.forEach(p => { items[p.id] = Object.assign({ e: "", n: "", o: "" }, sens === "sortie" && !E.fait ? { e: ((ent.items || {})[p.id] || {}).e || "", n: ((ent.items || {})[p.id] || {}).n || "" } : {}, (E.items || {})[p.id]); });
+    const conf = edlConf(), items = {}; it0.forEach(p => { items[p.id] = Object.assign({ e: "", n: "", o: "", ph: [] }, sens === "sortie" && !E.fait ? { e: ((ent.items || {})[p.id] || {}).e || "", n: ((ent.items || {})[p.id] || {}).n || "" } : {}, (E.items || {})[p.id]); });
     let obs = E.obs || "", nomG = E.gest || "", nomD = E.dem || (fi && fi.contact) || st.qui || "";
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -668,8 +693,8 @@
     }
     const donnees = (papier, imgs) => ({
       sens, papier, commune: $("t-commune").textContent, salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin,
-      demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "",
-      items: it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
+      demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "", intro: conf.intro, mention: sens === "entree" ? conf.mention : conf.mention_sortie, photos: imgs && imgs.photos,
+      items: it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, nph: (v.ph || []).filter(id => st.pj.some(x => x.id === id)).length, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
       obs, faitLe: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
       caution: sens === "sortie" && num(c.montant) ? (caution.decision === "retenir" && num(caution.retenue) ? "Caution de " + euros(c.montant) + " : " + euros(caution.retenue) + " retenus" + (caution.motif ? " (" + caution.motif + ")" : "") + ", le reste rendu." : "Caution de " + euros(c.montant) + " : rendue en totalité.") : "",
       gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d },
@@ -679,10 +704,13 @@
       box.innerHTML = `<h2>${SENS_EDL[sens]}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${E.fait ? ` · <b>fait le ${esc(fr(deIso(E.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signé sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
         + (mode === "papier" ? `<p class="petit">Imprimez l'état des lieux pré-rempli (vous pouvez d'abord cocher ci-dessous ce que vous savez déjà), faites-le signer, puis joignez la photo ou le scan : il est rangé dans le dossier.</p>` : "")
-        + `<div class="e-l">${it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {};
+        + `<div class="e-mode"><button type="button" class="btn" data-a="toutbon" title="Met « Bon » sur tous les points pas encore remplis">✓ Tout en bon</button>${sens === "sortie" ? `<span class="petit" style="align-self:center">Les états et nombres repartent de l'entrée.</span>` : ""}</div>`
+        + `<div class="e-l">${it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}, phs = (v.ph || []).map(id => st.pj.find(x => x.id === id)).filter(Boolean);
             return `<div class="e-i"><div class="e-n"><b>${esc(p.nom)}</b>${sens === "sortie" && (en.e || en.n) ? `<small>entrée : ${esc([en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · "))}</small>` : ""}</div>`
               + `<div class="e-c">${ETATS_EDL.map(e => `<button type="button" class="e-b e-${e[0]}${v.e === e[0] ? " on" : ""}" data-ei="${esc(p.id)}" data-e="${e[0]}">${e[1]}</button>`).join("")}${p.compte ? `<input type="text" inputmode="numeric" data-en="${esc(p.id)}" value="${esc(v.n)}" placeholder="Nb" aria-label="Nombre de ${esc(p.nom)}">` : ""}</div>`
-              + `<input type="text" class="e-o" data-eo="${esc(p.id)}" value="${esc(v.o)}" maxlength="200" placeholder="Observation"></div>`; }).join("")}</div>`
+              + `<input type="text" class="e-o" data-eo="${esc(p.id)}" value="${esc(v.o)}" maxlength="200" placeholder="Observation">`
+              + (p.photo ? `<div class="e-phs"><label class="lien e-ph">📷 Photo<input type="file" accept="image/*" capture="environment" multiple data-ep="${esc(p.id)}" hidden></label>${phs.map(x => `<button type="button" class="e-mini" data-epv="${esc(x.id)}" title="${esc(x.nom)}">${st.apercus[x.id] ? `<img src="${st.apercus[x.id]}" alt="">` : "🖼️"}</button><button type="button" class="pj-x" data-epx="${esc(p.id)}|${esc(x.id)}" aria-label="Retirer la photo">✕</button>`).join("")}</div>` : "")
+              + `</div>`; }).join("")}</div>`
         + `<label class="champ"><span>Observations générales</span><textarea id="e-obs" maxlength="1000" rows="2">${esc(obs)}</textarea></label>`
         + (sens === "sortie" && num(c.montant) ? `<div class="champ"><span>Caution de ${esc(euros(c.montant))}</span><div class="e-mode"><button type="button" class="chip-t${caution.decision === "rendre" ? " on" : ""}" data-cau="rendre">Rendre en totalité</button><button type="button" class="chip-t${caution.decision === "retenir" ? " on" : ""}" data-cau="retenir">Retenir une partie</button></div>`
             + (caution.decision === "retenir" ? `<div class="deux"><label class="champ" style="margin:0"><span class="petit">Montant retenu (€)</span><input type="text" inputmode="decimal" id="e-ret" value="${esc(caution.retenue)}"></label><label class="champ" style="margin:0"><span class="petit">Motif</span><input type="text" id="e-mot" maxlength="200" value="${esc(caution.motif)}"></label></div>` : "") + `</div>` : "")
@@ -694,9 +722,17 @@
       if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-ei]").forEach(b => b.onclick = () => { lire(); const v = items[b.dataset.ei]; v.e = v.e === b.dataset.e ? "" : b.dataset.e; box.querySelectorAll(`[data-ei="${b.dataset.ei}"]`).forEach(x => x.classList.toggle("on", x.dataset.e === v.e)); });
+      q('[data-a="toutbon"]').onclick = () => { lire(); it0.forEach(p => { if (!items[p.id].e) items[p.id].e = "bon"; }); dessiner(); };
+      box.querySelectorAll("[data-ep]").forEach(inp => inp.onchange = async () => {
+        const id = inp.dataset.ep, fs = [...inp.files]; inp.value = ""; lire();
+        for (const fi2 of fs) { if (st.pj.length >= PJ_NB) { dessiner(PJ_NB + " pièces jointes au plus par réservation.", "err"); break; } dire2("⏳ Envoi de la photo…"); const ph = await ctx.envoyerPj(fi2); if (ph) items[id].ph = (items[id].ph || []).concat(ph.id); }
+        garder(false); dessiner();
+      });
+      box.querySelectorAll("[data-epv]").forEach(b => b.onclick = () => { const x = st.pj.find(y => y.id === b.dataset.epv); if (x) ctx.voirPj(x); });
+      box.querySelectorAll("[data-epx]").forEach(b => b.onclick = () => { lire(); const [id, pid] = b.dataset.epx.split("|"); items[id].ph = (items[id].ph || []).filter(x => x !== pid); const k = st.pj.findIndex(x => x.id === pid); if (k >= 0) st.pj.splice(k, 1); garder(false); dessiner(); });
       box.querySelectorAll("[data-cau]").forEach(b => b.onclick = () => { lire(); caution.decision = b.dataset.cau; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => (b.dataset.ef === "g" ? sigG : sigD).effacer());
-      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = () => { lire(); imprimerPages(pagesEdl(donnees(true))); });
+      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…"); imprimerPages(pagesEdl(donnees(true, { photos: await photos() }))); dire2(""); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
@@ -704,7 +740,7 @@
     }
     // Garde la saisie dans le dossier ; fait = état des lieux terminé (document rangé).
     function garder(fait, m) {
-      const its = {}; it0.forEach(p => { const v = items[p.id]; if (v.e || v.n || v.o) its[p.id] = { e: v.e, n: v.n, o: v.o }; });
+      const its = {}; it0.forEach(p => { const v = items[p.id], ph = (v.ph || []).filter(id => st.pj.some(x => x.id === id)); if (v.e || v.n || v.o || ph.length) its[p.id] = Object.assign({ e: v.e, n: v.n, o: v.o }, ph.length ? { ph } : {}); });
       D.edl = D.edl || {};
       D.edl[sens] = Object.assign({}, E, { items: its, obs, gest: nomG, dem: nomD, mode: m || mode }, fait ? { fait: auj } : {});
       if (!fait) return;
@@ -720,9 +756,9 @@
       if (sigG.vide() || sigD.vide()) return dessiner("Les deux signatures sont nécessaires (commune et demandeur).", "err");
       if (!nomD) return dessiner("Indiquez le nom du demandeur présent.", "err");
       const img = id => { const cv = q(id), i = new Image(); i.src = cv.toDataURL("image/png"); return new Promise(ok => { i.onload = () => ok(i); }); };
-      const imgs = { g: await img("#e-sg"), d: await img("#e-sd") };
       const b = q('[data-a="ok"]'); b.disabled = true; dire2("⏳ Préparation du document signé…");
       try {
+        const imgs = { g: await img("#e-sg"), d: await img("#e-sd"), photos: await photos() };
         const pdf = await pdfDePages(pagesEdl(donnees(false, imgs)));
         const nom = (sens === "entree" ? "Etat des lieux entree " : "Etat des lieux sortie ") + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
         const p = await ctx.envoyerPj(new File([pdf], nom, { type: "application/pdf" }));
@@ -730,35 +766,53 @@
         E.pj = p.id; garder(true, "ecran"); f.fermer(); ctx.apres(true);
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
+    // Photos des points, chargées pour l'annexe du document (les HEIC, illisibles ici, sont laissées de côté).
+    async function photos() {
+      const out = [];
+      for (const p of it0) for (const id of (items[p.id].ph || [])) {
+        const x = st.pj.find(y => y.id === id); if (!x || /heic/i.test(x.type || x.nom)) continue;
+        try { const url = await ctx.urlPj(x), im = new Image(); im.src = url; await im.decode(); out.push({ nom: p.nom, img: im }); } catch {}
+      }
+      return out;
+    }
     const dire2 = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
     dessiner();
   }
   /* Réglage des points de l'état des lieux (☰ › Réglages de l'état des lieux). */
   function reglagesEdl() {
-    let l = edlListe().map(p => Object.assign({}, p));
+    const c0 = edlConf();
+    let l = c0.points.map(p => Object.assign({}, p)), tx = { intro: c0.intro, mention: c0.mention, mention_sortie: c0.mention_sortie };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
-    const lireR = () => { box.querySelectorAll("[data-pn]").forEach(e => { l[+e.dataset.pn].nom = e.value.trim(); }); box.querySelectorAll("[data-pc]").forEach(e => { l[+e.dataset.pc].compte = e.checked; }); };
+    const lireR = () => {
+      box.querySelectorAll("[data-pn]").forEach(e => { l[+e.dataset.pn].nom = e.value.trim(); });
+      box.querySelectorAll("[data-pc]").forEach(e => { l[+e.dataset.pc].compte = e.checked; });
+      box.querySelectorAll("[data-pp]").forEach(e => { l[+e.dataset.pp].photo = e.checked; });
+      ["intro", "mention", "mention_sortie"].forEach(k => { const e = q("#r-" + k); if (e) tx[k] = e.value.trim(); });
+    };
     function dessiner(msg, cl) {
-      box.innerHTML = `<h2>Points de l'état des lieux</h2><p class="sous">Vérifiés à l'entrée (remise des clés) et à la sortie (retour des clés). Cochez « compter » pour noter un nombre (chaises, clés…).</p>`
-        + l.map((p, i) => `<div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Point vérifié"><label class="rg-d"><input type="checkbox" data-pc="${i}"${p.compte ? " checked" : ""}> compter</label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")
-        + `<button type="button" class="btn" data-a="plus">+ Ajouter un point</button><div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+      box.innerHTML = `<h2>État des lieux de la commune</h2><p class="sous">Points vérifiés à l'entrée (remise des clés) et à la sortie (retour des clés), et textes du document. Pour chaque point : « nombre » pour compter (chaises, clés…), « photos » pour pouvoir en prendre.</p>`
+        + l.map((p, i) => `<div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Point vérifié"><label class="rg-d"><input type="checkbox" data-pc="${i}"${p.compte ? " checked" : ""}> nombre</label><label class="rg-d"><input type="checkbox" data-pp="${i}"${p.photo ? " checked" : ""}> photos</label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")
+        + `<button type="button" class="btn" data-a="plus">+ Ajouter un point</button>`
+        + `<label class="champ" style="margin-top:12px"><span>Texte en tête du document</span><textarea id="r-intro" maxlength="1500" rows="2">${esc(tx.intro)}</textarea></label>`
+        + `<label class="champ"><span>Mention avant les signatures — entrée</span><textarea id="r-mention" maxlength="1500" rows="3">${esc(tx.mention)}</textarea></label>`
+        + `<label class="champ"><span>Mention avant les signatures — sortie</span><textarea id="r-mention_sortie" maxlength="1500" rows="2">${esc(tx.mention_sortie)}</textarea></label>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir au modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-px]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.px, 1); dessiner(); });
-      q('[data-a="plus"]').onclick = () => { lireR(); l.push({ id: "e" + Date.now().toString(36), nom: "", compte: false }); dessiner(); const e = box.querySelector(`[data-pn="${l.length - 1}"]`); if (e) e.focus(); };
-      q('[data-a="defaut"]').onclick = () => { l = EDL_DEFAUT.map(p => Object.assign({}, p)); dessiner("Liste de départ remise : enregistrez pour la garder."); };
+      q('[data-a="plus"]').onclick = () => { lireR(); l.push({ id: "e" + Date.now().toString(36), nom: "", compte: false, photo: false }); dessiner(); const e = box.querySelector(`[data-pn="${l.length - 1}"]`); if (e) e.focus(); };
+      q('[data-a="defaut"]').onclick = () => { l = EDL_DEFAUT.map(p => Object.assign({}, p)); tx = Object.assign({}, EDL_TEXTES); dessiner("Modèle de départ remis : enregistrez pour le garder."); };
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
-        lireR(); l = l.filter(p => p.nom);
+        lireR(); l = l.filter(p => p.nom); if (!l.length) return dessiner("Gardez au moins un point.", "err");
         try {   // la liste des pièces est renvoyée telle quelle : un serveur pas encore à jour la réécrit sans rien perdre
-          const j = await api("reglages-dossier", { edl: l, pieces: piecesListe() });
-          if (!Array.isArray(j.edl)) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
-          DATA.reglages = Object.assign({}, DATA.reglages, { edl: j.edl }); f.fermer(); toast("Points de l'état des lieux enregistrés."); }
+          const j = await api("reglages-dossier", { edl: Object.assign({ points: l }, tx), pieces: piecesListe() });
+          if (!j.edl || !Array.isArray(j.edl.points)) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
+          DATA.reglages = Object.assign({}, DATA.reglages, { edl: j.edl }); f.fermer(); toast("État des lieux de la commune enregistré."); }
         catch (e) { dessiner(e.message, "err"); }
       };
     }
     dessiner();
   }
-
   function reglagesDossier() {
     let l = piecesListe().map(p => Object.assign({}, p, { types: (p.types || []).slice() }));
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
@@ -789,6 +843,7 @@
 
   /* ── Fenêtres ── */
   /* ── Pièces jointes (gestionnaire) : dépôt privé de la commune, comme dans l'agenda ── */
+  const PJ_NB = 40;   // pièces jointes par réservation (documents, photos de l'état des lieux)
   const PJ_EXT = ["jpg", "jpeg", "png", "gif", "webp", "heic", "pdf", "doc", "docx", "odt", "rtf", "txt", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"];
   const PJ_ACCEPT = "image/*,.pdf,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp";
   const PJ_MAX = 8 * 1024 * 1024;
@@ -889,7 +944,7 @@
         + `<div class="champ" id="f-pjs"><span>Pièces jointes (contrat, attestation d'assurance, état des lieux…)</span><div class="pj-l">${st.pj.map((p, i) => { const mini = st.apercus[p.id] && /^image\//.test(p.type || "");
           return `<div class="pj">${mini ? `<img class="pj-mini" src="${st.apercus[p.id]}" alt="">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${mini ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}${pieceDuPj(p.id) ? " · " + esc(pieceDuPj(p.id)) : ""} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`; }).join("")}`
         + (st.envois ? `<div class="pj envoi"><span>⏳ Envoi de ${st.envois} fichier${st.envois > 1 ? "s" : ""}…</span></div>` : "") + `</div>`
-        + (st.pj.length < 10 ? `<label class="btn pj-aj">📎 Ajouter une pièce jointe<input type="file" id="f-pj" multiple accept="${PJ_ACCEPT}" hidden></label><small class="pj-aide">Photo, PDF, Word, Excel… 8 Mo au plus par fichier. Visible seulement par les gestionnaires.</small>` : "") + `</div>`
+        + (st.pj.length < PJ_NB ? `<label class="btn pj-aj">📎 Ajouter une pièce jointe<input type="file" id="f-pj" multiple accept="${PJ_ACCEPT}" hidden></label><small class="pj-aide">Photo, PDF, Word, Excel… 8 Mo au plus par fichier. Visible seulement par les gestionnaires.</small>` : "") + `</div>`
         + `<div class="msg" aria-live="polite"></div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button>`
         + (nv ? "" : (st.repetition !== "aucune" && pre.date ? `<button type="button" class="btn dang" data-a="sup1">Retirer le ${esc(fr(deIso(pre.date), { day: "numeric", month: "long" }))}</button>` : "") + `<button type="button" class="btn dang" data-a="sup">Supprimer${st.repetition !== "aucune" ? " la série" : ""}</button>`)
@@ -912,7 +967,7 @@
       box.querySelectorAll("[data-pjv]").forEach(b => b.onclick = () => { const p = st.pj[Number(b.dataset.pjv)]; if (p) voirPj(p, b); });
       const fp = q("#f-pj");
       if (fp) fp.onchange = async () => {
-        lireF(); const fichiers = [...fp.files].slice(0, 10 - st.pj.length); fp.value = "";
+        lireF(); const fichiers = [...fp.files].slice(0, PJ_NB - st.pj.length); fp.value = "";
         for (const fi of fichiers) await envoyerPj(fi);
         if (!nv && fichiers.length) dire("Pensez à enregistrer la réservation pour garder les pièces jointes.");
       };
@@ -934,7 +989,14 @@
       st.envois--; lireF(); dessiner(); if (msg) dire(esc(msg), "err");
       return pj;
     }
-    const pieceDuPj = id => { const e = Object.entries((st.dos || {}).pieces || {}).find(([, v]) => v && v.pj === id); if (!e) return ""; const pc = piecesListe().concat(st.dos.extra || []).find(x => x.id === e[0]); return pc ? pc.nom : ""; };
+    const pieceDuPj = id => { const ed = (st.dos || {}).edl || {};
+      for (const sn of ["entree", "sortie"]) { const x = ed[sn] || {}; if (x.pj === id) return SENS_EDL[sn]; const it = Object.entries(x.items || {}).find(([, v]) => (v.ph || []).includes(id)); if (it) { const pt = edlListe().find(p => p.id === it[0]); return "Photo " + (sn === "entree" ? "entrée" : "sortie") + (pt ? " · " + pt.nom : ""); } }
+      const e = Object.entries((st.dos || {}).pieces || {}).find(([, v]) => v && v.pj === id); if (!e) return ""; const pc = piecesListe().concat(st.dos.extra || []).find(x => x.id === e[0]); return pc ? pc.nom : ""; };
+    async function urlPj(p) {
+      if (st.apercus[p.id]) return st.apercus[p.id];
+      const j = await api("pj-lire", { reservation: r.id, pj: p.id }), bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
+      return (st.apercus[p.id] = URL.createObjectURL(new Blob([oct], { type: j.type || p.type || "image/jpeg" })));
+    }
     async function voirPj(p, b) {
       if (st.apercus[p.id]) return afficherPj(p, st.apercus[p.id], p.type || "", false);
       if (!r || !pjListe(r).some(x => x.id === p.id)) return;
@@ -1034,7 +1096,7 @@
         const x = t.closest("[data-dpx]"); if (x) { const id = x.dataset.dpx; if (x.dataset.extra) d().extra = (d().extra || []).filter(p => p.id !== id); else d().retirees = [...new Set((d().retirees || []).concat(id))]; if (d().pieces) delete d().pieces[id]; return majDos(); }
         const dv = t.closest("[data-dpv]"); if (dv) { const p = st.pj.find(x => x.id === dv.dataset.dpv); if (p) voirPj(p, dv); return; }
         const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
-          return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj,
+          return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
             apres: fini => { if (fini) avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); if (fini) enregistrer(); } }); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
         if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
@@ -1046,7 +1108,7 @@
         if (t.dataset.dpd) { D.pieces = D.pieces || {}; if (t.value) D.pieces[t.dataset.dpd] = Object.assign({}, D.pieces[t.dataset.dpd], { recu: t.value }); else delete D.pieces[t.dataset.dpd]; return majDos(); }
         if (t.dataset.dpf) {   // document de la pièce : envoyé comme pièce jointe, relié à la pièce, qui passe « reçue »
           const id = t.dataset.dpf, fi = t.files[0]; t.value = ""; if (!fi) return;
-          if (st.pj.length >= 10) return dire("10 pièces jointes au plus par réservation.", "err");
+          if (st.pj.length >= PJ_NB) return dire(PJ_NB + " pièces jointes au plus par réservation.", "err");
           (async () => { lireF(); const p = await envoyerPj(fi); if (!p) return;
             D.pieces = D.pieces || {}; D.pieces[id] = Object.assign({}, D.pieces[id], { pj: p.id, recu: (D.pieces[id] || {}).recu || auj() });
             dessiner(); dire("Document joint. Pensez à enregistrer la réservation."); })();
@@ -1152,7 +1214,7 @@
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + `<div class="theme-ch" role="group" aria-label="Affichage du planning"><span>Planning</span>${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble (chevauchement)"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div>`
-      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages du dossier (pièces à fournir)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux</button>` : "")
+      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages du dossier (pièces à fournir)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button>` : "")
       + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`

@@ -400,6 +400,8 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .e-b { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 6px 10px; font: inherit; font-size: .78rem; cursor: pointer; }
 .e-b.on.e-bon { background: #2e7d32; border-color: #2e7d32; color: #fff; } .e-b.on.e-moyen { background: #c77700; border-color: #c77700; color: #fff; } .e-b.on.e-mauvais { background: #c62828; border-color: #c62828; color: #fff; }
 .fen .e-o { padding: 6px 8px !important; font-size: .84rem !important; }
+.e-phs { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .e-ph { font-size: .82rem; cursor: pointer; }
+.e-mini { width: 46px; height: 46px; border: 1px solid var(--line); border-radius: 6px; padding: 0; background: var(--soft); overflow: hidden; cursor: pointer; } .e-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .e-sig { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .sig { width: 100%; aspect-ratio: 472 / 162; border: 1.5px dashed var(--line); border-radius: 8px; background: #fff; touch-action: none; display: block; }
 @media (max-width: 640px) { .e-i { grid-template-columns: 1fr; } .e-sig { grid-template-columns: 1fr; } }
 .d-docs { display: grid; gap: 6px; margin-bottom: 6px; } .d-doc { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; } .d-doc > b { font-weight: 600; font-size: .86rem; }
