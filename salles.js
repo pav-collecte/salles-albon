@@ -1293,8 +1293,10 @@
         + `<div class="champ"><span>Valorisation${st.repetition !== "aucune" ? " (par séance)" : ""}</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">Valeur locative (€)</span><input type="text" inputmode="decimal" id="f-val" value="${esc(st.valeur)}"></label>`
         + `<label class="champ" style="margin:0"><span class="petit">Montant facturé (€)</span><input type="text" inputmode="decimal" id="f-fac" value="${esc(st.facture)}"></label></div><div class="petit" id="f-valinfo"></div></div>`
         + `<label class="champ"><span>Note (facultatif)</span><textarea id="f-note" maxlength="1000" rows="2" placeholder="Contact, clés, état des lieux…">${esc(st.note)}</textarea></label>`
-        + `<div class="champ" id="f-pjs"><span>Pièces jointes (contrat, attestation d'assurance, état des lieux…)</span><div class="pj-l">${st.pj.map((p, i) => { const mini = st.apercus[p.id] && /^image\//.test(p.type || "");
+        + `<div class="champ" id="f-pjs"><span>Autres pièces jointes</span><div class="pj-l">${st.pj.map((p, i) => { if (pieceDuPj(p.id)) return "";   // rangé dans le dossier (état des lieux, pièce) : visible là-bas, pas ici
+          const mini = st.apercus[p.id] && /^image\//.test(p.type || "");
           return `<div class="pj">${mini ? `<img class="pj-mini" src="${st.apercus[p.id]}" alt="">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${mini ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}${pieceDuPj(p.id) ? " · " + esc(pieceDuPj(p.id)) : ""} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`; }).join("")}`
+        + (st.pj.some(p => pieceDuPj(p.id)) ? `<p class="petit">${st.pj.filter(p => pieceDuPj(p.id)).length} document(s) rangé(s) dans le dossier ci-dessus (états des lieux, photos, pièces).</p>` : "")
         + (st.envois ? `<div class="pj envoi"><span>⏳ Envoi de ${st.envois} fichier${st.envois > 1 ? "s" : ""}…</span></div>` : "") + `</div>`
         + (st.pj.length < PJ_NB ? `<label class="btn pj-aj">📎 Ajouter une pièce jointe<input type="file" id="f-pj" multiple accept="${PJ_ACCEPT}" hidden></label><small class="pj-aide">Photo, PDF, Word, Excel… 8 Mo au plus par fichier. Visible seulement par les gestionnaires.</small>` : "") + `</div>`
         + `<div class="msg" aria-live="polite"></div>`
@@ -1484,7 +1486,7 @@
         const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
           if (((d().edl || {})[sn] || {}).envoi) return dire("Cet état des lieux a été envoyé au demandeur : il est verrouillé.", "err");
           return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
-            apres: () => majDos(),
+            apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; },   // tout redessiné (liste des pièces jointes comprise), à la même position
             // Enregistre la réservation sans fermer (l'état des lieux reste affiché pour relecture)
             sauver: async () => { avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); return await enregistrer(null, true); },
             envoyer: async env => {
