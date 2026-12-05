@@ -98,6 +98,7 @@
     const manque = pieces.filter(p => !p.ok);
     return { pieces, manque, complet: !manque.length, retard: pieces.some(p => p.retard), dos };
   }
+  const convPiece = pieces => pieces.find(p => p.id === "convention") || pieces.find(p => /convention/i.test(p.nom));
   const alerteDossier = r => gestion() && !annulee(r) && r.date >= iso(new Date()) && etatDossier(r).retard ? ` <span class="pj-ind" title="Pièce en retard dans le dossier">⚠️</span>` : "";
   const duJour = (d, sid) => DATA.reservations.filter(r => (!sid || r.salle === sid) && !annulee(r) && aLieu(r, d));
   const salle = id => DATA.salles.find(s => s.id === id) || { id, nom: "Salle supprimée", couleur: "#888" };
@@ -199,7 +200,7 @@
           catch (e) { if (e.reseau) throw e; a.erreur = e.message; await tx("attente", "readwrite", s => s.put(a)); err = "Pas envoyé (" + (st.qui || "réservation") + ") : " + e.message; continue; }
           if (a.envoi) try {
             await api("envoyer-doc", { reservation: j.reservation.id, pj: a.envoi.pj, a: a.envoi.a, objet: a.envoi.objet, message: a.envoi.message, couleur: a.envoi.couleur, logo: await logoData() });
-            if (a.envoi.sens) { st.dos.edl = st.dos.edl || {}; st.dos.edl[a.envoi.sens] = Object.assign({}, st.dos.edl[a.envoi.sens], { envoi: { a: a.envoi.a, le: iso(new Date()) } }); st.dossier = st.dos; j = await api("reserver", { reservation: Object.assign({}, st, { id: j.reservation.id }) }); }
+            if (a.envoi.sens) { marquerEnvoi(st.dos, a.envoi.sens, a.envoi.a); st.dossier = st.dos; j = await api("reserver", { reservation: Object.assign({}, st, { id: j.reservation.id }) }); }
           } catch (e) { err = "Envoi par e-mail impossible : " + e.message; }
           await tx("attente", "readwrite", s => s.delete(a.id));
           DATA.reservations = DATA.reservations.filter(x => x.id !== (st.id || a.id) && x.id !== j.reservation.id); DATA.reservations.push(j.reservation); majTout(j.reservation); n++;
@@ -818,7 +819,13 @@
   const courriel = () => { const c = (DATA.reglages || {}).courriel || {}; return { objet: saisi(c.objet) ? c.objet : COURRIEL_DEFAUT.objet, message: saisi(c.message) ? c.message : COURRIEL_DEFAUT.message }; };
   const remplir = (t, v) => String(t).replace(/\{(document|salle|date|demandeur|commune)\}/g, (m, k) => k === "commune" ? nomCommune() : (v[k] || ""));
   // Ce qu'il faut pour le modèle, à partir de la réservation et du document.
-  const varsCourriel = (res, pj, sn) => ({ titre: sn ? SENS_EDL[sn] : (pj.nom || "Document"), document: sn ? "l'" + SENS_EDL[sn].charAt(0).toLowerCase() + SENS_EDL[sn].slice(1) : "le document « " + pj.nom + " »",
+  // Envoi noté dans le dossier (le document devient verrouillé) : état des lieux (entree/sortie), convention signée (conv), convention à signer (conv-a).
+  const marquerEnvoi = (dos, sn, a) => { const e = { a, le: iso(new Date()) };
+    if (sn === "conv" || sn === "conv-a") dos.conv = Object.assign({}, dos.conv, sn === "conv" ? { envoi: e } : { aSigner: e });
+    else { dos.edl = dos.edl || {}; dos.edl[sn] = Object.assign({}, dos.edl[sn], { envoi: e }); } };
+  const phraseDoc = sn => sn === "conv" ? (/^convention/i.test(convConf().titre) ? "la " + convConf().titre.charAt(0).toLowerCase() + convConf().titre.slice(1) : "le document « " + convConf().titre + " »")
+    : "l'" + SENS_EDL[sn].charAt(0).toLowerCase() + SENS_EDL[sn].slice(1);
+  const varsCourriel = (res, pj, sn) => ({ titre: sn ? titreDoc(sn) : (pj.nom || "Document"), document: sn ? phraseDoc(sn) : "le document « " + pj.nom + " »",
     salle: salle(res.salle).nom, demandeur: res.qui || "", date: res.date ? fr(deIso(res.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "" });
   const majuscule = t => t.charAt(0).toUpperCase() + t.slice(1);
   // Dans l'objet, {document} devient le titre court (« État des lieux d'entrée ») ; dans le message, la formule (« l'état des lieux d'entrée »).
@@ -1178,6 +1185,220 @@
     }
     dessiner();
   }
+  /* ── Convention de mise à disposition : modèle de la commune (☰ › Modèle de convention), pré-remplie avec la réservation,
+     signée sur l'écran ou sur papier (imprimée ou envoyée à signer), rangée dans le dossier comme l'état des lieux. ── */
+  const CONV_DEFAUT = {
+    titre: "Convention de mise à disposition d'une salle municipale",
+    parties: "Entre la commune de {commune}, représentée par son maire ou son représentant, ci-après « la commune »,\net {demandeur}, représenté(e) par {contact}, domicilié(e) {adresse}, téléphone {telephone}, e-mail {email}, ci-après « l'utilisateur »,\nil est convenu ce qui suit.",
+    articles: [
+      { titre: "Objet", texte: "La commune met à la disposition de l'utilisateur la salle « {salle} » ({lieu}) le {date}, de {debut} à {fin}, pour l'usage suivant : {objet}." },
+      { titre: "Capacité et usage", texte: "L'utilisateur s'engage à ne pas dépasser la capacité de la salle ({capacite}) et à l'utiliser uniquement pour l'usage prévu. La sous-location ou le prêt à un tiers sont interdits." },
+      { titre: "Conditions financières", texte: "Le montant de la mise à disposition est de : {tarif}.\nUne caution de {caution} est remise à la commune. Elle est rendue après l'état des lieux de sortie, déduction faite des éventuels dégâts, frais de nettoyage ou pertes de clés." },
+      { titre: "Clés et état des lieux", texte: "Les clés sont remises après un état des lieux d'entrée établi contradictoirement. Un état des lieux de sortie est établi au retour des clés. L'utilisateur signale sans délai tout dommage constaté." },
+      { titre: "Assurance", texte: "L'utilisateur fournit une attestation d'assurance responsabilité civile couvrant les risques liés à l'utilisation de la salle pendant toute la durée de la mise à disposition." },
+      { titre: "Sécurité", texte: "L'utilisateur prend connaissance des consignes de sécurité et des issues de secours, qu'il laisse dégagées. Il est interdit de fumer et de vapoter dans la salle, d'utiliser des appareils à flamme ou de modifier les installations électriques." },
+      { titre: "Tranquillité du voisinage", texte: "L'utilisateur veille à la tranquillité du voisinage, en particulier en soirée : musique modérée, portes et fenêtres fermées, départ dans le calme. Il respecte les arrêtés municipaux en vigueur." },
+      { titre: "Rangement et propreté", texte: "La salle, le mobilier et le matériel sont rendus rangés et propres. Les déchets sont triés et déposés aux endroits prévus." },
+      { titre: "Responsabilité", texte: "L'utilisateur est responsable des dommages causés aux locaux, au mobilier et au matériel pendant la mise à disposition. La commune n'est pas responsable des vols ou pertes d'objets appartenant à l'utilisateur ou à ses invités." },
+      { titre: "Annulation", texte: "L'utilisateur prévient la commune au plus tôt en cas d'annulation. La commune peut retirer la mise à disposition en cas de force majeure, de nécessité de service ou de non-respect de la présente convention." },
+      { titre: "Litiges", texte: "En cas de désaccord, les parties recherchent d'abord une solution amiable. À défaut, le litige est porté devant la juridiction compétente." },
+    ],
+    final: "Fait en deux exemplaires à {commune}, le {aujourdhui}.",
+  };
+  const CONV_MOTS = ["commune", "salle", "lieu", "capacite", "date", "debut", "fin", "horaires", "objet", "demandeur", "contact", "adresse", "telephone", "email", "tarif", "caution", "aujourdhui"];
+  function convConf() {
+    const o = (DATA.reglages || {}).convention || {};
+    return { titre: saisi(o.titre) ? o.titre : CONV_DEFAUT.titre, parties: saisi(o.parties) ? o.parties : CONV_DEFAUT.parties,
+      articles: Array.isArray(o.articles) && o.articles.length ? o.articles : CONV_DEFAUT.articles, final: saisi(o.final) ? o.final : CONV_DEFAUT.final };
+  }
+  // Mots entre accolades remplacés par la réservation ; ce qui manque reste en pointillés (à compléter à la main sur papier).
+  const remplirConv = (t, v) => String(t || "").replace(/\{([a-z_]+)\}/g, (m, k) => CONV_MOTS.includes(k) ? (saisi(v[k]) ? String(v[k]) : "…………………") : m);
+  const titreDoc = sn => sn === "conv" ? convConf().titre : SENS_EDL[sn];
+  // Pages A4 de la convention (même rendu que l'état des lieux : logo, paraphes sur chaque page sauf la dernière, signatures à la fin).
+  function pagesConv(d) {
+    const W = 1240, H = 1754, M = 100, pages = []; let c, g, y;
+    const page = () => { c = document.createElement("canvas"); c.width = W; c.height = H; g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = pages.length > 1 ? 110 : M; };
+    const police = (t, gras) => { g.font = (gras ? "600 " : "") + t + "px Helvetica, Arial, sans-serif"; };
+    const lignes = (txt, larg) => { const out = []; String(txt || "").split("\n").forEach(par => { let l = ""; par.split(/\s+/).forEach(m => { const t = l ? l + " " + m : m; if (g.measureText(t).width > larg && l) { out.push(l); l = m; } else l = t; }); out.push(l); }); return out; };
+    const bas = H - M - 40, place = h => { if (y + h > bas) page(); };
+    // Texte coupé ligne à ligne : un long article passe sur la page suivante sans déborder.
+    const texte = (t, taille, gras, coul, x, larg) => { x = x || M; larg = larg || W - 2 * M; police(taille, gras); const lh = taille * 1.38;
+      lignes(t, larg).forEach(l => { place(lh); police(taille, gras); g.fillStyle = coul || "#111"; g.fillText(l, x, y); y += lh; }); };
+    page();
+    let lw = 0;
+    if (d.logo) { const k = Math.min(220 / d.logo.width, 150 / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, M, lw, d.logo.height * k); lw += 20; }
+    texte(d.commune, 26, false, "#555", M, W - 2 * M - lw); y += 4;
+    texte(d.titre, 40, true, "#111", M, W - 2 * M - lw); y += 14;
+    [["Salle", d.salle], ["Date", d.date], ["Horaires", d.horaires], ["Utilisateur", d.demandeur]].filter(x => x[1]).forEach(([k, v]) => { police(23, true); g.fillStyle = "#111"; g.fillText(k, M, y); const y0 = y; texte(v, 23, false, "#111", M + 190, W - 2 * M - 190 - (y0 < M + 160 ? lw : 0)); y = Math.max(y, y0 + 32); });
+    y += 16; g.strokeStyle = "#ccc"; g.lineWidth = 1; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke(); y += 18;
+    texte(d.parties, 21, false, "#222"); y += 16;
+    const arts = d.articles.concat(saisi(d.part) ? [{ titre: "Conditions particulières", texte: d.part }] : []);
+    arts.forEach((a, i) => { place(90); texte("Article " + (i + 1) + (a.titre ? " — " + a.titre : ""), 23, true); y += 4; texte(a.texte, 21, false, "#222"); y += 16; });
+    // Signatures, en fin de document
+    y += 8; place(320);
+    texte(d.final, 22, false, "#111"); y += 14;
+    const bloc = (x, titre, s) => { police(22, true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(19); g.fillStyle = "#555"; g.fillText("« Lu et approuvé »", x, y + 30); police(20); g.fillStyle = "#111"; g.fillText(s.nom || "Nom : ____________________", x, y + 58);
+      g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + 88, 440, 151); if (s.img) g.drawImage(s.img, x + 4, y + 92, 432, 143); };
+    bloc(M, "Pour la commune", d.gest); bloc(W / 2 + 10, "L'utilisateur", d.dem);
+    pages.forEach((p, i) => {
+      const k = p.getContext("2d"); k.textBaseline = "top";
+      k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText(d.court + " · " + d.salle + " · " + d.date + " · page " + (i + 1) + "/" + pages.length, M, H - 62);
+      if (pages.length > 1 && i < pages.length - 1) [["Commune", d.gest], ["Utilisateur", d.dem]].forEach(([t, sg], j) => {   // la dernière page porte la signature : pas de paraphe
+        const x = W - M - 260 + j * 135, yy = H - 84;
+        k.strokeStyle = "#999"; k.lineWidth = 1.2; k.strokeRect(x, yy, 125, 52);
+        k.font = "13px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText("Paraphe " + t.toLowerCase(), x + 4, yy - 16);
+        if (sg.img) k.drawImage(sg.img, x + 3, yy + 3, 119, 46);
+      });
+      if (i > 0) {
+        if (d.logo) { const r = Math.min(110 / d.logo.width, 56 / d.logo.height); k.drawImage(d.logo, W - M - d.logo.width * r, 22, d.logo.width * r, d.logo.height * r); }
+        k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#555"; k.fillText(d.commune + " — " + d.court + " (suite)", M, 40);
+      }
+    });
+    return pages;
+  }
+  /* Fenêtre de la convention. ctx : { st, jour, fiche, vars, pieceId, envoyerPj, voirPj, sauver, ecrire(o), apres() } */
+  async function convention(ctx) {
+    const { st } = ctx, D = st.dos, C = Object.assign({}, D.conv), conf = convConf(), fi = ctx.fiche, auj = iso(new Date());
+    let mode = C.mode || "ecran", part = C.part || "", nomG = C.gest || "", nomD = C.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, C.sign);
+    let envA = (C.envoi || C.aSigner || {}).a || (fi && fi.email) || "";
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
+    const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">⏳ Préparation…</p>`;
+    const logo = await logoEdl();
+    let sigG = null, sigD = null;
+    const court = "Convention";
+    function lire() {
+      const p = q("#c-part"); if (p) part = p.value.trim().slice(0, 3000);
+      const g = q("#c-nomg"); if (g) nomG = g.value.trim().slice(0, 60); const dd = q("#c-nomd"); if (dd) nomD = dd.value.trim().slice(0, 60);
+      if (sigG && q("#c-sg") && sigG.touche()) sigs.g = sigG.compacte() || ""; if (sigD && q("#c-sd") && sigD.touche()) sigs.d = sigD.compacte() || "";
+    }
+    const donnees = (papier, imgs) => { const v = Object.assign({}, ctx.vars(), { aujourdhui: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) });
+      return { papier, logo, court, commune: "Commune de " + nomCommune(), titre: conf.titre, salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
+        parties: remplirConv(conf.parties, v), articles: conf.articles.map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: remplirConv(conf.final, v),
+        gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } }; };
+    const vignettes = pages => `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page de la convention">`).join("")}</div>`;
+    const nomFichier = quoi => "Convention " + quoi + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
+    function dessiner(msg, cl) {
+      const doc = C.pj && st.pj.find(x => x.id === C.pj);
+      box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${C.fait ? ` · <b>signée le ${esc(fr(deIso(C.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
+        + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (☰ › Modèle de convention). Ce qui manque reste en pointillés.</p>`
+        + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
+        + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
+        + `<div class="champ"><span>Aperçu</span><div id="c-ap"></div></div>`
+        + (mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
+            + `<div><label class="champ"><span>L'utilisateur</span><input type="text" id="c-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom du signataire"></label><canvas class="sig" id="c-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
+          : `<p class="petit">Imprimez la convention pré-remplie, ou envoyez-la par e-mail pour qu'elle soit signée, puis joignez la photo ou le scan de la convention signée : elle est rangée dans le dossier et la pièce est cochée.${C.aSigner ? ` <b>Envoyée à signer à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}.</b>` : ""}</p>`
+            + `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-remplie</button><button type="button" class="btn" data-a="asigner">✉️ Envoyer à signer</button><label class="btn prim">📎 Joindre la convention signée<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`)
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">Valider et ranger dans le dossier</button>` : ""}</div>`;
+      const majAp = () => { q("#c-ap").innerHTML = vignettes(pagesConv(donnees(mode === "papier"))); };
+      majAp(); let tm = 0; q("#c-part").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { lire(); majAp(); }, 500); });
+      if (mode === "ecran") { sigG = zoneSignature(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
+      box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
+      box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
+      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = () => { lire(); imprimerPages(pagesConv(donnees(true))); });
+      const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
+      q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
+      const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
+      const as = q('[data-a="asigner"]'); if (as) as.onclick = aSigner;
+      const sc = q("#c-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dire2("⏳ Envoi…");
+        const p = await ctx.envoyerPj(fi2); if (!p) return dire2("Envoi impossible.", "err");
+        remplacer(p.id); garder(true, "papier"); const res = await ctx.sauver(); if (!res || res.erreur) return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err");
+        apercu(null, res); };
+    }
+    function garder(fait, m) {
+      D.conv = Object.assign({}, C, { part, gest: nomG, dem: nomD, mode: m || mode, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
+      if (!D.conv.sign) delete D.conv.sign; if (!D.conv.part) delete D.conv.part;
+      if (fait && ctx.pieceId) { D.pieces = D.pieces || {}; D.pieces[ctx.pieceId] = Object.assign({}, D.pieces[ctx.pieceId], { recu: auj, pj: C.pj }); }
+    }
+    // Refaite avant envoi : le nouveau document remplace l'ancien (qui disparaît des pièces jointes).
+    function remplacer(id) { if (C.pj && C.pj !== id) { const k = st.pj.findIndex(x => x.id === C.pj); if (k >= 0) st.pj.splice(k, 1); } C.pj = id; }
+    async function valider() {
+      lire();
+      if (sigG.vide() || sigD.vide()) return dire2("Les deux signatures sont nécessaires (commune et utilisateur).", "err");
+      if (!nomD) return dire2("Indiquez le nom du signataire pour l'utilisateur.", "err");
+      const img = id => { const cv = q(id), i = new Image(); i.src = cv.toDataURL("image/png"); return new Promise(ok => { i.onload = () => ok(i); }); };
+      const b = q('[data-a="ok"]'); b.disabled = true; dire2("⏳ Préparation de la convention signée…");
+      try {
+        const imgs = { g: await img("#c-sg"), d: await img("#c-sd") }, pages = pagesConv(donnees(false, imgs));
+        const p = await ctx.envoyerPj(new File([await pdfDePages(pages)], nomFichier(""), { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Convention signée", x, et)); jaugeFlot(null);
+        if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
+        remplacer(p.id); garder(true, "ecran");
+        const res = await ctx.sauver();
+        if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue") + ". Corrigez puis validez de nouveau.", "err"); }
+        apercu(pages, res);
+      } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
+    }
+    // Sur papier : la convention pré-remplie part en PDF par e-mail pour être signée (elle n'est pas verrouillée).
+    async function aSigner() {
+      lire(); const b = q('[data-a="asigner"]'); b.disabled = true; dire2("⏳ Préparation…");
+      try {
+        const p = await ctx.envoyerPj(new File([await pdfDePages(pagesConv(donnees(true)))], nomFichier("a signer "), { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Convention à signer", x, et)); jaugeFlot(null);
+        if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
+        if (C.pjVierge && C.pjVierge !== p.id) { const k = st.pj.findIndex(x => x.id === C.pjVierge); if (k >= 0) st.pj.splice(k, 1); } C.pjVierge = p.id;
+        garder(false, "papier"); const res = await ctx.sauver(); if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err"); }
+        b.disabled = false; dire2("");
+        const m = modeleEnvoi(Object.assign(ctx.varsMail(p), { titre: conf.titre + " à signer", document: phraseDoc("conv") + " à signer" }));
+        ctx.ecrire({ pj: p, a: envA, objet: m.objet, message: m.message, signee: false, apres: a => { envA = a; C.aSigner = { a, le: iso(new Date()) }; garder(false, "papier"); ctx.sauver(); dessiner("✅ Envoyée à signer à " + esc(a) + ". Joignez la convention signée dès son retour.", "ok"); } });
+      } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
+    }
+    // Après l'enregistrement : relecture, modification possible tant qu'elle n'est pas envoyée, puis envoi (verrouillée ensuite).
+    function apercu(pages, res) {
+      const doc = st.pj.find(x => x.id === C.pj), m = modeleEnvoi(ctx.varsMail(doc || {}));
+      box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}</p>`
+        + `<p class="msg ok">✅ Rangée dans le dossier${ctx.pieceId ? ", pièce cochée" : ""}${res.enAttente ? " (sur l'appareil : envoi au retour du réseau)" : ""}. Relisez-la : vous pouvez encore la modifier tant qu'elle n'est pas envoyée.</p>`
+        + (pages ? vignettes(pages) : doc ? `<p><button type="button" class="btn" data-a="voir">📄 Voir le document joint</button></p>` : "")
+        + `<div class="champ"><span>Envoyer à l'utilisateur</span><input type="email" id="c-mail" maxlength="120" value="${esc(envA)}" placeholder="adresse e-mail"></div>`
+        + `<div class="msg" aria-live="polite"></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="modif">✏️ Modifier</button><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="env">✉️ Envoyer</button></div>`;
+      const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
+      q('[data-a="modif"]').onclick = () => dessiner("Tout est repris tel quel (conditions, signatures) : modifiez ce qu'il faut, puis validez de nouveau. Le nouveau document remplacera celui-ci.");
+      q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
+      q('[data-a="env"]').onclick = () => {
+        envA = q("#c-mail").value.trim(); if (!doc) return dire2("Document introuvable.", "err");
+        ctx.ecrire({ pj: doc, a: envA, objet: m.objet, message: m.message, signee: true, apres: a => {
+          envA = a; box.querySelector(".actions").innerHTML = `<button type="button" class="btn prim" data-a="x">Fermer</button>`; q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
+          dire2("✅ Envoyée à " + esc(a) + " : la convention est maintenant verrouillée.", "ok"); } });
+      };
+    }
+    const dire2 = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
+    dessiner();
+  }
+  /* Modèle de convention de la commune (☰ › Modèle de convention). */
+  function reglagesConvention() {
+    const c0 = convConf(); let t = { titre: c0.titre, parties: c0.parties, final: c0.final }, l = c0.articles.map(a => Object.assign({}, a));
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
+    const lireR = () => { ["titre", "parties", "final"].forEach(k => { const e = q("#cv-" + k); if (e) t[k] = e.value.trim(); });
+      box.querySelectorAll("[data-at]").forEach(e => { l[+e.dataset.at].titre = e.value.trim(); }); box.querySelectorAll("[data-ax]").forEach(e => { l[+e.dataset.ax].texte = e.value.trim(); }); };
+    const grandir = ta => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; };
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>📄 Modèle de convention</h2><p class="sous">Adaptez le texte à la convention de votre mairie. Il sert pour chaque réservation : pré-rempli, signé sur l'écran ou sur papier, rangé dans le dossier. Le logo est celui de l'état des lieux.</p>`
+        + `<p class="petit">Mots remplacés automatiquement : ${CONV_MOTS.map(m => `<b>{${m}}</b>`).join(", ")}. Ce qui n'est pas connu reste en pointillés, à compléter à la main.</p>`
+        + `<label class="champ"><span>Titre</span><input type="text" id="cv-titre" maxlength="150" value="${esc(t.titre)}"></label>`
+        + `<label class="champ"><span>Les parties (en tête)</span><textarea id="cv-parties" maxlength="2000" rows="3">${esc(t.parties)}</textarea></label>`
+        + l.map((a, i) => `<div class="cv-a"><div class="rg-l"><b>Article ${i + 1}</b><input type="text" data-at="${i}" value="${esc(a.titre)}" maxlength="120" placeholder="Titre de l'article">`
+            + `<button type="button" class="pj-x" data-am="${i}|-1" aria-label="Monter"${i ? "" : " disabled"}>↑</button><button type="button" class="pj-x" data-am="${i}|1" aria-label="Descendre"${i < l.length - 1 ? "" : " disabled"}>↓</button><button type="button" class="pj-x" data-ad="${i}" aria-label="Supprimer l'article">✕</button></div>`
+            + `<textarea data-ax="${i}" maxlength="3000" rows="2">${esc(a.texte)}</textarea></div>`).join("")
+        + `<button type="button" class="btn" data-a="plus">+ Ajouter un article</button>`
+        + `<label class="champ" style="margin-top:12px"><span>Mention avant les signatures</span><textarea id="cv-final" maxlength="1500" rows="2">${esc(t.final)}</textarea></label>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir au modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+      box.querySelectorAll("textarea").forEach(ta => { ta.addEventListener("input", () => grandir(ta)); setTimeout(() => grandir(ta), 0); });
+      box.querySelectorAll("[data-ad]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.ad, 1); dessiner(); });
+      box.querySelectorAll("[data-am]").forEach(b => b.onclick = () => { lireR(); const [i, s] = b.dataset.am.split("|").map(Number), j = i + s; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; dessiner(); });
+      q('[data-a="plus"]').onclick = () => { lireR(); l.push({ titre: "", texte: "" }); dessiner(); const e = box.querySelector(`[data-at="${l.length - 1}"]`); if (e) e.focus(); };
+      q('[data-a="defaut"]').onclick = () => { t = { titre: CONV_DEFAUT.titre, parties: CONV_DEFAUT.parties, final: CONV_DEFAUT.final }; l = CONV_DEFAUT.articles.map(a => Object.assign({}, a)); dessiner("Modèle de départ remis : enregistrez pour le garder."); };
+      q('[data-a="x"]').onclick = f.fermer;
+      q('[data-a="ok"]').onclick = async () => {
+        lireR(); l = l.filter(a => a.titre || a.texte); if (!l.length) return dessiner("Gardez au moins un article.", "err");
+        try { const j = await api("reglages-dossier", { convention: Object.assign({ articles: l }, t), pieces: piecesListe() });
+          if (!j.convention) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
+          DATA.reglages = Object.assign({}, DATA.reglages, { convention: j.convention }); f.fermer(); toast("Modèle de convention enregistré."); }
+        catch (e) { dessiner(e.message, "err"); }
+      };
+    }
+    dessiner();
+  }
   function reglagesDossier() {
     let l = piecesListe().map(p => Object.assign({}, p, { types: (p.types || []).slice() }));
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
@@ -1383,12 +1604,13 @@
       st.envois--; lireF(); dessiner(); if (msg) dire(esc(msg), pj ? "" : "err");
       return pj;
     }
-    const pieceDuPj = id => { const ed = (st.dos || {}).edl || {};
+    const pieceDuPj = id => { const ed = (st.dos || {}).edl || {}, cv = (st.dos || {}).conv || {};
+      if (cv.pj === id) return titreDoc("conv"); if (cv.pjVierge === id) return titreDoc("conv") + " (à signer)";
       for (const sn of ["entree", "sortie"]) { const x = ed[sn] || {}; if (x.pj === id) return SENS_EDL[sn]; const it = Object.entries(x.items || {}).find(([, v]) => (v.ph || []).includes(id)); if (it) { const pt = edlListe().find(p => p.id === it[0]); return "Photo " + (sn === "entree" ? "entrée" : "sortie") + (pt ? " · " + pt.nom : ""); } }
       const e = Object.entries((st.dos || {}).pieces || {}).find(([, v]) => v && v.pj === id); if (!e) return ""; const pc = piecesListe().concat(st.dos.extra || []).find(x => x.id === e[0]); return pc ? pc.nom : ""; };
     // État des lieux envoyé : noté dans le dossier et enregistré tout de suite (il devient verrouillé).
     async function noterEnvoi(sn, a, resId) {
-      st.dos.edl = st.dos.edl || {}; st.dos.edl[sn] = Object.assign({}, st.dos.edl[sn], { envoi: { a, le: iso(new Date()) } });
+      marquerEnvoi(st.dos, sn, a);
       try { const j = await api("reserver", { reservation: Object.assign({}, st, { id: resId, dossier: st.dos }) }); majTout(j.reservation); rendre(); } catch (e) { toast("Envoi fait, mais pas encore noté dans le dossier : " + e.message); }
       majDos();
     }
@@ -1477,14 +1699,23 @@
       const el = q("#f-dos"); if (!el) return;
       const e = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos), d = st.dos, c = d.caution || {}, k = d.cles || {}, ix = ETAPES.indexOf(st.statut);
       const fait = e.pieces.filter(p => p.ok).length, retirees = piecesListe().filter(p => (d.retirees || []).includes(p.id));
+      // Convention : rédigée depuis le modèle de la commune, sur la ligne de la pièce « convention » (ou sur sa propre ligne si la pièce n'est pas demandée).
+      const cv = d.conv || {}, pc = convPiece(e.pieces), vierge = cv.pjVierge && !cv.fait && st.pj.find(x => x.id === cv.pjVierge), cdoc = cv.pj && st.pj.find(x => x.id === cv.pj);
+      const convAct = () => (cv.envoi ? "" : `<button type="button" class="dp-doc" data-conv="1">📝 ${cv.fait ? "refaire" : "rédiger"}</button>`)
+        + (vierge ? `<button type="button" class="dp-doc" data-dpv="${esc(vierge.id)}" title="Convention pré-remplie envoyée ou à envoyer pour signature">📄 à signer</button>` : "")
+        + (cdoc ? `<button type="button" class="dp-doc" data-dsend="${esc(cdoc.id)}" data-sn="conv" aria-label="Envoyer la convention par e-mail">✉️</button>` : "");
+      const convNote = () => cv.envoi ? `<small class="petit dp-env">🔒 envoyée à ${esc(cv.envoi.a)} le ${esc(fr(deIso(cv.envoi.le), { day: "numeric", month: "short" }))} : verrouillée</small>`
+        : cv.aSigner && !cv.fait ? `<small class="petit dp-env">✉️ envoyée à signer à ${esc(cv.aSigner.a)} le ${esc(fr(deIso(cv.aSigner.le), { day: "numeric", month: "short" }))}</small>` : "";
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
         + `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}</div>`
         + `<button type="button" class="lien" data-a="gantt" style="font-size:.84rem">📊 Voir le Gantt du dossier</button>`
         + `<div class="dos-t">Pièces à fournir</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.parFiche ? `<span class="petit dp-info">valable (fiche du demandeur)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
-            + `<span class="dp-act">` + (p.pj && st.pj.some(x => x.id === p.pj) ? `<button type="button" class="dp-doc" data-dpv="${esc(p.pj)}">📄 voir</button>` : `<label class="dp-doc">📎 joindre<input type="file" data-dpf="${esc(p.id)}" accept="${PJ_ACCEPT}" hidden></label>`) + `</span>`
-            + `<button type="button" class="pj-x" data-dpx="${esc(p.id)}" data-extra="${p.extra ? 1 : ""}" aria-label="Retirer ${esc(p.nom)} de ce dossier">✕</button></div>`).join("") : `<p class="petit">Aucune pièce pour ce type de demandeur.</p>`)
+            + `<span class="dp-act">` + (p === pc ? convAct() : "") + (p.pj && st.pj.some(x => x.id === p.pj) ? `<button type="button" class="dp-doc" data-dpv="${esc(p.pj)}">📄 voir</button>` : `<label class="dp-doc">📎 joindre<input type="file" data-dpf="${esc(p.id)}" accept="${PJ_ACCEPT}" hidden></label>`) + `</span>`
+            + `<button type="button" class="pj-x" data-dpx="${esc(p.id)}" data-extra="${p.extra ? 1 : ""}" aria-label="Retirer ${esc(p.nom)} de ce dossier">✕</button>${p === pc ? convNote() : ""}</div>`).join("") : `<p class="petit">Aucune pièce pour ce type de demandeur.</p>`)
+        + (pc ? "" : `<div class="dp"><label><input type="checkbox" disabled${cv.fait ? " checked" : ""}> <b>${esc(titreDoc("conv"))}</b></label><span class="petit dp-info">${cv.fait ? "signée le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) + (cv.mode === "papier" ? " (papier)" : "") : "facultative"}</span>`
+            + `<span class="dp-act">${convAct()}${cdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(cdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>${convNote()}</div>`)
         // États des lieux : au même niveau que les autres documents (case cochée dès qu'il est fait).
         + ["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj), jr = (pre && pre.date) || st.date, le = sn === "entree" ? jr : (jr ? iso(ajJ(deIso(jr), 1)) : "");
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>${SENS_EDL[sn]}</b></label>`
@@ -1526,6 +1757,20 @@
               await api("envoyer-doc", { reservation: st.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur, logo: await logoData() });
               await noterEnvoi(sn, env.a, st.id); return { ok: true };
             } }); }
+        if (t.closest("[data-conv]")) { lireF();
+          if ((d().conv || {}).envoi) return dire("La convention a été envoyée : elle est verrouillée.", "err");
+          const fi = ficheChoisie(), jr = (pre && pre.date) || st.date, pc = convPiece(etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces);
+          return convention({ st, jour: jr, fiche: fi, pieceId: pc ? pc.id : "", envoyerPj, voirPj,
+            vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
+              return { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+                debut: st.debut, fin: st.fin, horaires: st.debut + " – " + st.fin, objet: st.objet || "", demandeur: st.qui || "", contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "",
+                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "" }; },
+            varsMail: p => varsCourriel(Object.assign({}, st, { date: jr }), p, "conv"),
+            apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; },
+            sauver: async () => { majDos(); return await enregistrer(null, true); },
+            ecrire: o => { const sn = o.signee ? "conv" : "conv-a";
+              if (st.pj.some(p => p.local) || String(st.id).startsWith("att-")) { ATTENTE.ajouter(st, { sens: sn, a: o.a, pj: o.pj.id, couleur: P("couleur") || "", objet: o.objet, message: o.message }).then(loc => { majTout(loc); toast("Hors ligne : l'e-mail partira au retour du réseau."); o.apres(o.a); }); return; }
+              envoyerDocument({ resId: st.id, pj: o.pj, a: o.a, objet: o.objet, message: o.message, apres: async a => { if (o.signee) await noterEnvoi(sn, a, st.id); o.apres(a); } }); } }); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
         if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
         if (t.closest('[data-a="dpplus"]')) { const n = q("#f-dpn").value.trim(); if (!n) return q("#f-dpn").focus(); d().extra = (d().extra || []).concat({ id: "x" + Date.now().toString(36), nom: n.slice(0, 80), delai: 0 }); return majDos(); }
@@ -1660,7 +1905,7 @@
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + `<div class="theme-ch" role="group" aria-label="Affichage du planning"><span>Planning</span>${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble (chevauchement)"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div>`
-      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages (vue du planning, étape par défaut, pièces)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button><button type="button" class="btn" data-m="courriel">✉️ Modèle des e-mails</button>` : "")
+      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages (vue du planning, étape par défaut, pièces)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button><button type="button" class="btn" data-m="convention">📄 Modèle de convention</button><button type="button" class="btn" data-m="courriel">✉️ Modèle des e-mails</button>` : "")
       + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
@@ -1689,6 +1934,7 @@
     box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
     const bp = box.querySelector('[data-m="pieces"]'); if (bp) bp.onclick = () => { f.fermer(); reglagesDossier(); };
     const be = box.querySelector('[data-m="edl"]'); if (be) be.onclick = () => { f.fermer(); reglagesEdl(); };
+    const bv = box.querySelector('[data-m="convention"]'); if (bv) bv.onclick = () => { f.fermer(); reglagesConvention(); };
     const bc = box.querySelector('[data-m="courriel"]'); if (bc) bc.onclick = () => { f.fermer(); reglagesCourriel(); };
     box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-salles-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisissez un code d'accès pour revenir."); };
   }
