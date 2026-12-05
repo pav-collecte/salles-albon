@@ -945,18 +945,21 @@
   }
   // Zone de signature au doigt ou à la souris.
   function zoneSignature(cv) {
-    const g = cv.getContext("2d"); let trace = false, vide = true;
+    const g = cv.getContext("2d"); let trace = false, vide = true, touche = false;
     const ajuster = () => { const r = cv.getBoundingClientRect(); cv.width = Math.max(200, Math.round(r.width * 2)); cv.height = Math.round(cv.width * 162 / 472); g.lineWidth = 4; g.lineCap = g.lineJoin = "round"; g.strokeStyle = "#13325b"; };
     ajuster();
     const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
-    cv.addEventListener("pointerdown", e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); trace = true; vide = false; const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .1, y); g.stroke(); });
+    cv.addEventListener("pointerdown", e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); trace = true; vide = false; touche = true; const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .1, y); g.stroke(); });
     cv.addEventListener("pointermove", e => { if (!trace) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); });
     ["pointerup", "pointercancel"].forEach(t => cv.addEventListener(t, () => { trace = false; }));
-    return { vide: () => vide, effacer: () => { g.clearRect(0, 0, cv.width, cv.height); vide = true; },
+    return { vide: () => vide, touche: () => touche, effacer: () => { g.clearRect(0, 0, cv.width, cv.height); vide = true; touche = true; },
       // Signature déjà faite (reprise pour une modification) : redessinée telle quelle
       charger: url => new Promise(ok => { const i = new Image(); i.onload = () => { g.drawImage(i, 0, 0, cv.width, cv.height); vide = false; ok(); }; i.onerror = () => ok(); i.src = url; }),
       // Image réduite (gardée dans le dossier, quelques kilo-octets)
-      compacte: () => { if (vide) return ""; const c = document.createElement("canvas"); c.width = 354; c.height = 122; c.getContext("2d").drawImage(cv, 0, 0, c.width, c.height); return c.toDataURL("image/png"); } };
+      // Image compacte (1 à 2 Ko) : réduite, en deux couleurs (trait ou rien), pour tenir dans le dossier
+      compacte: () => { if (vide) return ""; const c = document.createElement("canvas"); c.width = 300; c.height = 103; const k = c.getContext("2d"); k.drawImage(cv, 0, 0, c.width, c.height);
+        const im = k.getImageData(0, 0, c.width, c.height), d = im.data; for (let i = 0; i < d.length; i += 4) { const on = d[i + 3] > 70; d[i] = 19; d[i + 1] = 50; d[i + 2] = 91; d[i + 3] = on ? 255 : 0; }
+        k.putImageData(im, 0, 0); return c.toDataURL("image/png"); } };
   }
   /* Fenêtre de l'état des lieux. ctx : { st (réservation en cours), sens, jour, fiche, envoyerPj(file), apres() } */
   function etatDesLieux(ctx) {
@@ -976,7 +979,8 @@
       box.querySelectorAll("[data-eo]").forEach(x => { items[x.dataset.eo].o = x.value.trim().slice(0, 200); });
       const o = q("#e-obs"); if (o) obs = o.value.trim().slice(0, 1000);
       const g = q("#e-nomg"); if (g) nomG = g.value.trim().slice(0, 60); const dd = q("#e-nomd"); if (dd) nomD = dd.value.trim().slice(0, 60);
-      if (sigG && q("#e-sg")) sigs.g = sigG.compacte() || ""; if (sigD && q("#e-sd")) sigs.d = sigD.compacte() || "";
+      // signatures : reprises telles quelles, sauf si on a redessiné ou effacé
+      if (sigG && q("#e-sg") && sigG.touche()) sigs.g = sigG.compacte() || ""; if (sigD && q("#e-sd") && sigD.touche()) sigs.d = sigD.compacte() || "";
       const ea = q("#e-mail"); if (ea) envA = ea.value.trim(); const ec = q("#e-envc"); if (ec) envOn = ec.checked;
       const r = q("#e-ret"); if (r) caution.retenue = r.value.trim().replace(",", "."); const m = q("#e-mot"); if (m) caution.motif = m.value.trim().slice(0, 200);
     }
@@ -1008,7 +1012,8 @@
             : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-rempli</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">Valider et ranger dans le dossier</button>` : ""}</div>`;
-      if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
+      if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); // anciennes signatures lourdes : recompactées au passage
+        if (sigs.g) sigG.charger(sigs.g).then(() => { if (sigs.g.length > 4000) sigs.g = sigG.compacte(); }); if (sigs.d) sigD.charger(sigs.d).then(() => { if (sigs.d.length > 4000) sigs.d = sigD.compacte(); }); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-ei]").forEach(b => b.onclick = () => { lire(); const v = items[b.dataset.ei]; v.e = v.e === b.dataset.e ? "" : b.dataset.e; box.querySelectorAll(`[data-ei="${b.dataset.ei}"]`).forEach(x => x.classList.toggle("on", x.dataset.e === v.e)); });
       q('[data-a="toutrien"]').onclick = () => { lire(); it0.forEach(p => { items[p.id].e = ""; }); dessiner(); };
@@ -1035,7 +1040,7 @@
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
-      const sc = q("#e-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dessiner("⏳ Envoi…"); const p = await ctx.envoyerPj(fi2); if (!p) return dessiner("Envoi impossible.", "err"); remplacer(p.id); garder(true, "papier"); const res = await ctx.sauver(); if (!res) return dessiner("La réservation n'a pas pu être enregistrée.", "err"); apercu(null, res); };
+      const sc = q("#e-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dessiner("⏳ Envoi…"); const p = await ctx.envoyerPj(fi2); if (!p) return dessiner("Envoi impossible.", "err"); remplacer(p.id); garder(true, "papier"); const res = await ctx.sauver(); if (!res || res.erreur) return dessiner("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue") + ".", "err"); apercu(null, res); };
     }
     // Garde la saisie dans le dossier ; fait = état des lieux terminé (document rangé).
     function garder(fait, m) {
@@ -1064,7 +1069,7 @@
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
         remplacer(p.id); garder(true, "ecran");
         const res = await ctx.sauver();   // rangé dans le dossier, la réservation reste ouverte
-        if (!res) { b.disabled = false; return dire2("Document prêt, mais la réservation n'a pas pu être enregistrée : voir le message de la réservation.", "err"); }
+        if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue") + ". Corrigez puis validez de nouveau.", "err"); }
         apercu(pagesEdl(donnees(false, imgs)), res);
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
@@ -1539,8 +1544,8 @@
     }
     async function enregistrer(envoi, rester) {
       lireF();
-      if (!st.qui) { dire(`<div class="conflit">Indiquez pour qui est la réservation.</div>`); q("#f-qui").focus(); return; }
-      if (!verifier()) return;
+      if (!st.qui) { dire(`<div class="conflit">Indiquez pour qui est la réservation.</div>`); q("#f-qui").focus(); return rester ? { erreur: "indiquez pour qui est la réservation" } : undefined; }
+      if (!verifier()) return rester ? { erreur: (q(".msg") && q(".msg").textContent) || "la réservation n'est pas valide" } : undefined;
       const b = q('[data-a="ok"]'); b.disabled = true; dire("Enregistrement…");
       try {
         st.dossier = st.dos;
@@ -1564,7 +1569,7 @@
         if (rester) { r = j.reservation; st.id = j.reservation.id; b.disabled = false; dire(""); majTout(j.reservation); rendre(); return j.reservation; }
         majTout(j.reservation); f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
         return j.reservation;
-      } catch (e) { b.disabled = false; if (e.conflit) alerteSon(); dire(`<div class="conflit">${esc(e.message)}</div>`); }
+      } catch (e) { b.disabled = false; if (e.conflit) alerteSon(); dire(`<div class="conflit">${esc(e.message)}</div>`); if (rester) return { erreur: e.message }; }
     }
     async function supprimer(date) {
       if (!confirmer) { confirmer = date || "tout"; dire(`Confirmez : touchez de nouveau le bouton pour ${date ? "retirer cette date" : "supprimer " + (st.repetition !== "aucune" ? "toute la série" : "la réservation")}.`, "err"); return; }
