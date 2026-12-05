@@ -830,7 +830,17 @@
       + `<label class="champ"><span>À</span><input type="email" id="v-a" maxlength="120" value="${esc(o.a || "")}" placeholder="adresse e-mail"></label>`
       + `<label class="champ"><span>Objet</span><input type="text" id="v-o" maxlength="150" value="${esc(o.objet || o.pj.nom)}"></label>`
       + `<label class="champ"><span>Message</span><textarea id="v-m" maxlength="3000" rows="6">${esc(o.message || ("Bonjour,\n\nVeuillez trouver ci-joint le document « " + o.pj.nom + " ».\n\nCordialement,\nLa mairie de " + nomCommune()))}</textarea></label>`
+      + `<div class="champ"><span>Aperçu — tel que le recevra le destinataire</span><div class="v-apercu" id="v-ap"></div></div>`
       + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Envoyer</button></div>`;
+    // Aperçu fidèle au courriel envoyé par le serveur (même mise en page : logo, bandeau, message, pièce jointe, pied)
+    let logoUrl = ""; logoData().then(u => { logoUrl = u; apercu(); });
+    const apercu = () => { const coul = P("couleur") || "#1F6B3A", com = nomCommune();
+      const paras = esc(q("#v-m").value).split(/\n{2,}/).map(t => `<p style="margin:0 0 12px">${t.replace(/\n/g, "<br>")}</p>`).join("");
+      q("#v-ap").innerHTML = `<div class="va-obj"><b>${esc(q("#v-o").value)}</b><small>De : Mairie de ${esc(com)} · À : ${esc(q("#v-a").value)}</small></div>`
+        + `<div class="va-carte"><div class="va-tete" style="border-bottom-color:${esc(coul)}">${logoUrl ? `<img src="${logoUrl}" alt="">` : ""}<span>Mairie de ${esc(com)}</span></div>`
+        + `<div class="va-corps">${paras}</div><div class="va-pj">📎 Pièce jointe : <b>${esc(o.pj.nom)}</b></div>`
+        + `<div class="va-pied">Message envoyé par la mairie de ${esc(com)} (réservation des salles municipales).</div></div>`; };
+    ["#v-a", "#v-o", "#v-m"].forEach(x => q(x).addEventListener("input", apercu)); apercu();
     const ta = q("#v-m"), grandir = () => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; }; ta.addEventListener("input", grandir); setTimeout(grandir, 0);   // tout le message visible, sans défilement dans la case
     q('[data-a="x"]').onclick = f.fermer;
     q('[data-a="ok"]').onclick = async () => {
