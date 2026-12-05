@@ -182,7 +182,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 /* ── Fenêtres ── */
 .fond { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; padding: 10px; overflow: auto; }
 @media (min-width: 640px) { .fond { align-items: center; } }
-.fen { background: var(--surface); color: var(--ink); width: 100%; max-width: 560px; border-radius: 16px; padding: 18px; box-shadow: 0 12px 40px rgba(0,0,0,.35); max-height: 94vh; overflow: auto; }
+.fen { background: var(--surface); color: var(--ink); width: 100%; max-width: 560px; border-radius: 16px; padding: 18px; box-shadow: 0 12px 40px rgba(0,0,0,.35); max-height: 94vh; max-height: calc(100dvh - 20px); overflow: auto; }
 .fen h2 { margin: 0 0 4px; font: 600 1.3rem var(--font-label); }
 .fen .sous { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
 .champ { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
@@ -221,7 +221,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .actions.colle .msg:empty { display: none; }
 .fen > .msg:not(:empty) { position: sticky; bottom: 62px; z-index: 2; background: var(--surface); padding: 6px 0; }
 /* Boutons Enregistrer / Annuler toujours visibles en bas de la fenêtre, sans descendre jusqu'au bout. */
-.fen > .actions:last-child, .actions.colle { position: sticky; bottom: -18px; margin: 16px -18px -18px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line); z-index: 2; }
+.fen > .actions:last-child, .actions.colle { isolation: isolate; position: sticky; bottom: -18px; margin: 16px -18px -18px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line); z-index: 5; }
 .actions .btn { flex: 1; padding: 11px; }
 .msg { min-height: 1.2em; font-size: .9rem; margin-top: 8px; }
 .msg.err { color: var(--alert); } .msg.bon { color: var(--ok); }
@@ -374,7 +374,7 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .gantt2 .g-sans { display: inline-block; margin-top: 3px; font-size: .74rem; color: var(--muted); }
 .gantt2 .gt { position: relative; height: 42px; } .gantt2 .gh .gt { height: 20px; } .gtk { position: absolute; top: 3px; transform: translateX(-50%); color: var(--muted); white-space: nowrap; } .gantt2 .gtk { font-size: .76rem; }
 .gcorps { position: relative; } .gz { position: absolute; left: 210px; right: 0; top: 0; bottom: 0; pointer-events: none; }
-.gv { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); } .gauj { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--alert); z-index: 3; }
+.gv { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--line); } .gauj { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--alert); z-index: 1; }
 .g-leg .gauj { position: static; display: inline-block; height: 18px; border-left-width: 3px; vertical-align: middle; margin-right: 3px; }
 .gb { position: absolute; top: 5px; height: 32px; min-width: 14px; border-radius: 7px; display: inline-flex; align-items: center; overflow: hidden; z-index: 1; }
 .gb em { font-style: normal; font-size: .9rem; font-weight: 700; padding: 0 6px; white-space: nowrap; color: #1d2b22; }

@@ -570,7 +570,8 @@
     const pas = Math.max(1, Math.ceil(tot / 7 / (ETROIT.matches ? 3 : 6))) * 7, ticks = [];
     if (tot <= 150) { for (let d = lundi(ajJ(deIso(a0), 7)); iso(d) <= a1; d = ajJ(d, pas)) ticks.push(iso(d)); }
     else for (let d = new Date(deIso(a0).getFullYear(), deIso(a0).getMonth() + 1, 1, 12); iso(d) <= a1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12)) ticks.push(iso(d));
-    const barre = (d1, d2, cls, txt) => `<i class="gb ${cls}" style="left:${x(d1)}%;width:${Math.max(1.2, x(d2) - x(d1))}%">${txt ? `<em>${esc(txt)}</em>` : ""}</i>`;
+    // Une barre couvre des jours entiers (au moins le jour même) : jamais réduite à un trait.
+    const barre = (d1, d2, cls, txt) => { const fin = iso(ajJ(deIso(d2 < d1 ? d1 : d2), 1)); return `<i class="gb ${cls}" style="left:${x(d1)}%;width:${Math.max(2, x(fin) - x(d1))}%">${txt ? `<em>${esc(txt)}</em>` : ""}</i>`; };
     const jalon = (d, cls, t) => `<i class="gm ${cls}" style="left:${x(d)}%" title="${esc(t)}"></i>`;
     // Une ligne par tâche ; quand un document est rangé, toute la ligne l'ouvre (bouton « 📄 Voir » bien visible).
     const ligne = (nom, sous, contenu, cls, doc) => { const g = doc && doc.f;
