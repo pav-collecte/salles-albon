@@ -191,7 +191,9 @@
   const journee = r => minutes(r.debut) === 0 && (minutes(r.fin) === 0 || minutes(r.fin) >= 23 * 60 + 59);
   const parHeure = (a, b) => (journee(b) - journee(a)) || minutes(a.debut) - minutes(b.debut);
   const ETROIT = matchMedia("(max-width: 640px)");
-  const trombone = r => alerteDossier(r) + (pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "");
+  // État des lieux fait (gestionnaire) : 📝 à l'entrée, 📝✓ quand la sortie est faite aussi.
+  const edlInd = r => { if (!gestion()) return ""; const e = (lireDossier(r).edl || {}), a = (e.entree || {}).fait, b = (e.sortie || {}).fait; return a || b ? ` <span class="pj-ind" title="État des lieux ${b ? "d'entrée et de sortie faits" : "d'entrée fait"}">📝${b ? "✓" : ""}</span>` : ""; };
+  const trombone = r => alerteDossier(r) + edlInd(r) + (pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "");
   const detail = r => [r.objet, r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", provisoire(r) ? lib(STATUTS, statutDe(r)).replace(/^\S+ /, "").toLowerCase() : ""].filter(Boolean).map(esc).join(" · ");
   function bandeau(r, s, d, avecSalle) {
     return `<button type="button" class="jbande${provisoire(r) ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${d}" style="background-color:${couleur(s)}" title="Journée entière">`
@@ -382,6 +384,7 @@
   function ficheDemandeur(d, apres) {
     const st = Object.assign({ id: "", nom: "", type: "association", contact: "", telephone: "", email: "", adresse: "", rna: "", assurance_fin: "", notes: "" }, d || {});
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    if (st.id) box.classList.add("large");
     let confirmer = false;
     function lireD() { ["nom", "contact", "telephone", "email", "adresse", "rna", "assurance_fin", "notes"].forEach(k => { st[k] = q("#d-" + k).value.trim(); }); st.type = q("#d-type").value; }
     function dessiner(msg, cl) {
@@ -430,6 +433,9 @@
             : `<p class="sous">Aucune réservation à ce nom.</p>`)
           + (prochaines.length ? "" : "");
         const at = el.querySelector('[data-a="att"]'); if (at) at.onclick = () => attestation(b, a + "-01-01", a + "-12-31");
+        const gp = el.querySelector('[data-a="gplein"]'); if (gp) gp.onclick = () => { const on = el.querySelector("[data-gch].on"), r = l.find(y => y.id === (on && on.dataset.gch)); if (!r) return;
+          const g = fenetre(`<h2>Dossier — ${esc(r.qui)}</h2><p class="sous">${esc(salle(r.salle).nom)} · ${esc(fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long" }))} · ${esc(lib(STATUTS, statutDe(r)))}</p>${ganttDossier(r)}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
+          g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; };
         el.querySelectorAll("[data-gch]").forEach(x => x.onclick = () => { el.querySelectorAll("[data-gch]").forEach(y => y.classList.toggle("on", y === x)); const r = l.find(y => y.id === x.dataset.gch); el.querySelector("#g-vue").innerHTML = ganttDossier(r); });
         el.querySelectorAll("[data-dr]").forEach(x => x.onclick = () => { const r = l.find(y => y.id === x.dataset.dr); f.fermer(); fiche(r, { date: x.dataset.d }); });
       } catch (e) { el.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
@@ -452,15 +458,18 @@
     else for (let d = new Date(deIso(a0).getFullYear(), deIso(a0).getMonth() + 1, 1, 12); iso(d) <= a1; d = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12)) ticks.push(iso(d));
     const barre = (d1, d2, cls, txt) => `<i class="gb ${cls}" style="left:${x(d1)}%;width:${Math.max(1.2, x(d2) - x(d1))}%">${txt ? `<em>${esc(txt)}</em>` : ""}</i>`;
     const jalon = (d, cls, t) => `<i class="gm ${cls}" style="left:${x(d)}%" title="${esc(t)}"></i>`;
-    const ligne = (nom, sous, contenu, cls, doc) => `<div class="gr${cls ? " " + cls : ""}"><div class="gn"><b>${esc(nom)}</b><small>${esc(sous)}</small>${doc || ""}</div><div class="gt">${contenu}</div></div>`;
-    const pjs = pjListe(r), doc = p => { const f = p.pj && pjs.find(x => x.id === p.pj); return f ? `<button type="button" class="lien g-doc" data-gpj="${esc(r.id + "|" + f.id)}" title="${esc(f.nom)}">📄 voir le document</button>` : ""; };
+    // Une ligne par tâche ; quand un document est rangé, toute la ligne l'ouvre (bouton « 📄 Voir » bien visible).
+    const ligne = (nom, sous, contenu, cls, doc) => { const g = doc && doc.f;
+      return `<div class="gr${cls ? " " + cls : ""}${g ? " a-doc" : ""}"${g ? ` data-gpj="${esc(r.id + "|" + g.id)}" title="Ouvrir « ${esc(g.nom)} »"` : ""}><div class="gn"><b>${esc(nom)}</b><small>${esc(sous)}</small>${doc ? doc.html : ""}</div><div class="gt">${contenu}</div></div>`; };
+    const pjs = pjListe(r), doc = (p, vide) => { const f = p.pj && pjs.find(x => x.id === p.pj);
+      return f ? { f, html: `<span class="g-doc">📄 Voir le document</span>` } : vide ? { html: `<span class="g-sans">${esc(vide)}</span>` } : null; };
     const lignes = [ligne("Ouverture du dossier", court(ouv), jalon(ouv, "gm-ouv", "Ouvert le " + court(ouv)))];
     e.pieces.forEach(p => {
       const lim = p.du < ouv ? ouv : p.du;
-      if (p.recu) lignes.push(ligne(p.nom, "reçue le " + court(p.recu), barre(ouv, p.recu, "gb-ok", "") + jalon(p.recu, "gm-ok", "Reçue le " + court(p.recu)) + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "", doc(p)));
+      if (p.recu) lignes.push(ligne(p.nom, "reçue le " + court(p.recu), barre(ouv, p.recu, "gb-ok", "reçue") + jalon(p.recu, "gm-ok", "Reçue le " + court(p.recu)) + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "", doc(p, "📎 reçue sans document joint")));
       else if (p.parFiche) lignes.push(ligne(p.nom, "valable (fiche)", barre(ouv, lim, "gb-ok", "valable")));
-      else if (p.retard) lignes.push(ligne(p.nom, "en retard depuis le " + court(lim), barre(ouv, lim, "gb-att", "") + barre(lim, auj < J ? auj : J, "gb-ret", "en retard") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "retard"));
-      else lignes.push(ligne(p.nom, "avant le " + court(lim), barre(ouv, lim, "gb-att", "à recevoir") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim))));
+      else if (p.retard) lignes.push(ligne(p.nom, "en retard depuis le " + court(lim), barre(ouv, lim, "gb-att", "") + barre(lim, auj < J ? auj : J, "gb-ret", "en retard") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "retard", doc(p, "📎 à joindre")));
+      else lignes.push(ligne(p.nom, "avant le " + court(lim), barre(ouv, lim, "gb-att", "à recevoir") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "", doc(p, "📎 à joindre")));
     });
     if (c.recue) lignes.push(ligne("Caution" + (c.montant ? " " + euros(c.montant) : ""), c.rendue ? "rendue le " + court(c.rendue) : c.encaissee ? "encaissée le " + court(c.encaissee) : c.recue ? "reçue le " + court(c.recue) : "à recevoir",
       (c.recue ? barre(c.recue, c.rendue || c.encaissee || (auj > J ? auj : J), c.rendue || c.encaissee ? "gb-ok" : "gb-cours", c.rendue ? "rendue" : c.encaissee ? "encaissée" : "détenue") : barre(ouv, J, "gb-att", "à recevoir"))));
@@ -468,7 +477,7 @@
       k.remises ? barre(k.remises, k.rendues || (auj > J ? auj : J), k.rendues ? "gb-ok" : "gb-cours", k.rendues ? "rendues" : "chez le demandeur") : jalon(iso(ajJ(deIso(J), -1)), "gm-lim", "À remettre avant le jour J")));
     ["entree", "sortie"].forEach(sn => { const x = (D.edl || {})[sn] || {}, lim = sn === "entree" ? J : iso(ajJ(deIso(J), 1));
       lignes.push(ligne(SENS_EDL[sn], x.fait ? "fait le " + court(x.fait) + (x.mode === "papier" ? " (papier)" : "") : "à faire le " + court(lim),
-        x.fait ? jalon(x.fait, "gm-ok", "Fait le " + court(x.fait)) : jalon(lim, "gm-lim", "À faire le " + court(lim)), "", doc({ pj: x.pj }))); });
+        x.fait ? jalon(x.fait, "gm-ok", "Fait le " + court(x.fait)) : jalon(lim, "gm-lim", "À faire le " + court(lim)), "", doc({ pj: x.pj }, x.fait ? "" : "📝 à faire"))); });
     lignes.push(ligne("Jour J", fr(deIso(J), { weekday: "short", day: "numeric", month: "short" }) + " · " + r.debut + "–" + r.fin, jalon(J, "gm-j", "Jour J : " + court(J)), "gr-j"));
     return `<div class="gantt2"><div class="gr gh"><div class="gn"></div><div class="gt">${ticks.map(t => `<span class="gtk" style="left:${x(t)}%">${esc(court(t))}</span>`).join("")}</div></div>`
       + `<div class="gcorps"><div class="gz"><i class="gauj" style="left:${x(auj)}%" title="Aujourd'hui"></i>${ticks.map(t => `<i class="gv" style="left:${x(t)}%"></i>`).join("")}</div>${lignes.join("")}</div>`
@@ -485,7 +494,7 @@
     if (!par.size) return "";
     const court = d => fr(deIso(d), { day: "numeric", month: "short", year: "2-digit" });
     return `<h3>Documents attendus</h3><div class="d-docs">${[...par].map(([nom, xs]) => `<div class="d-doc"><b>${esc(nom)}</b>${xs.map(({ r, p, f }) => `<div class="d-docl"><span>${esc(court(r.date))} · ${esc(salle(r.salle).nom)}</span>`
-      + (f ? `<button type="button" class="lien" data-gpj="${esc(r.id + "|" + f.id)}">📄 ${esc(f.nom)}</button>` : p.parFiche ? `<span class="ok">✅ assurance valable (fiche)</span>` : p.recu ? `<span class="ok">✅ reçue le ${esc(court(p.recu))} <small>(papier)</small></span>` : `<span class="${p.retard ? "ko" : "petit"}">${p.retard ? "⚠️ en retard" : p.edl ? "⏳ à faire le " + esc(court(p.du)) : "⏳ attendue avant le " + esc(court(p.du))}</span>`)
+      + (f ? `<span><button type="button" class="lien" data-gpj="${esc(r.id + "|" + f.id)}">📄 ${esc(f.nom)}</button> <button type="button" class="lien" data-gsend="${esc(r.id + "|" + f.id)}" title="Envoyer par e-mail">✉️</button></span>` : p.parFiche ? `<span class="ok">✅ assurance valable (fiche)</span>` : p.recu ? `<span class="ok">✅ reçue le ${esc(court(p.recu))} <small>(papier)</small></span>` : `<span class="${p.retard ? "ko" : "petit"}">${p.retard ? "⚠️ en retard" : p.edl ? "⏳ à faire le " + esc(court(p.du)) : "⏳ attendue avant le " + esc(court(p.du))}</span>`)
       + `</div>`).join("")}</div>`).join("")}</div><p class="petit">Pour joindre un document : ouvrez la réservation, puis « 📎 joindre » en face de la pièce, ou « 📝 » pour l'état des lieux.</p>`;
   }
   function gantt(l) {
@@ -493,7 +502,7 @@
     const ds = l.filter(r => !annulee(r)).sort((a, b) => a.date.localeCompare(b.date));
     if (!ds.length) return `<h3>Suivi du dossier</h3><p class="sous">Aucun dossier.</p>`;
     const futurs = ds.filter(r => r.date >= auj), choix = (futurs.length ? futurs.slice(0, 6) : ds.slice(-6));
-    return `<h3>Suivi du dossier</h3><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
+    return `<h3>Suivi du dossier <button type="button" class="lien" data-a="gplein" style="font-size:.8rem;font-weight:400">⤢ Agrandir</button></h3><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
       + `<div id="g-vue">${ganttDossier(choix[0])}</div>`;
   }
 
@@ -570,12 +579,44 @@
   function edlConf() {
     const e = (DATA.reglages || {}).edl, o = Array.isArray(e) ? { points: e } : (e && typeof e === "object" ? e : {});
     return { points: Array.isArray(o.points) && o.points.length ? o.points : EDL_DEFAUT, intro: saisi(o.intro) ? o.intro : EDL_TEXTES.intro,
-      mention: saisi(o.mention) ? o.mention : EDL_TEXTES.mention, mention_sortie: saisi(o.mention_sortie) ? o.mention_sortie : EDL_TEXTES.mention_sortie };
+      mention: saisi(o.mention) ? o.mention : EDL_TEXTES.mention, mention_sortie: saisi(o.mention_sortie) ? o.mention_sortie : EDL_TEXTES.mention_sortie, logo: o.logo || "" };
   }
   const edlListe = () => edlConf().points;
   const ETATS_EDL = [["bon", "Bon"], ["moyen", "Moyen"], ["mauvais", "À revoir"]];
   const SENS_EDL = { entree: "État des lieux d'entrée", sortie: "État des lieux de sortie" };
 
+  // Logo de la commune (réglages de l'appli), chargé une fois ; laissé de côté s'il ne peut pas être dessiné.
+  const LOGOS = {};
+  const logoEdl = () => { const u = edlConf().logo || P("logo") || (CONF.commune || {}).logo || ""; return LOGOS[u] || (LOGOS[u] = new Promise(ok => {
+    if (!u) return ok(null);
+    const i = new Image(); i.crossOrigin = "anonymous";
+    i.onload = () => { try { const c = document.createElement("canvas"); c.width = c.height = 2; c.getContext("2d").drawImage(i, 0, 0, 2, 2); c.toDataURL(); ok(i); } catch { ok(null); } };
+    i.onerror = () => ok(null); i.src = u;
+  })); };
+  // Logo choisi dans les réglages : réduit (240 px) pour tenir dans le classeur.
+  async function logoReduit(fichier) {
+    const url = URL.createObjectURL(fichier), i = new Image(); i.src = url; await i.decode();
+    const k = Math.min(1, 240 / Math.max(i.width, i.height)), c = document.createElement("canvas"); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    let q = .9, d = c.toDataURL("image/jpeg", q); while (d.length > 38000 && q > .4) { q -= .1; d = c.toDataURL("image/jpeg", q); }
+    if (d.length > 38000) throw new Error("Logo trop lourd, même réduit."); return d;
+  }
+  /* Envoi d'un document de la réservation par courriel (depuis la boîte de l'appli), avec l'objet et le message modifiables. */
+  function envoyerDocument(o) {
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    box.innerHTML = `<h2>✉️ Envoyer « ${esc(o.pj.nom)} »</h2><p class="sous">Le document part en pièce jointe, depuis la boîte de l'application.</p>`
+      + `<label class="champ"><span>À</span><input type="email" id="v-a" maxlength="120" value="${esc(o.a || "")}" placeholder="adresse e-mail"></label>`
+      + `<label class="champ"><span>Objet</span><input type="text" id="v-o" maxlength="150" value="${esc(o.objet || o.pj.nom)}"></label>`
+      + `<label class="champ"><span>Message</span><textarea id="v-m" maxlength="3000" rows="6">${esc(o.message || ("Bonjour,\n\nVeuillez trouver ci-joint le document « " + o.pj.nom + " ».\n\nCordialement,\n" + $("t-commune").textContent))}</textarea></label>`
+      + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Envoyer</button></div>`;
+    q('[data-a="x"]').onclick = f.fermer;
+    q('[data-a="ok"]').onclick = async () => {
+      const a = q("#v-a").value.trim(), m = q(".msg"); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(a)) { m.className = "msg err"; m.textContent = "Adresse e-mail invalide."; return; }
+      const b = q('[data-a="ok"]'); b.disabled = true; m.className = "msg"; m.textContent = "⏳ Envoi…";
+      try { await api("envoyer-doc", { reservation: o.resId, pj: o.pj.id, a, objet: q("#v-o").value.trim(), message: q("#v-m").value.trim() }); f.fermer(); toast("Envoyé à " + a + "."); if (o.apres) o.apres(a); }
+      catch (e) { b.disabled = false; m.className = "msg err"; m.textContent = e.message; }
+    };
+  }
   // Pages A4 (150 dpi) dessinées sur des canvas : servent au PDF signé comme à l'impression.
   function pagesEdl(d) {
     const W = 1240, H = 1754, M = 90, pages = [];
@@ -587,8 +628,10 @@
     const texte = (t, x, larg, taille, gras, coul) => { police(taille, gras); g.fillStyle = coul || "#111"; const ls = lignes(t, larg); ls.forEach((l, i) => g.fillText(l, x, y + i * taille * 1.3)); return ls.length * taille * 1.3; };
     const caseC = (x, yy, coche) => { g.strokeStyle = "#333"; g.lineWidth = 2; g.strokeRect(x, yy, 22, 22); if (coche) { g.beginPath(); g.moveTo(x + 4, yy + 12); g.lineTo(x + 9, yy + 18); g.lineTo(x + 19, yy + 4); g.lineWidth = 3.5; g.stroke(); } };
     page();
-    y += texte(d.commune, M, W - 2 * M, 26, false, "#555");
-    y += texte(SENS_EDL[d.sens], M, W - 2 * M, 46, true) + 10;
+    let lw = 0;
+    if (d.logo) { const k = Math.min(220 / d.logo.width, 150 / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, M, lw, d.logo.height * k); lw += 20; }
+    y += texte(d.commune, M, W - 2 * M - lw, 26, false, "#555");
+    y += texte(SENS_EDL[d.sens], M, W - 2 * M - lw, 46, true) + 10;
     const info = [["Salle", d.salle], ["Date", d.date], ["Horaires", d.horaires], ["Demandeur", d.demandeur], ["Contact", d.contact]].filter(x => x[1]);
     info.forEach(([k, v]) => { police(24, true); g.fillText(k, M, y); const h = texte(v, M + 200, W - 2 * M - 200, 24); y += Math.max(h, 32); });
     if (d.intro) { y += 8; y += texte(d.intro, M, W - 2 * M, 21, false, "#333"); }
@@ -681,6 +724,7 @@
     // À la sortie, les points repartent de l'entrée (état et nombre) : on ne change que ce qui a bougé.
     const conf = edlConf(), items = {}; it0.forEach(p => { items[p.id] = Object.assign({ e: "", n: "", o: "", ph: [] }, sens === "sortie" && !E.fait ? { e: ((ent.items || {})[p.id] || {}).e || "", n: ((ent.items || {})[p.id] || {}).n || "" } : {}, (E.items || {})[p.id]); });
     let obs = E.obs || "", nomG = E.gest || "", nomD = E.dem || (fi && fi.contact) || st.qui || "";
+    let envA = (E.envoi || {}).a || (fi && fi.email) || "", envOn = !!envA;
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     let sigG = null, sigD = null;
@@ -689,11 +733,12 @@
       box.querySelectorAll("[data-eo]").forEach(x => { items[x.dataset.eo].o = x.value.trim().slice(0, 200); });
       const o = q("#e-obs"); if (o) obs = o.value.trim().slice(0, 1000);
       const g = q("#e-nomg"); if (g) nomG = g.value.trim().slice(0, 60); const dd = q("#e-nomd"); if (dd) nomD = dd.value.trim().slice(0, 60);
+      const ea = q("#e-mail"); if (ea) envA = ea.value.trim(); const ec = q("#e-envc"); if (ec) envOn = ec.checked;
       const r = q("#e-ret"); if (r) caution.retenue = r.value.trim().replace(",", "."); const m = q("#e-mot"); if (m) caution.motif = m.value.trim().slice(0, 200);
     }
     const donnees = (papier, imgs) => ({
       sens, papier, commune: $("t-commune").textContent, salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin,
-      demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "", intro: conf.intro, mention: sens === "entree" ? conf.mention : conf.mention_sortie, photos: imgs && imgs.photos,
+      demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "", intro: conf.intro, mention: sens === "entree" ? conf.mention : conf.mention_sortie, photos: imgs && imgs.photos, logo: imgs && imgs.logo,
       items: it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, nph: (v.ph || []).filter(id => st.pj.some(x => x.id === id)).length, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
       obs, faitLe: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
       caution: sens === "sortie" && num(c.montant) ? (caution.decision === "retenir" && num(caution.retenue) ? "Caution de " + euros(c.montant) + " : " + euros(caution.retenue) + " retenus" + (caution.motif ? " (" + caution.motif + ")" : "") + ", le reste rendu." : "Caution de " + euros(c.montant) + " : rendue en totalité.") : "",
@@ -704,7 +749,7 @@
       box.innerHTML = `<h2>${SENS_EDL[sens]}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${E.fait ? ` · <b>fait le ${esc(fr(deIso(E.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signé sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
         + (mode === "papier" ? `<p class="petit">Imprimez l'état des lieux pré-rempli (vous pouvez d'abord cocher ci-dessous ce que vous savez déjà), faites-le signer, puis joignez la photo ou le scan : il est rangé dans le dossier.</p>` : "")
-        + `<div class="e-mode"><button type="button" class="btn" data-a="toutbon" title="Met « Bon » sur tous les points pas encore remplis">✓ Tout en bon</button>${sens === "sortie" ? `<span class="petit" style="align-self:center">Les états et nombres repartent de l'entrée.</span>` : ""}</div>`
+        + `<div class="e-mode"><button type="button" class="btn" data-a="toutbon" title="Met « Bon » sur tous les points pas encore remplis">✓ Tout en bon</button><button type="button" class="btn" data-a="toutrien" title="Enlève l'état choisi sur tous les points (nombres, observations et photos restent)">✕ Tout décocher</button>${sens === "sortie" ? `<span class="petit" style="align-self:center">Les états et nombres repartent de l'entrée.</span>` : ""}</div>`
         + `<div class="e-l">${it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}, phs = (v.ph || []).map(id => st.pj.find(x => x.id === id)).filter(Boolean);
             return `<div class="e-i"><div class="e-n"><b>${esc(p.nom)}</b>${sens === "sortie" && (en.e || en.n) ? `<small>entrée : ${esc([en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · "))}</small>` : ""}</div>`
               + `<div class="e-c">${ETATS_EDL.map(e => `<button type="button" class="e-b e-${e[0]}${v.e === e[0] ? " on" : ""}" data-ei="${esc(p.id)}" data-e="${e[0]}">${e[1]}</button>`).join("")}${p.compte ? `<input type="text" inputmode="numeric" data-en="${esc(p.id)}" value="${esc(v.n)}" placeholder="Nb" aria-label="Nombre de ${esc(p.nom)}">` : ""}</div>`
@@ -717,11 +762,13 @@
         + (mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="e-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom de l'agent"></label><canvas class="sig" id="e-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>Le demandeur</span><input type="text" id="e-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom de la personne présente"></label><canvas class="sig" id="e-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
             : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-rempli</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
+        + `<div class="champ e-env"><label><input type="checkbox" id="e-envc"${envOn ? " checked" : ""}> Envoyer le document ${mode === "ecran" ? "signé" : "joint"} au signataire par e-mail</label><input type="email" id="e-mail" maxlength="120" value="${esc(envA)}" placeholder="adresse e-mail du signataire"></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">Valider et ranger dans le dossier</button>` : ""}</div>`;
       if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-ei]").forEach(b => b.onclick = () => { lire(); const v = items[b.dataset.ei]; v.e = v.e === b.dataset.e ? "" : b.dataset.e; box.querySelectorAll(`[data-ei="${b.dataset.ei}"]`).forEach(x => x.classList.toggle("on", x.dataset.e === v.e)); });
+      q('[data-a="toutrien"]').onclick = () => { lire(); it0.forEach(p => { items[p.id].e = ""; }); dessiner(); };
       q('[data-a="toutbon"]').onclick = () => { lire(); it0.forEach(p => { if (!items[p.id].e) items[p.id].e = "bon"; }); dessiner(); };
       box.querySelectorAll("[data-ep]").forEach(inp => inp.onchange = async () => {
         const id = inp.dataset.ep, fs = [...inp.files]; inp.value = ""; lire();
@@ -732,11 +779,11 @@
       box.querySelectorAll("[data-epx]").forEach(b => b.onclick = () => { lire(); const [id, pid] = b.dataset.epx.split("|"); items[id].ph = (items[id].ph || []).filter(x => x !== pid); const k = st.pj.findIndex(x => x.id === pid); if (k >= 0) st.pj.splice(k, 1); garder(false); dessiner(); });
       box.querySelectorAll("[data-cau]").forEach(b => b.onclick = () => { lire(); caution.decision = b.dataset.cau; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => (b.dataset.ef === "g" ? sigG : sigD).effacer());
-      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…"); imprimerPages(pagesEdl(donnees(true, { photos: await photos() }))); dire2(""); });
+      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…"); imprimerPages(pagesEdl(donnees(true, { photos: await photos(), logo: await logoEdl() }))); dire2(""); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
-      const sc = q("#e-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dessiner("⏳ Envoi…"); const p = await ctx.envoyerPj(fi2); if (!p) return dessiner("Envoi impossible.", "err"); E.pj = p.id; garder(true, "papier"); f.fermer(); ctx.apres(true); };
+      const sc = q("#e-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dessiner("⏳ Envoi…"); const p = await ctx.envoyerPj(fi2); if (!p) return dessiner("Envoi impossible.", "err"); E.pj = p.id; const env = envoi(); garder(true, "papier"); f.fermer(); ctx.apres(true, env); };
     }
     // Garde la saisie dans le dossier ; fait = état des lieux terminé (document rangé).
     function garder(fait, m) {
@@ -755,16 +802,24 @@
       lire();
       if (sigG.vide() || sigD.vide()) return dessiner("Les deux signatures sont nécessaires (commune et demandeur).", "err");
       if (!nomD) return dessiner("Indiquez le nom du demandeur présent.", "err");
+      if (envOn && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return dessiner("Adresse e-mail du signataire invalide (ou décochez l'envoi).", "err");
       const img = id => { const cv = q(id), i = new Image(); i.src = cv.toDataURL("image/png"); return new Promise(ok => { i.onload = () => ok(i); }); };
       const b = q('[data-a="ok"]'); b.disabled = true; dire2("⏳ Préparation du document signé…");
       try {
-        const imgs = { g: await img("#e-sg"), d: await img("#e-sd"), photos: await photos() };
+        const imgs = { g: await img("#e-sg"), d: await img("#e-sd"), photos: await photos(), logo: await logoEdl() };
         const pdf = await pdfDePages(pagesEdl(donnees(false, imgs)));
         const nom = (sens === "entree" ? "Etat des lieux entree " : "Etat des lieux sortie ") + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
         const p = await ctx.envoyerPj(new File([pdf], nom, { type: "application/pdf" }));
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
-        E.pj = p.id; garder(true, "ecran"); f.fermer(); ctx.apres(true);
+        E.pj = p.id; const env = envoi(); garder(true, "ecran"); f.fermer(); ctx.apres(true, env);
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
+    }
+    // Envoi au signataire demandé : noté dans le dossier, fait après l'enregistrement de la réservation.
+    function envoi() {
+      if (!envOn || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return null;
+      E.envoi = { a: envA, le: auj };
+      return { a: envA, pj: E.pj, objet: SENS_EDL[sens] + " — " + sa.nom + " — " + fr(deIso(ctx.jour), { day: "numeric", month: "long", year: "numeric" }),
+        message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sens].charAt(0).toLowerCase() + SENS_EDL[sens].slice(1) + " de la salle « " + sa.nom + " » du " + jourTxt + ", signé par les deux parties.\n\nCordialement,\n" + $("t-commune").textContent };
     }
     // Photos des points, chargées pour l'annexe du document (les HEIC, illisibles ici, sont laissées de côté).
     async function photos() {
@@ -781,7 +836,7 @@
   /* Réglage des points de l'état des lieux (☰ › Réglages de l'état des lieux). */
   function reglagesEdl() {
     const c0 = edlConf();
-    let l = c0.points.map(p => Object.assign({}, p)), tx = { intro: c0.intro, mention: c0.mention, mention_sortie: c0.mention_sortie };
+    let l = c0.points.map(p => Object.assign({}, p)), tx = { intro: c0.intro, mention: c0.mention, mention_sortie: c0.mention_sortie, logo: c0.logo };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     const lireR = () => {
       box.querySelectorAll("[data-pn]").forEach(e => { l[+e.dataset.pn].nom = e.value.trim(); });
@@ -793,14 +848,17 @@
       box.innerHTML = `<h2>État des lieux de la commune</h2><p class="sous">Points vérifiés à l'entrée (remise des clés) et à la sortie (retour des clés), et textes du document. Pour chaque point : « nombre » pour compter (chaises, clés…), « photos » pour pouvoir en prendre.</p>`
         + l.map((p, i) => `<div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Point vérifié"><label class="rg-d"><input type="checkbox" data-pc="${i}"${p.compte ? " checked" : ""}> nombre</label><label class="rg-d"><input type="checkbox" data-pp="${i}"${p.photo ? " checked" : ""}> photos</label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter un point</button>`
-        + `<label class="champ" style="margin-top:12px"><span>Texte en tête du document</span><textarea id="r-intro" maxlength="1500" rows="2">${esc(tx.intro)}</textarea></label>`
+        + `<div class="champ" style="margin-top:12px"><span>Logo de la commune (en haut à droite du document)</span><div class="r-logo">${tx.logo ? `<img src="${tx.logo}" alt="Logo">` : `<span class="petit">Aucun logo${P("logo") ? " : celui de l'appli sera utilisé" : ""}.</span>`}<label class="btn">🖼️ Choisir une image<input type="file" id="r-logo" accept="image/png,image/jpeg,image/webp" hidden></label>${tx.logo ? `<button type="button" class="lien" data-a="sanslogo">Retirer</button>` : ""}</div></div>`
+        + `<label class="champ"><span>Texte en tête du document</span><textarea id="r-intro" maxlength="1500" rows="2">${esc(tx.intro)}</textarea></label>`
         + `<label class="champ"><span>Mention avant les signatures — entrée</span><textarea id="r-mention" maxlength="1500" rows="3">${esc(tx.mention)}</textarea></label>`
         + `<label class="champ"><span>Mention avant les signatures — sortie</span><textarea id="r-mention_sortie" maxlength="1500" rows="2">${esc(tx.mention_sortie)}</textarea></label>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir au modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-px]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.px, 1); dessiner(); });
       q('[data-a="plus"]').onclick = () => { lireR(); l.push({ id: "e" + Date.now().toString(36), nom: "", compte: false, photo: false }); dessiner(); const e = box.querySelector(`[data-pn="${l.length - 1}"]`); if (e) e.focus(); };
-      q('[data-a="defaut"]').onclick = () => { l = EDL_DEFAUT.map(p => Object.assign({}, p)); tx = Object.assign({}, EDL_TEXTES); dessiner("Modèle de départ remis : enregistrez pour le garder."); };
+      const rl = q("#r-logo"); rl.onchange = async () => { const fi = rl.files[0]; rl.value = ""; if (!fi) return; lireR(); try { tx.logo = await logoReduit(fi); dessiner(); } catch (e) { dessiner(e.message, "err"); } };
+      const sl = q('[data-a="sanslogo"]'); if (sl) sl.onclick = () => { lireR(); tx.logo = ""; dessiner(); };
+      q('[data-a="defaut"]').onclick = () => { l = EDL_DEFAUT.map(p => Object.assign({}, p)); tx = Object.assign({}, EDL_TEXTES, { logo: tx.logo }); dessiner("Modèle de départ remis : enregistrez pour le garder."); };
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
         lireR(); l = l.filter(p => p.nom); if (!l.length) return dessiner("Gardez au moins un point.", "err");
@@ -937,6 +995,7 @@
         + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep"><option value="aucune">Une seule fois</option><option value="hebdo">Chaque semaine</option><option value="bihebdo">Toutes les deux semaines</option></select></label>`
         + `<label class="champ" id="l-frep"${st.repetition === "aucune" ? ' style="visibility:hidden"' : ""}><span>Jusqu'au</span><input type="date" id="f-frep" value="${esc(st.repetition_fin)}"></label></div>`
         + `<label class="champ"><span>Étape du dossier</span><select id="f-statut">${STATUTS.map(x => `<option value="${x[0]}"${x[0] === st.statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
+        + `<div class="e-coches" id="f-edlc"></div>`
         + `<details class="dos" id="f-dos" open></details>`
         + `<div class="champ"><span>Valorisation${st.repetition !== "aucune" ? " (par séance)" : ""}</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">Valeur locative (€)</span><input type="text" inputmode="decimal" id="f-val" value="${esc(st.valeur)}"></label>`
         + `<label class="champ" style="margin:0"><span class="petit">Montant facturé (€)</span><input type="text" inputmode="decimal" id="f-fac" value="${esc(st.facture)}"></label></div><div class="petit" id="f-valinfo"></div></div>`
@@ -1068,6 +1127,8 @@
     }
     /* ── Dossier : étapes, pièces à fournir, caution, clés ── */
     function majDos() {
+      const ec = q("#f-edlc"); if (ec) ec.innerHTML = ["entree", "sortie"].map(sn => { const x = ((st.dos || {}).edl || {})[sn] || {};
+        return `<label title="Se coche dès que l'état des lieux est fait"><input type="checkbox" disabled${x.fait ? " checked" : ""}> ${SENS_EDL[sn]}${x.fait ? ` <small>(${esc(fr(deIso(x.fait), { day: "numeric", month: "short" }))})</small>` : ""}</label>`; }).join("");
       const el = q("#f-dos"); if (!el) return;
       const e = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos), d = st.dos, c = d.caution || {}, k = d.cles || {}, ix = ETAPES.indexOf(st.statut);
       const fait = e.pieces.filter(p => p.ok).length, retirees = piecesListe().filter(p => (d.retirees || []).includes(p.id));
@@ -1084,7 +1145,7 @@
         + `<div class="dos-t">Caution</div><div class="dos-g"><label>Montant (€)<input type="text" inputmode="decimal" data-dc="montant" value="${esc(c.montant || "")}"></label><label>Reçue le<input type="date" data-dc="recue" value="${esc(c.recue || "")}"></label><label>Rendue le<input type="date" data-dc="rendue" value="${esc(c.rendue || "")}"></label><label>Encaissée le<input type="date" data-dc="encaissee" value="${esc(c.encaissee || "")}"></label></div>`
         + `<div class="dos-t">Clés</div><div class="dos-g"><label>Remises le<input type="date" data-dk="remises" value="${esc(k.remises || "")}"></label><label>À qui<input type="text" data-dk="a" maxlength="60" value="${esc(k.a || "")}"></label><label>Rendues le<input type="date" data-dk="rendues" value="${esc(k.rendues || "")}"></label></div>`
         + `<div class="dos-t">État des lieux</div><div class="e-ent">${["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj);
-            return `<div class="dp"><button type="button" class="btn e-ouv${x.fait ? " fait" : ""}" data-edl="${sn}">📝 ${sn === "entree" ? "Entrée (remise des clés)" : "Sortie (retour des clés)"}</button><span class="petit">${x.fait ? "✅ fait le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : " (signé à l'écran)") : Object.keys(x.items || {}).length ? "commencé" : "à faire"}</span>${doc ? `<button type="button" class="lien dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button>` : ""}</div>`; }).join("")}</div>`;
+            return `<div class="dp"><button type="button" class="btn e-ouv${x.fait ? " fait" : ""}" data-edl="${sn}">📝 ${sn === "entree" ? "Entrée (remise des clés)" : "Sortie (retour des clés)"}</button><span class="petit">${x.fait ? "✅ fait le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : " (signé à l'écran)") : Object.keys(x.items || {}).length ? "commencé" : "à faire"}</span>${doc ? `<button type="button" class="lien dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button><button type="button" class="lien dp-doc" data-dsend="${esc(doc.id)}" data-sn="${sn}">✉️ envoyer</button>` : ""}${x.envoi ? `<small class="petit">envoyé à ${esc(x.envoi.a)}</small>` : ""}</div>`; }).join("")}</div>`;
     }
     function brancherDos() {
       const el = q("#f-dos"); if (!el) return;
@@ -1095,11 +1156,18 @@
         const et = t.closest("[data-et]"); if (et) { st.statut = et.dataset.et; q("#f-statut").value = st.statut; lireF(); verifier(); return majDos(); }
         const x = t.closest("[data-dpx]"); if (x) { const id = x.dataset.dpx; if (x.dataset.extra) d().extra = (d().extra || []).filter(p => p.id !== id); else d().retirees = [...new Set((d().retirees || []).concat(id))]; if (d().pieces) delete d().pieces[id]; return majDos(); }
         const dv = t.closest("[data-dpv]"); if (dv) { const p = st.pj.find(x => x.id === dv.dataset.dpv); if (p) voirPj(p, dv); return; }
+        const ds = t.closest("[data-dsend]"); if (ds) { const p = st.pj.find(x => x.id === ds.dataset.dsend);
+          if (!r || !p || !pjListe(r).some(x => x.id === p.id)) return dire("Enregistrez d'abord la réservation pour envoyer ce document.", "err");
+          const fi = ficheChoisie(), sn = ds.dataset.sn;
+          return envoyerDocument({ resId: r.id, pj: p, a: ((d().edl || {})[sn] || {}).envoi ? d().edl[sn].envoi.a : (fi && fi.email) || "", objet: SENS_EDL[sn] + " — " + salle(st.salle).nom }); }
         const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
           return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
-            apres: fini => { if (fini) avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); if (fini) enregistrer(); } }); }
+            apres: async (fini, env) => { if (fini) avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); if (!fini) return;
+              const res = await enregistrer(); if (!res || !env) return;
+              try { await api("envoyer-doc", { reservation: res.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message }); toast("État des lieux envoyé à " + env.a + "."); }
+              catch (e) { toast("Envoi par e-mail impossible : " + e.message); } } }); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
-        if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
+        if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
         if (t.closest('[data-a="dpplus"]')) { const n = q("#f-dpn").value.trim(); if (!n) return q("#f-dpn").focus(); d().extra = (d().extra || []).concat({ id: "x" + Date.now().toString(36), nom: n.slice(0, 80), delai: 0 }); return majDos(); }
       });
       el.addEventListener("change", ev => {
@@ -1153,6 +1221,7 @@
         if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation);
         if (st.qui && !DATA.qui.includes(st.qui)) DATA.qui.push(st.qui);
         majTout(j.reservation); f.fermer(); REF = deIso(st.date); rendre(); toast(nv ? "Réservation enregistrée." : "Réservation modifiée.");
+        return j.reservation;
       } catch (e) { b.disabled = false; if (e.conflit) alerteSon(); dire(`<div class="conflit">${esc(e.message)}</div>`); }
     }
     async function supprimer(date) {
@@ -1299,6 +1368,12 @@
     const mm = e.target.closest("[data-mm]"), md = e.target.closest("[data-md]");
     if (mm) { MOIS = new Date(MOIS.getFullYear(), MOIS.getMonth() + Number(mm.dataset.mm), 1, 12); miniCal(); return; }
     if (md) { REF = deIso(md.dataset.md); ouvrirMini(false); charger(false); }
+  });
+  document.addEventListener("click", e => {
+    const b = e.target.closest("[data-gsend]"); if (!b) return;
+    const [rid, pid] = b.dataset.gsend.split("|"), res = (TOUT || []).concat(DATA.reservations).find(x => x.id === rid), p = res && pjListe(res).find(x => x.id === pid);
+    if (!p) return toast("Document introuvable.");
+    const fi = ficheDe(res); envoyerDocument({ resId: rid, pj: p, a: (fi && fi.email) || "" });
   });
   // Documents des pièces (Gantt, fiche du demandeur) : ouverture de la pièce jointe enregistrée.
   document.addEventListener("click", async e => {

@@ -87,6 +87,11 @@
       (window.__pjDemo = window.__pjDemo || {})[sha] = q.contenu64;
       return { ok: true, pj: { id: "pj-" + (n++), nom: q.nom, type: q.type || "", taille: Math.floor(String(q.contenu64 || "").length * 3 / 4), sha } };
     }
+    if (q.action === "envoyer-doc") {
+      if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(q.a || "")) return { ok: false, motif: "Adresse e-mail invalide." };
+      (window.__envois = window.__envois || []).push({ a: q.a, objet: q.objet, pj: q.pj });
+      return { ok: true, envoye: q.a };
+    }
     if (q.action === "pj-lire") {
       const r = RES.find(x => x.id === q.reservation); let l = []; try { l = JSON.parse((r && r.pj) || "[]"); } catch {}
       const p = l.find(x => x.id === q.pj), c = p && (window.__pjDemo || {})[p.sha];
