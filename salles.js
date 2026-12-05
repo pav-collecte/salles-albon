@@ -901,7 +901,7 @@
     pages.forEach((p, i) => {
       const k = p.getContext("2d"); k.textBaseline = "top";
       k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText(SENS_EDL[d.sens] + " · " + d.salle + " · " + d.date + " · page " + (i + 1) + "/" + pages.length, M, H - 62);
-      if (pages.length > 1) [["Commune", d.gest], ["Demandeur", d.dem]].forEach(([t, sg], j) => {
+      if (pages.length > 1 && i < pages.length - 1) [["Commune", d.gest], ["Demandeur", d.dem]].forEach(([t, sg], j) => {   // la dernière page porte la signature : pas de paraphe
         const x = W - M - 260 + j * 135, yy = H - 84;
         k.strokeStyle = "#999"; k.lineWidth = 1.2; k.strokeRect(x, yy, 125, 52);
         k.font = "13px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText("Paraphe " + t.toLowerCase(), x + 4, yy - 16);
