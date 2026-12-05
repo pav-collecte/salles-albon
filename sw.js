@@ -1,17 +1,29 @@
-/* Service worker de l'appli Salles : permet l'installation sur téléphone et ordinateur,
-   et ouvre la page même sans réseau. Réseau d'abord : une version diffusée arrive
-   au prochain chargement. Les appels au serveur (n8n, autre origine) ne passent pas ici. */
-const CACHE = "salles-v1";
-self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(["./", "./index.html", "./config.json"])).catch(() => {}).then(() => self.skipWaiting())); });
+/* Service worker de l'appli Salles : installation sur téléphone et ordinateur, et
+   ouverture sans réseau (état des lieux sur place, sans connexion).
+   Réseau d'abord, mais pas plus de 3 s : au-delà (réseau faible ou coupé), la copie
+   gardée sur l'appareil répond aussitôt. Les appels au serveur (n8n, autre origine)
+   ne passent pas ici : l'appli les met en attente elle-même. */
+const CACHE = "salles-v2";
+const BASE = ["./", "./index.html", "./config.json", "./version.json", "./salles.js", "./mock.js", "./avis.js", "./qr.js",
+  "./icon-192.png", "./icon-512.png", "./favicon.png", "./apple-touch-icon.png", "./manifest.webmanifest"];
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(BASE.map(u => c.add(new Request(u, { cache: "no-cache" })).catch(() => {})))).then(() => self.skipWaiting()));
+});
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+// Copie gardée : sans tenir compte de « ?v=… » (les scripts sont demandés avec le numéro de version).
+const garde = r => caches.match(r, { ignoreSearch: true }).then(rep => rep || (r.mode === "navigate" ? caches.match("./index.html") : undefined));
 self.addEventListener("fetch", e => {
-  const r = e.request;
-  if (r.method !== "GET" || new URL(r.url).origin !== self.location.origin) return;
-  e.respondWith(
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== "GET" || u.origin !== self.location.origin) return;
+  const cle = new Request(u.origin + u.pathname);   // une seule copie par fichier
+  e.respondWith(new Promise(ok => {
+    let fini = false;
+    const repondre = rep => { if (!fini && rep) { fini = true; ok(rep); } };
+    const t = setTimeout(() => garde(cle).then(rep => repondre(rep)), 3000);
     fetch(r.mode === "navigate" ? r.url : r, { cache: "no-cache" })
-      .then(rep => { const c = rep.clone(); caches.open(CACHE).then(x => x.put(r, c)).catch(() => {}); return rep; })
-      .catch(() => caches.match(r).then(rep => rep || caches.match("./index.html")))
-  );
+      .then(rep => { clearTimeout(t); if (rep.ok) { const c = rep.clone(); caches.open(CACHE).then(x => x.put(cle, c)).catch(() => {}); } repondre(rep); })
+      .catch(() => { clearTimeout(t); garde(cle).then(rep => repondre(rep || Response.error())); });
+  }));
 });

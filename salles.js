@@ -16,7 +16,7 @@
   const ecrire = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
 
   let CONF = {}, CODE = "", SESSION = null, DEMO = false, VERSION = "";
-  let DATA = { salles: [], reservations: [], qui: [], demandeurs: [] };
+  let DATA = { salles: [], reservations: [], qui: [], demandeurs: [] }, HORS_LIGNE = false;
   let VUE = lire("salles-vue") || "jour", ONG = "planning";
   /* Affichage (menu ☰) : « colonnes » = une colonne par salle (vue Jour) et liste en portrait (vue Semaine) ;
      « chevauchement » = toutes les salles sur la même colonne du jour, côte à côte quand les horaires se croisent. */
@@ -115,17 +115,96 @@
   }
   async function api(action, donnees) {
     const corps = Object.assign({ action, code: CODE, commune: (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "" }, donnees || {});
+    if (DEMO && window.__horsLigne) { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true; throw e; }   // essais hors ligne en démonstration
     if (DEMO) { const j = await window.PAV_SALLES_DEMO(corps); if (!j || !j.ok) { const e = new Error((j && j.motif) || "Refusé."); e.conflit = j && j.conflit; throw e; } return j; }
     const url = endpoint(); if (!url) throw new Error("Aucun serveur configuré pour les salles de cette commune.");
     let r;
-    try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }); }
-    catch { throw new Error("Réseau indisponible : réessayez dans un instant."); }
+    // Réponse attendue au plus 25 s (90 s pour un fichier) : au-delà, on considère le réseau comme absent.
+    const ab = new AbortController(), t0 = setTimeout(() => ab.abort(), action === "pj-ajouter" || action === "envoyer-doc" ? 90000 : 25000);
+    try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: ab.signal }); }
+    catch { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true; throw e; }
+    finally { clearTimeout(t0); }
     const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
     if (r.status === 401 || (r.status === 403 && j && /code|accès/i.test(j.motif || ""))) { const e = new Error((j && j.motif) || "Code refusé."); e.refus = true; throw e; }
     if (!j) throw new Error(r.status >= 500 ? "Le serveur a rencontré une erreur : réessayez plus tard." : "Réponse inattendue du serveur (" + r.status + ").");
     if (!j.ok) { const e = new Error(j.motif || "Refusé."); e.conflit = j.conflit; throw e; }
     return j;
   }
+
+  /* ── Hors ligne : enregistrements gardés sur l'appareil (IndexedDB), envoyés au retour du réseau ──
+     Sert surtout à l'état des lieux fait sur place sans connexion : photos, PDF signé, dossier et envoi par e-mail. */
+  const ATTENTE = (() => {
+    let db = null, liste = [], enCours = false, lance = false;
+    const ouvrir = () => db || (db = new Promise((ok, ko) => {
+      const r = indexedDB.open("pav-salles", 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("attente", { keyPath: "id" }); r.result.createObjectStore("fichiers", { keyPath: "id" }); };
+      r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+    }));
+    const tx = async (magasin, mode, f) => { const d = await ouvrir(); return new Promise((ok, ko) => {
+      const t = d.transaction(magasin, mode); let res; const q = f(t.objectStore(magasin)); if (q) q.onsuccess = () => { res = q.result; };
+      t.oncomplete = () => ok(res); t.onerror = () => ko(t.error); }); };
+    const tout = async () => { try { return ((await tx("attente", "readonly", s => s.getAll())) || []).filter(a => a.code === CODE); } catch { return []; } };
+    const versRes = a => Object.assign({}, a.st, { id: a.st.id || a.id, pj: JSON.stringify(a.st.pj || []), dossier: JSON.stringify(a.st.dos || {}), attente: true });
+    // Garde la réservation (et ses fichiers locaux) ; si elle était déjà en attente, la remplace.
+    async function ajouter(st, envoi) {
+      const anc = liste.find(a => (st.id && a.st.id === st.id) || a.id === st.id), id = anc ? anc.id : "att-" + Date.now().toString(36);
+      for (const p of st.pj.filter(p => p.local)) { const b = (st.locaux || {})[p.id]; if (b) await tx("fichiers", "readwrite", s => s.put({ id: p.id, blob: b, nom: p.nom, type: p.type })); }
+      const copie = JSON.parse(JSON.stringify(Object.assign({}, st, { locaux: undefined, apercus: undefined, id: st.id === id ? "" : st.id })));
+      const rec = { id, quand: new Date().toISOString(), code: CODE, st: copie, envoi: envoi || (anc && anc.envoi) || null };
+      await tx("attente", "readwrite", s => s.put(rec)); await appliquer(); return versRes(rec);
+    }
+    const fichier = async id => { try { const f = await tx("fichiers", "readonly", s => s.get(id)); return f && f.blob; } catch { return null; } };
+    // Les réservations en attente remplacent leur version chargée, pour que l'écran montre ce qui a été fait.
+    async function appliquer() {
+      liste = await tout();
+      for (const a of liste) { const r = versRes(a), i = DATA.reservations.findIndex(x => x.id === r.id); if (i >= 0) DATA.reservations[i] = r; else DATA.reservations.push(r); }
+      badge();
+    }
+    function badge() {
+      const b = $("b-attente"); if (!b) return;
+      b.hidden = !liste.length && !HORS_LIGNE;
+      b.textContent = liste.length ? "⏳ " + liste.length + " en attente" + (HORS_LIGNE ? " · hors ligne" : "") : "📴 Hors ligne";
+      b.classList.toggle("err", liste.some(a => a.erreur));
+      b.title = liste.length ? "Enregistré sur cet appareil, pas encore envoyé : touchez pour envoyer maintenant." : "Pas de réseau : vous pouvez continuer, l'envoi se fera au retour du réseau.";
+    }
+    async function synchroniser(auto) {
+      if (enCours || DEMO && window.__horsLigne) return; enCours = true;
+      let n = 0, err = "";
+      try {
+        for (const a of await tout()) {
+          if (auto && a.erreur) continue;
+          const st = a.st; let dj = JSON.stringify(st.dos || {});
+          for (const p of (st.pj || []).filter(p => p.local)) {
+            const f = await tx("fichiers", "readonly", s => s.get(p.id));
+            if (!f) { st.pj = st.pj.filter(x => x.id !== p.id); continue; }
+            const j = await api("pj-ajouter", await preparerPj(new File([f.blob], f.nom, { type: f.type })));
+            st.pj = st.pj.map(x => x.id === p.id ? j.pj : x); dj = dj.split(p.id).join(j.pj.id); if (a.envoi && a.envoi.pj === p.id) a.envoi.pj = j.pj.id;
+            st.dos = JSON.parse(dj); await tx("attente", "readwrite", s => s.put(a)); await tx("fichiers", "readwrite", s => s.delete(p.id));
+          }
+          st.dos = JSON.parse(dj); st.dossier = st.dos;
+          let j;
+          try { j = await api("reserver", { reservation: st }); }
+          catch (e) { if (e.reseau) throw e; a.erreur = e.message; await tx("attente", "readwrite", s => s.put(a)); err = "Pas envoyé (" + (st.qui || "réservation") + ") : " + e.message; continue; }
+          if (a.envoi) try { await api("envoyer-doc", Object.assign({ reservation: j.reservation.id }, a.envoi)); } catch (e) { err = "Envoi par e-mail impossible : " + e.message; }
+          await tx("attente", "readwrite", s => s.delete(a.id));
+          DATA.reservations = DATA.reservations.filter(x => x.id !== (st.id || a.id) && x.id !== j.reservation.id); DATA.reservations.push(j.reservation); majTout(j.reservation); n++;
+        }
+        if (n) { HORS_LIGNE = false; marquerReseau(); }
+      } catch (e) { if (e.reseau) { HORS_LIGNE = true; marquerReseau(); } else err = e.message; }
+      enCours = false; await appliquer(); rendre();
+      if (n) toast(n > 1 ? n + " enregistrements faits hors ligne sont envoyés." : "L'enregistrement fait hors ligne est envoyé.");
+      if (err) toast(err);
+    }
+    function demarrer() {
+      appliquer().then(() => { rendre(); if (liste.length) synchroniser(true); });
+      if (lance) return; lance = true;
+      addEventListener("online", () => synchroniser(true));
+      setInterval(() => { if (liste.length && !document.hidden) synchroniser(true); }, 60000);
+      const b = $("b-attente"); if (b) b.onclick = () => { liste.forEach(a => { delete a.erreur; }); Promise.all(liste.map(a => tx("attente", "readwrite", s => s.put(a)))).then(() => synchroniser(false)); };
+    }
+    return { ajouter, fichier, appliquer, synchroniser, demarrer, badge, enAttente: () => liste.length };
+  })();
+  function marquerReseau() { document.body.classList.toggle("hors-ligne", HORS_LIGNE); ATTENTE.badge(); }
 
   /* ── Code d'accès ── */
   function lireCodeAdresse() {
@@ -156,13 +235,18 @@
     CODE = String(code || "").trim().toUpperCase(); if (!CODE) return ecranCode();
     $("code-msg").textContent = "Vérification…"; $("code-msg").className = "msg";
     try {
-      const j = await api("session");
+      let j;
+      try { j = await api("session"); ecrire("pav-salles-session", JSON.stringify({ code: CODE, id: j.id, nom: j.nom || "", gestion: !!j.gestion })); }
+      catch (e) {   // sans réseau : la dernière session ouverte sur cet appareil avec ce code
+        const m = e.reseau && (() => { try { return JSON.parse(lire("pav-salles-session") || "null"); } catch { return null; } })();
+        if (!m || m.code !== CODE) throw e; j = m; HORS_LIGNE = true;
+      }
       SESSION = { id: j.id, nom: j.nom || "", gestion: !!j.gestion };
       ecrire("pav-salles-code", CODE); iosEcranAccueil();
       $("code-msg").textContent = "";
       $("ecran-code").hidden = true; $("ecran-salles").hidden = false; $("onglets").hidden = false; $("b-ajout").hidden = !SESSION.gestion;
       $("t-qui").textContent = (SESSION.id === "admin" ? "Administrateur commun" : SESSION.nom || "") + (SESSION.gestion ? " · gestion des salles" : " · consultation");
-      CHARGE = { du: "", au: "" }; ONG = "planning"; await charger(true);
+      CHARGE = { du: "", au: "" }; ONG = "planning"; await charger(true); ATTENTE.demarrer();
     } catch (e) {
       if (e.refus) { ecrire("pav-salles-code", null); CODE = ""; }
       ecranCode(); $("code-msg").textContent = e.message; $("code-msg").className = "msg err";
@@ -180,10 +264,21 @@
     try {
       const j = await api("lister", { du, au });
       DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {} }; TOUT_T = 0;
+      HORS_LIGNE = false; marquerReseau(); await ATTENTE.appliquer();   // les enregistrements en attente restent visibles
+      ecrire("pav-salles-donnees", JSON.stringify({ code: CODE, quand: new Date().toISOString(), du, au, data: DATA }));
       if (gestion() && !TOUT && !TOUT_P) setTimeout(() => toutes().catch(() => {}), 1200);   // préchargement : les fiches s'ouvrent ensuite sans attente
       if (SESSION) SESSION.gestion = !!j.gestion;
       CHARGE = { du, au }; rendre();
-    } catch (e) { if (e.refus) return ecranCode(e.message); toast(e.message); }
+    } catch (e) {
+      if (e.refus) return ecranCode(e.message);
+      if (e.reseau) {   // sans réseau : les dernières données chargées sur cet appareil
+        HORS_LIGNE = true; marquerReseau();
+        let g = null; try { g = JSON.parse(lire("pav-salles-donnees") || "null"); } catch {}
+        if (g && g.code === CODE && (!DATA.reservations.length || force)) { DATA = g.data; CHARGE = { du: g.du, au: g.au }; await ATTENTE.appliquer(); rendre();
+          return toast("Hors ligne : données du " + fr(new Date(g.quand), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + ". Vos enregistrements partiront au retour du réseau."); }
+      }
+      toast(e.message);
+    }
   }
 
   /* ── Rendu ── */
@@ -481,7 +576,7 @@
     lignes.push(ligne("Jour J", fr(deIso(J), { weekday: "short", day: "numeric", month: "short" }) + " · " + r.debut + "–" + r.fin, jalon(J, "gm-j", "Jour J : " + court(J)), "gr-j"));
     return `<div class="gantt2"><div class="gr gh"><div class="gn"></div><div class="gt">${ticks.map(t => `<span class="gtk" style="left:${x(t)}%">${esc(court(t))}</span>`).join("")}</div></div>`
       + `<div class="gcorps"><div class="gz"><i class="gauj" style="left:${x(auj)}%" title="Aujourd'hui"></i>${ticks.map(t => `<i class="gv" style="left:${x(t)}%"></i>`).join("")}</div>${lignes.join("")}</div>`
-      + `<div class="g-leg"><span><i class="gb gb-att"></i>à recevoir</span><span><i class="gb gb-ok"></i>fait</span><span><i class="gb gb-ret"></i>en retard</span><span><i class="gb gb-cours"></i>en cours</span><span><i class="gm gm-lim"></i>échéance</span><span><i class="gm gm-j"></i>jour J</span><span><i class="gauj"></i>aujourd'hui</span></div></div>`;
+      + `<div class="g-leg"><span><i class="gb gb-att"></i>à recevoir</span><span><i class="gb gb-ok"></i>fait</span><span><i class="gb gb-ret"></i>en retard</span><span><i class="gb gb-cours"></i>en cours</span><span><i class="gm gm-ok"></i>reçu / fait le</span><span><i class="gm gm-lim"></i>échéance</span><span><i class="gm gm-j"></i>jour J</span><span><i class="gauj"></i>aujourd'hui</span></div></div>`;
   }
   // Dans la fiche du demandeur : un dossier à la fois (le prochain par défaut), choisi par des pastilles.
   // Fiche du demandeur : tous les documents attendus, pièce par pièce, sur ses dossiers (à venir d'abord, puis les plus récents).
@@ -1041,11 +1136,16 @@
       try {
         const d = await preparerPj(fi);
         if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
-        const j = await api("pj-ajouter", d);
-        st.apercus[j.pj.id] = URL.createObjectURL(d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob());
-        st.pj.push(j.pj); pj = j.pj;
+        const blob = d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob();
+        try { const j = await api("pj-ajouter", d); pj = j.pj; }
+        catch (er) {   // sans réseau : fichier gardé sur l'appareil, envoyé avec la réservation au retour du réseau
+          if (!er.reseau) throw er;
+          pj = { id: "loc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nom: d.nom, type: d.type, taille: blob.size, local: true };
+          st.locaux = st.locaux || {}; st.locaux[pj.id] = blob; msg = "Hors ligne : « " + d.nom + " » est gardé sur l'appareil."; HORS_LIGNE = true; marquerReseau();
+        }
+        st.apercus[pj.id] = URL.createObjectURL(blob); st.pj.push(pj);
       } catch (er) { msg = er.message; }
-      st.envois--; lireF(); dessiner(); if (msg) dire(esc(msg), "err");
+      st.envois--; lireF(); dessiner(); if (msg) dire(esc(msg), pj ? "" : "err");
       return pj;
     }
     const pieceDuPj = id => { const ed = (st.dos || {}).edl || {};
@@ -1053,10 +1153,12 @@
       const e = Object.entries((st.dos || {}).pieces || {}).find(([, v]) => v && v.pj === id); if (!e) return ""; const pc = piecesListe().concat(st.dos.extra || []).find(x => x.id === e[0]); return pc ? pc.nom : ""; };
     async function urlPj(p) {
       if (st.apercus[p.id]) return st.apercus[p.id];
+      if (p.local) { const b = (st.locaux || {})[p.id] || await ATTENTE.fichier(p.id); if (!b) throw new Error("Fichier gardé sur un autre appareil."); return (st.apercus[p.id] = URL.createObjectURL(b)); }
       const j = await api("pj-lire", { reservation: r.id, pj: p.id }), bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
       return (st.apercus[p.id] = URL.createObjectURL(new Blob([oct], { type: j.type || p.type || "image/jpeg" })));
     }
     async function voirPj(p, b) {
+      if (p.local && !st.apercus[p.id]) try { await urlPj(p); } catch (e) { return dire(esc(e.message), "err"); }
       if (st.apercus[p.id]) return afficherPj(p, st.apercus[p.id], p.type || "", false);
       if (!r || !pjListe(r).some(x => x.id === p.id)) return;
       if (b) b.disabled = true; dire("Ouverture de « " + esc(p.nom) + " »…");
@@ -1163,7 +1265,7 @@
         const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
           return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
             apres: async (fini, env) => { if (fini) avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); if (!fini) return;
-              const res = await enregistrer(); if (!res || !env) return;
+              const res = await enregistrer(env); if (!res || !env || res.enAttente) return;
               try { await api("envoyer-doc", { reservation: res.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message }); toast("État des lieux envoyé à " + env.a + "."); }
               catch (e) { toast("Envoi par e-mail impossible : " + e.message); } } }); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
@@ -1208,7 +1310,7 @@
         }
       dernierConflit = ""; dire(""); return true;
     }
-    async function enregistrer() {
+    async function enregistrer(envoi) {
       lireF();
       if (!st.qui) { dire(`<div class="conflit">Indiquez pour qui est la réservation.</div>`); q("#f-qui").focus(); return; }
       if (!verifier()) return;
@@ -1216,7 +1318,18 @@
       try {
         st.dossier = st.dos;
         if (!saisi(st.valeur) && valeurAuto(st) > 0) st.valeur = String(Math.round(valeurAuto(st) * 100) / 100);   // on garde le prix du moment
-        const j = await api("reserver", { reservation: st });
+        let j;
+        try {
+          if (st.pj.some(p => p.local)) { const e = new Error("fichiers locaux"); e.reseau = true; throw e; }   // envoyés ensemble, dans l'ordre, par la file d'attente
+          j = await api("reserver", { reservation: st });
+        } catch (e) {
+          if (!e.reseau) throw e;
+          // Sans réseau : gardé sur l'appareil, envoyé au retour du réseau (fichiers, dossier, e-mail).
+          const loc = await ATTENTE.ajouter(st, envoi);
+          majTout(loc); f.fermer(); REF = deIso(st.date); rendre();
+          toast("Enregistré sur l'appareil : envoi automatique dès que le réseau revient."); if (!HORS_LIGNE) ATTENTE.synchroniser(true);
+          return Object.assign(loc, { enAttente: true });
+        }
         const i = DATA.reservations.findIndex(x => x.id === j.reservation.id);
         if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation);
         if (st.qui && !DATA.qui.includes(st.qui)) DATA.qui.push(st.qui);
