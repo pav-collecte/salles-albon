@@ -186,7 +186,7 @@
           try { j = await api("reserver", { reservation: st }); }
           catch (e) { if (e.reseau) throw e; a.erreur = e.message; await tx("attente", "readwrite", s => s.put(a)); err = "Pas envoyé (" + (st.qui || "réservation") + ") : " + e.message; continue; }
           if (a.envoi) try {
-            await api("envoyer-doc", { reservation: j.reservation.id, pj: a.envoi.pj, a: a.envoi.a, objet: a.envoi.objet, message: a.envoi.message });
+            await api("envoyer-doc", { reservation: j.reservation.id, pj: a.envoi.pj, a: a.envoi.a, objet: a.envoi.objet, message: a.envoi.message, couleur: a.envoi.couleur });
             if (a.envoi.sens) { st.dos.edl = st.dos.edl || {}; st.dos.edl[a.envoi.sens] = Object.assign({}, st.dos.edl[a.envoi.sens], { envoi: { a: a.envoi.a, le: iso(new Date()) } }); st.dossier = st.dos; j = await api("reserver", { reservation: Object.assign({}, st, { id: j.reservation.id }) }); }
           } catch (e) { err = "Envoi par e-mail impossible : " + e.message; }
           await tx("attente", "readwrite", s => s.delete(a.id));
@@ -720,8 +720,22 @@
     let q = .9, d = c.toDataURL("image/jpeg", q); while (d.length > 38000 && q > .4) { q -= .1; d = c.toDataURL("image/jpeg", q); }
     if (d.length > 38000) throw new Error("Logo trop lourd, même réduit."); return d;
   }
+  /* Modèle des courriels (☰ › Modèle des e-mails) : {document}, {salle}, {date}, {demandeur}, {commune} sont remplacés. */
+  const COURRIEL_DEFAUT = {
+    objet: "{document} — {salle} — {date}",
+    message: "Bonjour,\n\nVeuillez trouver ci-joint {document} pour la salle « {salle} » du {date}.\n\nNous restons à votre disposition pour toute question.\n\nCordialement,\nLa mairie de {commune}",
+  };
+  const courriel = () => { const c = (DATA.reglages || {}).courriel || {}; return { objet: saisi(c.objet) ? c.objet : COURRIEL_DEFAUT.objet, message: saisi(c.message) ? c.message : COURRIEL_DEFAUT.message }; };
+  const remplir = (t, v) => String(t).replace(/\{(document|salle|date|demandeur|commune)\}/g, (m, k) => k === "commune" ? nomCommune() : (v[k] || ""));
+  // Ce qu'il faut pour le modèle, à partir de la réservation et du document.
+  const varsCourriel = (res, pj, sn) => ({ titre: sn ? SENS_EDL[sn] : (pj.nom || "Document"), document: sn ? "l'" + SENS_EDL[sn].charAt(0).toLowerCase() + SENS_EDL[sn].slice(1) : "le document « " + pj.nom + " »",
+    salle: salle(res.salle).nom, demandeur: res.qui || "", date: res.date ? fr(deIso(res.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "" });
+  const majuscule = t => t.charAt(0).toUpperCase() + t.slice(1);
+  // Dans l'objet, {document} devient le titre court (« État des lieux d'entrée ») ; dans le message, la formule (« l'état des lieux d'entrée »).
+  function modeleEnvoi(v) { const c = courriel(); return { objet: majuscule(remplir(c.objet, Object.assign({}, v, { document: v.titre }))), message: remplir(c.message, v) }; }
   /* Envoi d'un document de la réservation par courriel (depuis la boîte de l'appli), avec l'objet et le message modifiables. */
   function envoyerDocument(o) {
+    if (o.vars && !o.message) { const m = modeleEnvoi(o.vars); o.objet = o.objet || m.objet; o.message = m.message; }
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     box.innerHTML = `<h2>✉️ Envoyer « ${esc(o.pj.nom)} »</h2><p class="sous">Le document part en pièce jointe, depuis la boîte de l'application.</p>`
       + `<label class="champ"><span>À</span><input type="email" id="v-a" maxlength="120" value="${esc(o.a || "")}" placeholder="adresse e-mail"></label>`
@@ -733,7 +747,7 @@
     q('[data-a="ok"]').onclick = async () => {
       const a = q("#v-a").value.trim(), m = q(".msg"); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(a)) { m.className = "msg err"; m.textContent = "Adresse e-mail invalide."; return; }
       const b = q('[data-a="ok"]'); b.disabled = true; m.className = "msg"; m.textContent = "⏳ Envoi…";
-      try { await api("envoyer-doc", { reservation: o.resId, pj: o.pj.id, a, objet: q("#v-o").value.trim(), message: q("#v-m").value.trim() }); f.fermer(); toast("Envoyé à " + a + "."); if (o.apres) o.apres(a); }
+      try { await api("envoyer-doc", { reservation: o.resId, pj: o.pj.id, a, objet: q("#v-o").value.trim(), message: q("#v-m").value.trim(), couleur: P("couleur") || "" }); f.fermer(); toast("Envoyé à " + a + "."); if (o.apres) o.apres(a); }
       catch (e) { b.disabled = false; m.className = "msg err"; m.textContent = e.message; }
     };
   }
@@ -954,8 +968,7 @@
     // Envoi au signataire demandé : fait après l'enregistrement ; noté (et l'état des lieux verrouillé) une fois parti.
     function envoi() {
       if (!envOn || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(envA)) return null;
-      return { sens, a: envA, pj: E.pj, objet: SENS_EDL[sens] + " — " + sa.nom + " — " + fr(deIso(ctx.jour), { day: "numeric", month: "long", year: "numeric" }),
-        message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sens].charAt(0).toLowerCase() + SENS_EDL[sens].slice(1) + " de la salle « " + sa.nom + " » du " + jourTxt + ", signé par les deux parties.\n\nCordialement,\nLa mairie de " + nomCommune() };
+      return Object.assign({ sens, a: envA, pj: E.pj, couleur: P("couleur") || "" }, modeleEnvoi(varsCourriel(Object.assign({}, st, { date: ctx.jour }), {}, sens)));
     }
     // Photos des points, chargées pour l'annexe du document (les HEIC, illisibles ici, sont laissées de côté).
     async function photos() {
@@ -970,6 +983,24 @@
     dessiner();
   }
   /* Réglage des points de l'état des lieux (☰ › Réglages de l'état des lieux). */
+  function reglagesCourriel() {
+    const c = courriel(), f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    box.innerHTML = `<h2>✉️ Modèle des e-mails</h2><p class="sous">Utilisé pour envoyer un document au demandeur (état des lieux, pièces…). Le message reste modifiable à chaque envoi. L'e-mail part avec le logo de la commune (réglages de l'état des lieux).</p>`
+      + `<p class="petit">Mots remplacés automatiquement : <b>{document}</b> (ex. « l'état des lieux d'entrée »), <b>{salle}</b>, <b>{date}</b>, <b>{demandeur}</b>, <b>{commune}</b>.</p>`
+      + `<label class="champ"><span>Objet</span><input type="text" id="c-o" maxlength="150" value="${esc(c.objet)}"></label>`
+      + `<label class="champ"><span>Message</span><textarea id="c-m" maxlength="3000" rows="9">${esc(c.message)}</textarea></label>`
+      + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="defaut">Modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+    const ta = q("#c-m"), grandir = () => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; }; ta.addEventListener("input", grandir); setTimeout(grandir, 0);
+    q('[data-a="x"]').onclick = f.fermer;
+    q('[data-a="defaut"]').onclick = () => { q("#c-o").value = COURRIEL_DEFAUT.objet; ta.value = COURRIEL_DEFAUT.message; grandir(); };
+    q('[data-a="ok"]').onclick = async () => {
+      const m = q(".msg");
+      try { const j = await api("reglages-dossier", { courriel: { objet: q("#c-o").value.trim(), message: ta.value.trim() }, pieces: piecesListe() });
+        if (!j.courriel) { m.className = "msg err"; m.textContent = "Le serveur n'est pas encore à jour : réessayez un peu plus tard."; return; }
+        DATA.reglages = Object.assign({}, DATA.reglages, { courriel: j.courriel }); f.fermer(); toast("Modèle des e-mails enregistré."); }
+      catch (e) { m.className = "msg err"; m.textContent = e.message; }
+    };
+  }
   function reglagesEdl() {
     const c0 = edlConf();
     let l = c0.points.map(p => Object.assign({}, p)), tx = { intro: c0.intro, mention: c0.mention, mention_sortie: c0.mention_sortie, logo: c0.logo };
@@ -1313,16 +1344,14 @@
         const ds = t.closest("[data-dsend]"); if (ds) { const p = st.pj.find(x => x.id === ds.dataset.dsend);
           if (!r || !p || !pjListe(r).some(x => x.id === p.id)) return dire("Enregistrez d'abord la réservation pour envoyer ce document.", "err");
           const fi = ficheChoisie(), sn = ds.dataset.sn;
-          const jr = fr(deIso((pre && pre.date) || st.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-          return envoyerDocument({ resId: r.id, pj: p, a: ((d().edl || {})[sn] || {}).envoi ? d().edl[sn].envoi.a : (fi && fi.email) || "", objet: SENS_EDL[sn] + " — " + salle(st.salle).nom,
-            message: "Bonjour,\n\nVeuillez trouver ci-joint l'" + SENS_EDL[sn].charAt(0).toLowerCase() + SENS_EDL[sn].slice(1) + " de la salle « " + salle(st.salle).nom + " » du " + jr + ".\n\nCordialement,\nLa mairie de " + nomCommune(),
-            apres: a => noterEnvoi(sn, a, r.id) }); }
+          return envoyerDocument({ resId: r.id, pj: p, a: ((d().edl || {})[sn] || {}).envoi ? d().edl[sn].envoi.a : (fi && fi.email) || "",
+            vars: varsCourriel(Object.assign({}, st, { date: (pre && pre.date) || st.date }), p, sn), apres: a => noterEnvoi(sn, a, r.id) }); }
         const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
           if (((d().edl || {})[sn] || {}).envoi) return dire("Cet état des lieux a été envoyé au demandeur : il est verrouillé.", "err");
           return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
             apres: async (fini, env) => { if (fini) avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); if (!fini) return;
               const res = await enregistrer(env); if (!res || !env || res.enAttente) return;
-              try { await api("envoyer-doc", { reservation: res.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message }); await noterEnvoi(sn, env.a, res.id); toast("État des lieux envoyé à " + env.a + " : il est maintenant verrouillé."); }
+              try { await api("envoyer-doc", { reservation: res.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur }); await noterEnvoi(sn, env.a, res.id); toast("État des lieux envoyé à " + env.a + " : il est maintenant verrouillé."); }
               catch (e) { toast("Envoi par e-mail impossible : " + e.message); } } }); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
         if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
@@ -1452,7 +1481,7 @@
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + `<div class="theme-ch" role="group" aria-label="Affichage du planning"><span>Planning</span>${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble (chevauchement)"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div>`
-      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages du dossier (pièces à fournir)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button>` : "")
+      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages du dossier (pièces à fournir)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button><button type="button" class="btn" data-m="courriel">✉️ Modèle des e-mails</button>` : "")
       + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
@@ -1481,6 +1510,7 @@
     box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
     const bp = box.querySelector('[data-m="pieces"]'); if (bp) bp.onclick = () => { f.fermer(); reglagesDossier(); };
     const be = box.querySelector('[data-m="edl"]'); if (be) be.onclick = () => { f.fermer(); reglagesEdl(); };
+    const bc = box.querySelector('[data-m="courriel"]'); if (bc) bc.onclick = () => { f.fermer(); reglagesCourriel(); };
     box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-salles-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisissez un code d'accès pour revenir."); };
   }
   function monCode() {
@@ -1542,7 +1572,8 @@
     const b = e.target.closest("[data-gsend]"); if (!b) return;
     const [rid, pid] = b.dataset.gsend.split("|"), res = (TOUT || []).concat(DATA.reservations).find(x => x.id === rid), p = res && pjListe(res).find(x => x.id === pid);
     if (!p) return toast("Document introuvable.");
-    const fi = ficheDe(res); envoyerDocument({ resId: rid, pj: p, a: (fi && fi.email) || "" });
+    const fi = ficheDe(res), dos = lireDossier(res), sn = ["entree", "sortie"].find(k => ((dos.edl || {})[k] || {}).pj === pid);
+    envoyerDocument({ resId: rid, pj: p, a: (fi && fi.email) || "", vars: varsCourriel(res, p, sn) });
   });
   // Documents des pièces (Gantt, fiche du demandeur) : ouverture de la pièce jointe enregistrée.
   document.addEventListener("click", async e => {

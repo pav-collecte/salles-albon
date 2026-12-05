@@ -43,7 +43,7 @@
     if (r.qui === "Gym volontaire") r.cree_le = j(-80) + "T10:00";
   });
   let SAL = SALLES.map(s => Object.assign({}, s, { tarif_heure: TARIFS[s.id][0], tarif_journee: TARIFS[s.id][1] })), n = 100;
-  let REG = null, REG_EDL = null;
+  let REG = null, REG_EDL = null, REG_COUR = null;
   let DEM = [
     { id: "dem-gym", nom: "Gym volontaire", type: "association", contact: "Mme Durand (présidente)", telephone: "06 11 22 33 44", email: "gym@exemple.fr", adresse: "", rna: "W261000123", assurance_fin: j(20), notes: "" },
     { id: "dem-danse", nom: "Pôle danse", type: "association", contact: "M. Roux", telephone: "", email: "", adresse: "", rna: "", assurance_fin: "", notes: "" },
@@ -69,7 +69,7 @@
     const gestion = q.code === "DEMO-GESTION";
     if (q.code !== "DEMO-GESTION" && q.code !== "DEMO-LECTURE") return { ok: false, motif: "Code inconnu. En démonstration : DEMO-GESTION ou DEMO-LECTURE." };
     if (q.action === "session") return { ok: true, id: q.code, nom: gestion ? "Gestionnaire des salles" : "Élu (consultation)", gestion };
-    if (q.action === "lister") return { ok: true, gestion, salles: SAL, demandeurs: gestion ? DEM : [], reglages: gestion ? { pieces: REG, edl: REG_EDL } : {}, reservations: RES.filter(r => r.supprime !== "oui"), qui: [...new Set(RES.map(r => r.qui))].sort() };
+    if (q.action === "lister") return { ok: true, gestion, salles: SAL, demandeurs: gestion ? DEM : [], reglages: gestion ? { pieces: REG, edl: REG_EDL, courriel: REG_COUR } : {}, reservations: RES.filter(r => r.supprime !== "oui"), qui: [...new Set(RES.map(r => r.qui))].sort() };
     if (!gestion) return { ok: false, motif: "Votre accès aux salles est en consultation seulement." };
     if (q.action === "reserver") {
       const r = Object.assign({}, q.reservation);
@@ -103,7 +103,7 @@
       if (q.date) r.exceptions = [r.exceptions, q.date].filter(Boolean).join(","); else r.supprime = "oui";
       return { ok: true };
     }
-    if (q.action === "reglages-dossier") { if (q.edl) { REG_EDL = Array.isArray(q.edl) ? { points: q.edl } : q.edl; return { ok: true, edl: REG_EDL }; } REG = q.pieces; return { ok: true, pieces: REG }; }
+    if (q.action === "reglages-dossier") { if (q.courriel) { REG_COUR = q.courriel; return { ok: true, courriel: q.courriel }; } if (q.edl) { REG_EDL = Array.isArray(q.edl) ? { points: q.edl } : q.edl; return { ok: true, edl: REG_EDL }; } REG = q.pieces; return { ok: true, pieces: REG }; }
     if (q.action === "demandeur") {
       const d = q.demandeur || {};
       if (d.supprimer) { DEM = DEM.filter(x => x.id !== d.id); return { ok: true }; }
