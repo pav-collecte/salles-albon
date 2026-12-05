@@ -198,7 +198,7 @@
           try { j = await api("reserver", { reservation: st }); }
           catch (e) { if (e.reseau) throw e; a.erreur = e.message; await tx("attente", "readwrite", s => s.put(a)); err = "Pas envoyé (" + (st.qui || "réservation") + ") : " + e.message; continue; }
           if (a.envoi) try {
-            await api("envoyer-doc", { reservation: j.reservation.id, pj: a.envoi.pj, a: a.envoi.a, objet: a.envoi.objet, message: a.envoi.message, couleur: a.envoi.couleur });
+            await api("envoyer-doc", { reservation: j.reservation.id, pj: a.envoi.pj, a: a.envoi.a, objet: a.envoi.objet, message: a.envoi.message, couleur: a.envoi.couleur, logo: await logoData() });
             if (a.envoi.sens) { st.dos.edl = st.dos.edl || {}; st.dos.edl[a.envoi.sens] = Object.assign({}, st.dos.edl[a.envoi.sens], { envoi: { a: a.envoi.a, le: iso(new Date()) } }); st.dossier = st.dos; j = await api("reserver", { reservation: Object.assign({}, st, { id: j.reservation.id }) }); }
           } catch (e) { err = "Envoi par e-mail impossible : " + e.message; }
           await tx("attente", "readwrite", s => s.delete(a.id));
@@ -782,12 +782,24 @@
 
   // Logo de la commune (réglages de l'appli), chargé une fois ; laissé de côté s'il ne peut pas être dessiné.
   const LOGOS = {};
-  const logoEdl = () => { const u = edlConf().logo || P("logo") || (CONF.commune || {}).logo || ""; return LOGOS[u] || (LOGOS[u] = new Promise(ok => {
+  // Logo : celui des réglages de l'état des lieux, sinon celui de l'appli, sinon celui du site de collecte de la commune (Tournée PAV).
+  // (salles.commune.fr → collecte.commune.fr, sinon l'adresse GitHub du site de collecte)
+  const logoCollecte = () => { if (DEMO || !CONF.commune || !CONF.commune.id) return [];
+    const h = location.hostname, l = []; if (/^salles\./.test(h)) l.push("https://" + h.replace(/^salles\./, "collecte.") + "/logo.png");
+    return l.concat("https://pav-collecte.github.io/pav-" + encodeURIComponent(CONF.commune.id) + "/logo.png"); };
+  const chargerLogo = u => new Promise(ok => {
     if (!u) return ok(null);
     const i = new Image(); i.crossOrigin = "anonymous";
     i.onload = () => { try { const c = document.createElement("canvas"); c.width = c.height = 2; c.getContext("2d").drawImage(i, 0, 0, 2, 2); c.toDataURL(); ok(i); } catch { ok(null); } };
     i.onerror = () => ok(null); i.src = u;
-  })); };
+  });
+  const logoEdl = () => { const l = [edlConf().logo || P("logo") || (CONF.commune || {}).logo].filter(Boolean).concat(logoCollecte()), cle = l.join("|");
+    return LOGOS[cle] || (LOGOS[cle] = (async () => { for (const u of l) { const i = await chargerLogo(u); if (i) return i; } return null; })()); };
+  // Logo en petite image intégrée (pour l'en-tête du courriel quand aucun logo n'est réglé côté serveur).
+  let LOGO_DATA = null;
+  const logoData = () => LOGO_DATA || (LOGO_DATA = logoEdl().then(i => { if (!i) return ""; try {
+    const k = Math.min(1, 240 / Math.max(i.width, i.height)), c = document.createElement("canvas"); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL("image/jpeg", .85); } catch { return ""; } }));
   // Logo choisi dans les réglages : réduit (240 px) pour tenir dans le classeur.
   async function logoReduit(fichier) {
     const url = URL.createObjectURL(fichier), i = new Image(); i.src = url; await i.decode();
@@ -823,7 +835,7 @@
     q('[data-a="ok"]').onclick = async () => {
       const a = q("#v-a").value.trim(), m = q(".msg"); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(a)) { m.className = "msg err"; m.textContent = "Adresse e-mail invalide."; return; }
       const b = q('[data-a="ok"]'); b.disabled = true; m.className = "msg"; m.textContent = "⏳ Envoi…";
-      try { await api("envoyer-doc", { reservation: o.resId, pj: o.pj.id, a, objet: q("#v-o").value.trim(), message: q("#v-m").value.trim(), couleur: P("couleur") || "" }); f.fermer(); toast("Envoyé à " + a + "."); if (o.apres) o.apres(a); }
+      try { await api("envoyer-doc", { reservation: o.resId, pj: o.pj.id, a, objet: q("#v-o").value.trim(), message: q("#v-m").value.trim(), couleur: P("couleur") || "", logo: await logoData() }); f.fermer(); toast("Envoyé à " + a + "."); if (o.apres) o.apres(a); }
       catch (e) { b.disabled = false; m.className = "msg err"; m.textContent = e.message; }
     };
   }
@@ -865,13 +877,7 @@
     place(130); police(24, true); g.fillText("Observations générales", M, y); y += 36;
     if (d.obs) y += texte(d.obs, M, W - 2 * M, 22) + 10; else { g.strokeStyle = "#bbb"; for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(M, y + 34); g.lineTo(W - M, y + 34); g.stroke(); y += 40; } }
     if (d.caution) { y += 10; place(80); y += texte(d.caution, M, W - 2 * M, 22, true) + 10; }
-    // Signatures
-    y += 14; place(d.mention ? 330 : 270);
-    if (d.mention) y += texte(d.mention, M, W - 2 * M, 21, false, "#222") + 14;
-    y += texte("Fait le " + d.faitLe + (d.papier ? "" : ", signé sur l'écran") + ".", M, W - 2 * M, 22) + 16;
-    const bloc = (x, titre, s) => { police(22, true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(20); g.fillText(s.nom || "Nom : ____________________", x, y + 32); g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + 60, 440, 151); if (s.img) g.drawImage(s.img, x + 4, y + 64, 432, 143); };
-    bloc(M, "Pour la commune", d.gest); bloc(W / 2 + 10, "Le demandeur", d.dem);
-    // Annexe : les photos, deux par ligne, avec le point concerné.
+    // Annexe photos d'abord (à partir de la page 2), deux par ligne avec le point concerné ; la signature vient ensuite, à la fin du document.
     if ((d.photos || []).length) {
       page(); y += texte("Photos — " + SENS_EDL[d.sens].toLowerCase(), M, W - 2 * M, 34, true) + 14;
       const lw = (W - 2 * M - 30) / 2, lh = lw * .75;
@@ -881,7 +887,14 @@
         g.fillStyle = "#f2f2f2"; g.fillRect(x, y, lw, lh); g.drawImage(ph.img, x + (lw - w) / 2, y + (lh - h) / 2, w, h);
         police(20, true); g.fillStyle = "#111"; g.fillText(ph.nom, x, y + lh + 10);
       });
+      y += lh + 70;
     }
+    // Signatures, en fin de document
+    y += 14; place(d.mention ? 330 : 270);
+    if (d.mention) y += texte(d.mention, M, W - 2 * M, 21, false, "#222") + 14;
+    y += texte("Fait le " + d.faitLe + (d.papier ? "" : ", signé sur l'écran") + ".", M, W - 2 * M, 22) + 16;
+    const bloc = (x, titre, s) => { police(22, true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(20); g.fillText(s.nom || "Nom : ____________________", x, y + 32); g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + 60, 440, 151); if (s.img) g.drawImage(s.img, x + 4, y + 64, 432, 143); };
+    bloc(M, "Pour la commune", d.gest); bloc(W / 2 + 10, "Le demandeur", d.dem);
     // Sur chaque page : pied (document, page n/N) et paraphes des deux parties (signatures en petit, ou cases à parapher sur papier) ;
     // à partir de la 2e page, rappel en tête avec le logo de la commune.
     pages.forEach((p, i) => {
@@ -1122,7 +1135,7 @@
       box.innerHTML = `<h2>État des lieux de la commune</h2><p class="sous">Points vérifiés à l'entrée (remise des clés) et à la sortie (retour des clés), et textes du document. Pour chaque point : « nombre » pour compter (chaises, clés…), « photos » pour pouvoir en prendre.</p>`
         + l.map((p, i) => `<div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Point vérifié"><label class="rg-d"><input type="checkbox" data-pc="${i}"${p.compte ? " checked" : ""}> nombre</label><label class="rg-d"><input type="checkbox" data-pp="${i}"${p.photo ? " checked" : ""}> photos</label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter un point</button>`
-        + `<div class="champ" style="margin-top:12px"><span>Logo de la commune (en haut à droite du document)</span><div class="r-logo">${tx.logo ? `<img src="${tx.logo}" alt="Logo">` : `<span class="petit">Aucun logo${P("logo") ? " : celui de l'appli sera utilisé" : ""}.</span>`}<label class="btn">🖼️ Choisir une image<input type="file" id="r-logo" accept="image/png,image/jpeg,image/webp" hidden></label>${tx.logo ? `<button type="button" class="lien" data-a="sanslogo">Retirer</button>` : ""}</div></div>`
+        + `<div class="champ" style="margin-top:12px"><span>Logo de la commune (en haut à droite du document)</span><div class="r-logo">${tx.logo ? `<img src="${tx.logo}" alt="Logo">` : `<span class="petit">Aucun logo choisi ici : celui de la commune (appli ou site de collecte) est utilisé s'il existe.</span>`}<label class="btn">🖼️ Choisir une image<input type="file" id="r-logo" accept="image/png,image/jpeg,image/webp" hidden></label>${tx.logo ? `<button type="button" class="lien" data-a="sanslogo">Retirer</button>` : ""}</div></div>`
         + `<label class="champ"><span>Texte en tête du document</span><textarea id="r-intro" maxlength="1500" rows="2">${esc(tx.intro)}</textarea></label>`
         + `<label class="champ"><span>Mention avant les signatures — entrée</span><textarea id="r-mention" maxlength="1500" rows="3">${esc(tx.mention)}</textarea></label>`
         + `<label class="champ"><span>Mention avant les signatures — sortie</span><textarea id="r-mention_sortie" maxlength="1500" rows="2">${esc(tx.mention_sortie)}</textarea></label>`
@@ -1466,7 +1479,7 @@
             sauver: async () => { avancer(sn === "entree" ? "cles_remises" : "terminee"); majDos(); return await enregistrer(null, true); },
             envoyer: async env => {
               if (st.pj.some(p => p.local) || String(st.id).startsWith("att-")) { const loc = await ATTENTE.ajouter(st, env); majTout(loc); return { enAttente: true }; }
-              await api("envoyer-doc", { reservation: st.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur });
+              await api("envoyer-doc", { reservation: st.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur, logo: await logoData() });
               await noterEnvoi(sn, env.a, st.id); return { ok: true };
             } }); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
