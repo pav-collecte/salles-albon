@@ -33,7 +33,7 @@
     + ".pav-avis-tab.discret .ic{font-size:19px}"
     + ".pav-avis-tab{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}"
     + ".pav-avis-tab{transition:padding .5s ease,font-size .5s ease,opacity .5s ease}"
-    + ".pav-avis-tab.mini{padding:12px 7px;font-size:0;letter-spacing:0;border-radius:12px 0 0 12px;opacity:.85}.pav-avis-tab.mini .ic{font-size:20px;margin:0}"
+    + ".pav-avis-tab.mini{padding:12px 7px;font-size:0;letter-spacing:0;border-radius:12px 0 0 12px;opacity:.85}.pav-avis-tab.mini .ic{font-size:20px;margin:0}.pav-avis-tab.mini .lb{display:none}"
     + ".pav-avis-tab.glisse{opacity:.7;transition:none;animation:none}"
     + ".pav-avis .reduire{display:block;margin:10px auto 0;background:none;border:0;color:#5d6a66;font:13px system-ui,sans-serif;text-decoration:underline;cursor:pointer}"
     + "@keyframes pavAvisPulse{0%,100%{box-shadow:-4px 4px 18px rgba(0,0,0,.28)}50%{box-shadow:-4px 4px 18px rgba(0,0,0,.28),0 0 0 10px rgba(224,138,0,.28)}}"
@@ -66,7 +66,7 @@
 
   var tab = document.createElement("button");
   tab.type = "button"; tab.className = "pav-avis-tab" + (dejaEnvoye ? " discret" : "");
-  tab.innerHTML = '<span class="ic" aria-hidden="true">💡</span>' + (dejaEnvoye ? "Votre avis" : "Donnez votre avis");
+  tab.innerHTML = '<span class="ic" aria-hidden="true">💡</span><span class="lb">' + (dejaEnvoye ? "Votre avis" : "Donnez votre avis") + '</span>';
   tab.setAttribute("aria-label", "Donner votre avis ou une idée");
   tab.title = "Glisser vers le haut ou le bas pour déplacer · vers la droite pour réduire";
   document.body.appendChild(tab);
@@ -84,7 +84,7 @@
   };
   var AVEC_AIDE = !!AIDE[PAGE] && !VIA_ENCART;
   if ((PAGE === "agenda" || PAGE === "salles") && !VIA_ENCART) {
-    tab.innerHTML = '<span class="ic" aria-hidden="true">💡</span>Aide et avis';
+    tab.innerHTML = '<span class="ic" aria-hidden="true">💡</span><span class="lb">Aide et avis</span>';
     tab.setAttribute("aria-label", PAGE === "salles" ? "Aide sur les salles, ou donner votre avis" : "Aide sur l'agenda, ou donner votre avis");
   }
   /* Appli de tournée : l'onglet n'apparaît qu'une fois l'agent rodé, après un certain nombre de
@@ -95,7 +95,7 @@
     try { var cfgA = JSON.parse(lire("pav-config") || "null"); var vA = cfgA && cfgA.avis && Number(cfgA.avis.apresEnvois); if (vA >= 0 && isFinite(vA)) seuilAvis = vA; } catch (e) {}
     CACHE = (Number(lire("pav-envois-total")) || 0) < seuilAvis;
     /* L'onglet sert aussi d'aide (chatbot limité à l'appli) : toujours visible en tournée. */
-    tab.innerHTML = '<span class="ic" aria-hidden="true">💡</span>' + (CACHE ? "Besoin d'aide ?" : "Aide et avis");
+    tab.innerHTML = '<span class="ic" aria-hidden="true">💡</span><span class="lb">' + (CACHE ? "Besoin d'aide ?" : "Aide et avis") + '</span>';
     tab.setAttribute("aria-label", CACHE ? "Aide sur l'application" : "Aide sur l'application, ou donner votre avis");
   }
   /* L'onglet se déplace (glisser vers le haut / le bas) et se réduit (glisser vers la droite ;
@@ -198,7 +198,7 @@
         .then(function (r) { return r.json().catch(function () { return { ok: r.ok }; }); })
         .then(function (j) {
           if (!j.ok) throw new Error(j.motif || "Envoi impossible pour le moment.");
-          ecrire(CLE, String(Date.now())); tab.classList.add("discret"); tab.innerHTML = '<span class="ic" aria-hidden="true">💡</span>Votre avis';
+          ecrire(CLE, String(Date.now())); tab.classList.add("discret"); tab.innerHTML = '<span class="ic" aria-hidden="true">💡</span><span class="lb">Votre avis</span>';
           f.innerHTML = '<h3>Merci !</h3><p>Votre avis a bien été transmis à l\'équipe du projet.</p><div class="act"><button type="button" class="ok">Fermer</button></div>';
           f.querySelector(".ok").addEventListener("click", fermer); notes = {};
         })
