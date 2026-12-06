@@ -119,7 +119,9 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .mois .j:hover { outline: 2px solid color-mix(in srgb, var(--brand) 40%, transparent); outline-offset: -2px; }
 .ev { display: block; width: 100%; text-align: left; appearance: none; border: 0; border-left: 4px solid var(--c, var(--brand)); background: color-mix(in srgb, var(--c, var(--brand)) 14%, var(--surface));
   border-radius: 5px; padding: 1px 5px; font-size: .78rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
-.ev.opt { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.5) 0 5px, transparent 5px 10px); }
+.ev.opt { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c, var(--brand)) 12%, var(--surface)) 0 5px, var(--surface) 5px 10px); border-left-style: dashed; outline: 1.5px dashed var(--c, var(--brand)); outline-offset: -1.5px; }
+/* « ? » des options et demandes (pas encore confirmées) */
+.q-opt { display: inline-flex; align-items: center; justify-content: center; min-width: 1.35em; height: 1.35em; margin-right: 5px; border-radius: 50%; background: #FFC53D; color: #241B00; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; font-size: .9em; font-weight: 800; font-style: normal; line-height: 1; vertical-align: 1px; flex: none; box-shadow: 0 0 0 1.5px #fff; }
 #vue .mois { margin-bottom: 8px; }
 .ev b { font-weight: 600; font-family: var(--font-mono); font-size: .72rem; margin-right: 3px; }
 .plus { font-size: .75rem; color: var(--muted); padding-left: 4px; }
@@ -127,7 +129,8 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
   .mois .j { min-height: 64px; }
   .mois .j .jpj { display: block; }
   .mois .ev { font-size: 0; padding: 0; height: 6px; border-left-width: 0; background: var(--c, var(--brand)); border-radius: 3px; pointer-events: none; }
-  .mois .ev b { display: none; }
+  .mois .ev b, .mois .ev .q-opt { display: none; }
+  .mois .ev.opt { background: repeating-linear-gradient(90deg, var(--c, var(--brand)) 0 5px, transparent 5px 9px); outline: 0; border: 0; height: 6px; }
 }
 
 /* ── Vues jour, semaine, liste ── */
@@ -168,6 +171,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .ligne .h { font: 500 .85rem var(--font-mono); color: var(--muted); padding-top: 2px; }
 .ligne .c { border-left: 4px solid var(--c, var(--brand)); padding-left: 9px; min-width: 0; }
 .ligne .c b { display: block; font-weight: 600; }
+.ligne .c.opt { border-left-style: dashed; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c, var(--brand)) 10%, transparent) 0 6px, transparent 6px 12px); border-radius: 0 6px 6px 0; }
 .ligne .c small { display: block; color: var(--muted); font-size: .84rem; }
 .ligne .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
 .ligne .tags .chip { font-size: .75rem; padding: 1px 8px 1px 5px; }
@@ -304,7 +308,7 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .col.lect { cursor: default; }
 .resa { position: absolute; left: 3px; right: 3px; border: 0; border-radius: 8px; padding: 4px 6px; color: #fff; font-size: .78rem; line-height: 1.25; overflow: hidden; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; box-shadow: 0 1px 0 rgba(0,0,0,.15); }
 .resa b { display: block; font-size: .82rem; }
-.resa.opt { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.25) 0 6px, transparent 6px 12px); }
+.resa.opt, .jbande.opt { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.38) 0 6px, transparent 6px 12px); outline: 2px dashed rgba(255,255,255,.95); outline-offset: -4px; }
 .maint { position: absolute; left: 0; right: 0; height: 2px; background: var(--alert); z-index: 2; pointer-events: none; }
 .sch-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin: 4px 0 10px; }
 .sch { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--soft); border-radius: 10px; padding: 6px; text-align: left; font-size: .85rem; font-weight: 600; min-height: 44px; }
@@ -482,7 +486,7 @@ body.hors-ligne .titre::after { content: "Hors ligne"; display: inline-block; ma
 .jrang > .jlib { border-left: 0; font-size: .7rem; color: var(--muted); justify-content: center; align-items: flex-end; padding-right: 6px; }
 .jbande { border: 0; border-radius: 6px; color: #fff; padding: 3px 7px; font-size: .76rem; line-height: 1.2; text-align: left; display: flex; gap: 6px; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
 .jbande b { overflow: hidden; text-overflow: ellipsis; } .jbande span { opacity: .85; font-size: .7rem; overflow: hidden; text-overflow: ellipsis; }
-.jbande.opt { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.25) 0 6px, transparent 6px 12px); }
+
 #vue .jours { padding: 0 0 8px; }
 .jour-t .pic { width: 30px; height: 30px; font-size: .72rem; box-shadow: none; align-self: center; }
 .jour-t { align-items: center; }
