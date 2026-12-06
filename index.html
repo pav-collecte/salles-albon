@@ -322,7 +322,9 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .badge { font-size: .75rem; font-weight: 700; border-radius: 999px; padding: 3px 10px; align-self: flex-start; }
 .badge.alerte { background: color-mix(in srgb, var(--alert) 14%, var(--surface)); color: var(--alert); }
 .pan { max-width: 60rem; margin: 0 auto; padding: 6px 14px 90px; }
-.lien { appearance: none; border: 0; background: none; padding: 0; color: var(--brand); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; text-align: left; }
+.lien { appearance: none; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 9px; padding: 5px 10px; margin: 2px 0; font: inherit; font-size: .86rem; font-weight: 600; line-height: 1.15; text-decoration: none; cursor: pointer; text-align: left; vertical-align: middle; }
+.lien:hover { border-color: var(--brand); color: var(--brand); } .lien:active { transform: translateY(1px); }
+.dos-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .combo { position: relative; }
 .sugg { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin-top: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.18); max-height: 300px; overflow: auto; padding: 4px; }
 .sugg .sg { padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }

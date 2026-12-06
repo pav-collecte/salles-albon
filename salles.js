@@ -637,7 +637,7 @@
     const ds = l.filter(r => !annulee(r)).sort((a, b) => a.date.localeCompare(b.date));
     if (!ds.length) return `<h3>Suivi du dossier</h3><p class="sous">Aucun dossier.</p>`;
     const futurs = ds.filter(r => r.date >= auj), choix = (futurs.length ? futurs.slice(0, 6) : ds.slice(-6));
-    return `<h3>Suivi du dossier <button type="button" class="lien" data-a="gplein" style="font-size:.8rem;font-weight:400">⤢ Agrandir</button> <button type="button" class="lien" data-a="genv" style="font-size:.8rem;font-weight:400">📦 Envoyer le dossier complet</button></h3><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
+    return `<h3>Suivi du dossier</h3><div class="dos-btns"><button type="button" class="lien" data-a="gplein">⤢ Agrandir</button><button type="button" class="lien" data-a="genv">📦 Envoyer le dossier complet</button></div><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
       + `<div id="g-vue">${ganttDossier(choix[0])}</div>`;
   }
 
@@ -1706,7 +1706,7 @@
     /* Lien avec la fiche du demandeur (par le nom) et valeur locative / montant facturé / avantage accordé. */
     function majDossier() {
       const fi = ficheChoisie(), el = q("#f-fiche");
-      const pl = st.id ? ` · <button type="button" class="lien" data-a="planning">📅 Voir au planning</button>` : "";
+      const pl = st.id ? ` <button type="button" class="lien" data-a="planning">📅 Voir au planning</button>` : "";
       el.innerHTML = (!st.qui ? "" : fi ? `📇 Fiche : <b>${esc(fi.nom)}</b> · ${esc(lib(TYPES, fi.type))} <button type="button" class="lien" data-a="fiche">Ouvrir la fiche</button>`
         : `Pas de fiche pour « ${esc(st.qui)} ». <button type="button" class="lien" data-a="fiche">Créer la fiche</button>`) + (st.qui ? pl : "");
       const bpl = el.querySelector('[data-a="planning"]'); if (bpl) bpl.onclick = () => allerAuPlanning((pre && pre.date) || st.date);
@@ -1739,7 +1739,7 @@
         : cv.aSigner && !cv.fait ? `<small class="petit dp-env">✉️ envoyée à signer à ${esc(cv.aSigner.a)} le ${esc(fr(deIso(cv.aSigner.le), { day: "numeric", month: "short" }))}</small>` : "";
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
         + `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}</div>`
-        + `<button type="button" class="lien" data-a="gantt" style="font-size:.84rem">📊 Voir le Gantt du dossier</button> · <button type="button" class="lien" data-a="dossier-env" style="font-size:.84rem">📦 Envoyer le dossier complet</button>`
+        + `<div class="dos-btns"><button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier complet</button></div>`
         + `<div class="dos-t">Pièces à fournir</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.parFiche ? `<span class="petit dp-info">valable (fiche du demandeur)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
