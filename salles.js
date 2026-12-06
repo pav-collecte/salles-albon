@@ -1906,7 +1906,10 @@
           const fi = ficheChoisie(), sn = ds.dataset.sn;
           return envoyerDocument({ resId: r.id, pj: p, a: ((d().edl || {})[sn] || {}).envoi ? d().edl[sn].envoi.a : (fi && fi.email) || "",
             vars: varsCourriel(Object.assign({}, st, { date: (pre && pre.date) || st.date }), p, sn), apres: a => noterEnvoi(sn, a, r.id) }); }
-        const ed = t.closest("[data-edl]"); if (ed) { lireF(); const sn = ed.dataset.edl;
+        // Convention et état des lieux enregistrent la réservation : le demandeur doit être indiqué avant.
+        const sansQui = () => { if ((st.qui || "").trim()) return false; dire("Indiquez d'abord pour qui est la réservation (champ « Pour qui »), puis ouvrez le document.", "err");
+          const c = q("#f-qui"); if (c) { c.scrollIntoView({ block: "center", behavior: "smooth" }); setTimeout(() => c.focus(), 300); } return true; };
+        const ed = t.closest("[data-edl]"); if (ed) { lireF(); if (sansQui()) return; const sn = ed.dataset.edl;
           if (((d().edl || {})[sn] || {}).envoi) return dire("Cet état des lieux a été envoyé au demandeur : il est verrouillé.", "err");
           return etatDesLieux({ st, sens: sn, jour: (pre && pre.date) || st.date, fiche: ficheChoisie(), envoyerPj, voirPj, urlPj,
             apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; },   // tout redessiné (liste des pièces jointes comprise), à la même position
@@ -1921,7 +1924,7 @@
               await api("envoyer-doc", { reservation: st.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur, logo: await logoData() });
               await noterEnvoi(sn, env.a, st.id); return { ok: true };
             } }); }
-        if (t.closest("[data-conv]")) { lireF();
+        if (t.closest("[data-conv]")) { lireF(); if (sansQui()) return;
           if ((d().conv || {}).envoi) return dire("La convention a été envoyée : elle est verrouillée.", "err");
           const fi = ficheChoisie(), jr = (pre && pre.date) || st.date, pc = convPiece(etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces);
           return convention({ st, jour: jr, fiche: fi, pieceId: pc ? pc.id : "", envoyerPj, voirPj,
