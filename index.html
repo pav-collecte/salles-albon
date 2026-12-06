@@ -191,7 +191,7 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
 .fen .sous { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
 .champ { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
 .champ > span { font-weight: 600; font-size: .86rem; }
-.fen input[type=text], .fen input[type=email], .fen input[type=date], .fen input[type=time], .fen select, .fen textarea, .code-box input {
+.fen input[type=text], .fen input[type=email], .fen input[type=password], .fen input[type=number], .fen input[type=tel], .fen input[type=date], .fen input[type=time], .fen select, .fen textarea, .code-box input {
   width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: var(--surface); font-size: 16px; }
 .fen textarea { min-height: 70px; resize: vertical; }
 .pj-l { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 6px; }
@@ -341,6 +341,7 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .par-l > i { font-style: normal; font-size: 1.4rem; color: var(--muted); }
 .par-s { display: flex; align-items: center; gap: 10px; } .par-s .pic { flex: none; }
 .par-salles { margin-bottom: 8px; }
+.rg-choix { appearance: none; text-align: left; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; } .rg-choix small { color: var(--muted); } .rg-choix.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--surface)); box-shadow: inset 0 0 0 1px var(--brand); }
 .dp-dep { color: var(--warn) !important; font-weight: 600; }
 .dos-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .combo { position: relative; } .combo-l { display: flex; gap: 8px; align-items: stretch; } .combo-l > input { flex: 1; min-width: 0; }

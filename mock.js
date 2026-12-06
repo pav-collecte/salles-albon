@@ -110,6 +110,15 @@
       return { ok: true };
     }
     if (q.action === "reglages-dossier") { if (q.alertes) { REG_AL = q.alertes; return { ok: true, alertes: q.alertes }; } if (q.convention) { REG_CONV = q.convention; return { ok: true, convention: q.convention }; } if (q.defauts) { REG_DEF = q.defauts; return { ok: true, defauts: q.defauts }; } if (q.courriel) { REG_COUR = q.courriel; return { ok: true, courriel: q.courriel }; } if (q.edl) { REG_EDL = Array.isArray(q.edl) ? { points: q.edl } : q.edl; return { ok: true, edl: REG_EDL }; } REG = q.pieces; return { ok: true, pieces: REG }; }
+    if (q.action === "rgpd") {
+      if (q.codeConfirmation !== "DEMO-GESTION") return { ok: false, motif: "Code de gestionnaire incorrect (démonstration : DEMO-GESTION)." };
+      if (q.confirmation !== "SUPPRIMER") return { ok: false, motif: "Tapez SUPPRIMER en majuscules pour confirmer." };
+      const d = DEM.find(x => x.id === q.demandeur); if (!d) return { ok: false, motif: "Contact introuvable." };
+      const anon = "Anonyme " + Math.random().toString(36).slice(2, 6).toUpperCase(), l = RES.filter(r => r.demandeur === d.id || r.qui === d.nom);
+      if (q.niveau === "tout") { RES = RES.filter(r => !l.includes(r)); DEM = DEM.filter(x => x !== d); }
+      else { l.forEach(r => { r.qui = anon; r.note = ""; r.pj = ""; r.dossier = ""; }); Object.assign(d, { nom: anon, contact: "", telephone: "", email: "", adresse: "", notes: "" }); }
+      return { ok: true, niveau: q.niveau, reservations: l.length, nom: q.niveau === "tout" ? "" : anon };
+    }
     if (q.action === "demandeur") {
       const d = q.demandeur || {};
       if (d.supprimer) { DEM = DEM.filter(x => x.id !== d.id); return { ok: true }; }

@@ -555,9 +555,11 @@
         + `<div class="deux"><label class="champ"><span>N° RNA (associations)</span><input type="text" id="d-rna" maxlength="20" value="${esc(st.rna)}" placeholder="W…"></label><label class="champ"><span>Assurance valable jusqu'au</span><input type="date" id="d-assurance_fin" value="${esc(st.assurance_fin)}"></label></div>`
         + `<label class="champ"><span>Notes</span><textarea id="d-notes" maxlength="1000" rows="2">${esc(st.notes)}</textarea></label>`
         + (st.id ? `<div id="d-dossiers" class="d-dossiers"><p class="sous charge">⏳ Recherche des réservations de ce contact dans tout l'historique…</p></div>` : "")
+        + (st.id ? `<div class="dos-btns" style="margin-top:14px"><button type="button" class="lien" data-a="rgpd">🛡️ RGPD : effacer les données de ce contact</button></div>` : "")
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${st.id ? `<button type="button" class="btn dang" data-a="sup">${confirmer ? "Oui, supprimer" : "Supprimer"}</button>` : ""}<button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       q('[data-a="x"]').onclick = f.fermer;
+      const rg = q('[data-a="rgpd"]'); if (rg) rg.onclick = () => rgpd(st, () => f.fermer());
       q('[data-a="ok"]').onclick = async () => {
         lireD(); if (!st.nom) return dessiner("Indiquez le nom.", "err");
         try {
@@ -1507,6 +1509,40 @@
           const j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces });
           f.fermer(); toast("Pièces à fournir enregistrées."); charger(true); }
         catch (e) { dessiner(e.message, "err"); }
+      };
+    }
+    dessiner();
+  }
+
+  /* ── RGPD : droit à l'effacement d'un contact, sur sa demande ──
+     Protégé par le code d'un gestionnaire et le mot SUPPRIMER. Deux niveaux : anonymiser (réservations gardées pour les bilans)
+     ou tout supprimer. Chaque effacement est noté (date, qui, niveau), sans donnée personnelle. */
+  function rgpd(d, apres) {
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    let niveau = "anonymiser";
+    const n = (TOUT || DATA.reservations).filter(r => !annulee(r) && (r.demandeur === d.id || nomCle(r.qui) === nomCle(d.nom))).length;
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>🛡️ Effacer les données de « ${esc(d.nom)} »</h2>`
+        + `<p class="sous">À la demande de la personne (droit à l'effacement, RGPD). ${n} réservation${n > 1 ? "s" : ""} à ce nom.</p>`
+        + `<div class="e-mode" style="flex-direction:column;align-items:stretch">`
+        + `<button type="button" class="rg-choix${niveau === "anonymiser" ? " on" : ""}" data-n="anonymiser"><b>Anonymiser</b><br><small>Le nom devient « Anonyme … » ; coordonnées, notes, signatures, noms dans les documents et pièces jointes sont retirés. Les réservations restent (dates, salle, montants) pour les bilans.</small></button>`
+        + `<button type="button" class="rg-choix${niveau === "tout" ? " on" : ""}" data-n="tout"><b>Tout supprimer</b><br><small>Le contact et toutes ses réservations disparaissent de l'appli, y compris des bilans.</small></button></div>`
+        + `<p class="avert">⚠️ Irréversible. Avant d'effacer, vérifiez que la mairie n'a pas l'obligation de garder certains documents (comptabilité, conventions, archives publiques) : en cas de doute, choisissez « Anonymiser » ou demandez à votre secrétariat.</p>`
+        + `<label class="champ"><span>Votre code d'accès de gestionnaire</span><input type="password" id="g-code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>`
+        + `<label class="champ"><span>Tapez SUPPRIMER pour confirmer</span><input type="text" id="g-mot" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="SUPPRIMER"></label>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn dang" data-a="ok">${niveau === "tout" ? "Tout supprimer" : "Anonymiser"}</button></div>`;
+      box.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { const c = q("#g-code").value, m = q("#g-mot").value; niveau = b.dataset.n; dessiner(); q("#g-code").value = c; q("#g-mot").value = m; });
+      q('[data-a="x"]').onclick = f.fermer;
+      q('[data-a="ok"]').onclick = async () => {
+        const mot = q("#g-mot").value.trim(); if (mot !== "SUPPRIMER") return dessiner("Tapez SUPPRIMER en majuscules.", "err");
+        const b = q('[data-a="ok"]'); b.disabled = true;
+        try {
+          const j = await api("rgpd", { demandeur: d.id, niveau, codeConfirmation: q("#g-code").value.trim(), confirmation: mot });
+          f.fermer(); if (apres) apres();
+          toast(j.niveau === "tout" ? "Contact et " + j.reservations + " réservation(s) supprimés." : "Contact anonymisé (" + j.nom + "), " + j.reservations + " réservation(s) gardée(s) sans données personnelles.");
+          TOUT_T = 0; await charger(true); chargerTout().catch(() => {}); rendre();
+        } catch (e) { b.disabled = false; dessiner(e.message, "err"); }
       };
     }
     dessiner();
