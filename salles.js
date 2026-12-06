@@ -530,11 +530,11 @@
     const l = (DATA.demandeurs || []).filter(d => !FILTRE_DEM || nomCle(d.nom + " " + d.contact).includes(nomCle(FILTRE_DEM))).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
     const avec = new Set((DATA.demandeurs || []).map(d => nomCle(d.nom)));
     const sans = [...new Set(DATA.qui.filter(q => !avec.has(nomCle(q))))];
-    $("liste-dem").innerHTML = `<div class="dem-barre"><input type="search" id="dem-cherche" placeholder="Rechercher une fiche…" value="${esc(FILTRE_DEM)}"><button type="button" class="btn prim" data-dem="">+ Nouvelle fiche</button></div>`
+    $("liste-dem").innerHTML = `<div class="dem-barre"><input type="search" id="dem-cherche" placeholder="Rechercher un contact…" value="${esc(FILTRE_DEM)}"><button type="button" class="btn prim" data-dem="">+ Nouveau contact</button></div>`
       + (l.length ? `<div class="dem-l">${l.map(d => `<button type="button" class="dem" data-dem="${esc(d.id)}"><b>${esc(d.nom)}</b><span class="badge">${esc(lib(TYPES, d.type))}</span>${assuranceTxt(d)}`
         + `<small>${esc([d.contact, d.telephone, d.email].filter(Boolean).join(" · ") || "Pas de contact renseigné")}</small></button>`).join("")}</div>`
-        : `<p class="vide">${FILTRE_DEM ? "Aucune fiche ne correspond." : "Aucune fiche pour l'instant."}</p>`)
-      + (sans.length && !FILTRE_DEM ? `<details class="dem-sans"><summary>${sans.length} nom${sans.length > 1 ? "s" : ""} du planning sans fiche</summary><p class="sous">Une fiche se relie aux réservations par le nom (« Pour qui »). Touchez un nom pour créer sa fiche.</p>`
+        : `<p class="vide">${FILTRE_DEM ? "Aucun contact ne correspond." : "Aucun contact pour l'instant."}</p>`)
+      + (sans.length && !FILTRE_DEM ? `<details class="dem-sans"><summary>${sans.length} nom${sans.length > 1 ? "s" : ""} du planning sans contact</summary><p class="sous">Un contact se relie aux réservations par le nom (« Pour qui »). Touchez un nom pour créer son contact.</p>`
         + `<div class="tags">${sans.sort((a, b) => a.localeCompare(b, "fr")).map(q => `<button type="button" class="tag" data-demnom="${esc(q)}">+ ${esc(q)}</button>`).join("")}</div></details>` : "");
     const c = $("dem-cherche"); c.oninput = () => { FILTRE_DEM = c.value; const p = c.selectionStart; rendreDemandeurs(); const c2 = $("dem-cherche"); c2.focus(); c2.setSelectionRange(p, p); };
   }
@@ -546,7 +546,7 @@
     let confirmer = false;
     function lireD() { ["nom", "contact", "telephone", "email", "adresse", "rna", "assurance_fin", "notes"].forEach(k => { st[k] = q("#d-" + k).value.trim(); }); st.type = q("#d-type").value; }
     function dessiner(msg, cl) {
-      box.innerHTML = `<h2>${st.id ? esc(st.nom) : "Nouvelle fiche"}</h2>`
+      box.innerHTML = `<h2>${st.id ? esc(st.nom) : "Nouveau contact"}</h2>`
         + `<label class="champ"><span>Nom (tel qu'il apparaît dans « Pour qui »)</span><input type="text" id="d-nom" maxlength="80" value="${esc(st.nom)}" placeholder="ex. Gym volontaire"></label>`
         + `<label class="champ"><span>Type</span><select id="d-type">${TYPES.map(t => `<option value="${t[0]}"${t[0] === st.type ? " selected" : ""}>${t[1]}${GRATUITS.includes(t[0]) ? " (prêt gratuit par défaut)" : ""}</option>`).join("")}</select></label>`
         + `<div class="deux"><label class="champ"><span>Contact (président, responsable…)</span><input type="text" id="d-contact" maxlength="80" value="${esc(st.contact)}"></label><label class="champ"><span>Téléphone</span><input type="tel" id="d-telephone" maxlength="30" value="${esc(st.telephone)}"></label></div>`
@@ -554,7 +554,7 @@
         + `<label class="champ"><span>Adresse</span><input type="text" id="d-adresse" maxlength="200" value="${esc(st.adresse)}"></label>`
         + `<div class="deux"><label class="champ"><span>N° RNA (associations)</span><input type="text" id="d-rna" maxlength="20" value="${esc(st.rna)}" placeholder="W…"></label><label class="champ"><span>Assurance valable jusqu'au</span><input type="date" id="d-assurance_fin" value="${esc(st.assurance_fin)}"></label></div>`
         + `<label class="champ"><span>Notes</span><textarea id="d-notes" maxlength="1000" rows="2">${esc(st.notes)}</textarea></label>`
-        + (st.id ? `<div id="d-dossiers" class="d-dossiers"><p class="sous charge">⏳ Recherche des réservations de cette fiche dans tout l'historique…</p></div>` : "")
+        + (st.id ? `<div id="d-dossiers" class="d-dossiers"><p class="sous charge">⏳ Recherche des réservations de ce contact dans tout l'historique…</p></div>` : "")
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${st.id ? `<button type="button" class="btn dang" data-a="sup">${confirmer ? "Oui, supprimer" : "Supprimer"}</button>` : ""}<button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       q('[data-a="x"]').onclick = f.fermer;
@@ -563,12 +563,12 @@
         try {
           const j = await api("demandeur", { demandeur: st });
           const i = DATA.demandeurs.findIndex(x => x.id === j.demandeur.id); if (i >= 0) DATA.demandeurs[i] = j.demandeur; else DATA.demandeurs.push(j.demandeur);
-          f.fermer(); toast("Fiche enregistrée."); if (apres) apres(j.demandeur); if (ONG !== "planning") rendre();
+          f.fermer(); toast("Contact enregistré."); if (apres) apres(j.demandeur); if (ONG !== "planning") rendre();
         } catch (e) { dessiner(e.message, "err"); }
       };
       const sp = q('[data-a="sup"]');
       if (sp) sp.onclick = async () => {
-        lireD(); if (!confirmer) { confirmer = true; return dessiner("Touchez « Oui, supprimer » pour confirmer. Les réservations restent, sans fiche.", "err"); }
+        lireD(); if (!confirmer) { confirmer = true; return dessiner("Touchez « Oui, supprimer » pour confirmer. Les réservations restent, sans contact.", "err"); }
         try { await api("demandeur", { demandeur: { id: st.id, supprimer: true } }); DATA.demandeurs = DATA.demandeurs.filter(x => x.id !== st.id); f.fermer(); rendre(); }
         catch (e) { confirmer = false; dessiner(e.message, "err"); }
       };
@@ -629,7 +629,7 @@
     e.pieces.forEach(p => {
       const lim = p.du < ouv ? ouv : p.du;
       if (p.recu) lignes.push(ligne(p.nom, "reçue le " + court(p.recu), barre(ouv, p.recu, "gb-ok", "reçue") + jalon(p.recu, "gm-ok", "Reçue le " + court(p.recu)) + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "", doc(p, "📎 reçue sans document joint")));
-      else if (p.parFiche) lignes.push(ligne(p.nom, "valable (fiche)", barre(ouv, lim, "gb-ok", "valable")));
+      else if (p.parFiche) lignes.push(ligne(p.nom, "valable (contact)", barre(ouv, lim, "gb-ok", "valable")));
       else if (p.retard) lignes.push(ligne(p.nom, "en retard depuis le " + court(lim), barre(ouv, lim, "gb-att", "") + barre(lim, auj < J ? auj : J, "gb-ret", "en retard") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "retard", doc(p, "📎 à joindre")));
       else lignes.push(ligne(p.nom, "avant le " + court(lim), barre(ouv, lim, "gb-att", "à recevoir") + jalon(lim, "gm-lim", "Attendue avant le " + court(lim)), "", doc(p, "📎 à joindre")));
     });
@@ -711,7 +711,7 @@
             + `<div class="petit">${x.serie ? "prochaine le " : ""}${esc(court(x.jour))} · ${esc(r.debut)}–${esc(r.fin)} · ${esc(salle(r.salle).nom)}${x.serie ? " · 🔁" : ""}</div>`
             + `<div class="sd-cs">${x.dus ? coche(x.recues === x.dus, "pièces " + x.recues + "/" + x.dus) : ""}${coche((x.edl.entree || {}).fait, "entrée")}${coche((x.edl.sortie || {}).fait, "sortie")}${x.c.montant ? coche(x.c.rendue || x.c.encaissee, "caution") : ""}</div>`
             + (x.aFaire.length ? `<div class="sd-af">${x.aFaire.map(esc).join(" · ")}</div>` : "") + `</button>`
-            + `<div class="sd-liens"><button type="button" class="lien" data-sdd="${esc(r.id)}">📋 Pièces du dossier</button>${fi ? `<button type="button" class="lien" data-sdf="${esc(fi.id)}">📇 Fiche</button>` : ""}<button type="button" class="lien" data-sdp="${esc(x.jour)}">📅 Planning</button></div></div>`; }).join("")
+            + `<div class="sd-liens"><button type="button" class="lien" data-sdd="${esc(r.id)}">📋 Pièces du dossier</button>${fi ? `<button type="button" class="lien" data-sdf="${esc(fi.id)}">📇 Contact</button>` : ""}<button type="button" class="lien" data-sdp="${esc(x.jour)}">📅 Planning</button></div></div>`; }).join("")
         : `<p class="sous">Aucun dossier ${FILTRE_DOS === "tous" ? "en cours" : "dans ce filtre"}.</p>`)
       + `<p class="petit">Dossiers suivis entre 45 jours en arrière et 4 mois à venir, ni annulés ni soldés.</p>`;
     el.querySelectorAll("[data-fd]").forEach(b => b.onclick = () => { FILTRE_DOS = b.dataset.fd; rendreDossiers(); });
@@ -730,7 +730,7 @@
     const el = $("bilan"), a = new Date().getFullYear();
     el.innerHTML = `<div class="bil-barre"><label class="champ"><span>Du</span><input type="date" id="b-du" value="${PERIODE.du}"></label><label class="champ"><span>Au</span><input type="date" id="b-au" value="${PERIODE.au}"></label>`
       + `<div class="bil-rapides"><button type="button" class="btn" data-an="${a}">${a}</button><button type="button" class="btn" data-an="${a - 1}">${a - 1}</button></div>`
-      + `<label class="champ"><span>Demandeurs</span><select id="b-type"><option value="">Tous</option>${TYPES.map(t => `<option value="${t[0]}"${t[0] === PERIODE.type ? " selected" : ""}>${t[1]}</option>`).join("")}<option value="-"${PERIODE.type === "-" ? " selected" : ""}>Sans fiche</option></select></label></div>`
+      + `<label class="champ"><span>Contacts</span><select id="b-type"><option value="">Tous</option>${TYPES.map(t => `<option value="${t[0]}"${t[0] === PERIODE.type ? " selected" : ""}>${t[1]}</option>`).join("")}<option value="-"${PERIODE.type === "-" ? " selected" : ""}>Sans contact</option></select></label></div>`
       + `<div id="b-corps"><p class="sous">Calcul en cours…</p></div>`;
     const maj = () => { PERIODE.du = $("b-du").value || PERIODE.du; PERIODE.au = $("b-au").value || PERIODE.au; PERIODE.type = $("b-type").value; rendreBilan(); };
     $("b-du").onchange = maj; $("b-au").onchange = maj; $("b-type").onchange = maj;
@@ -742,18 +742,18 @@
     const t = l.reduce((s, b) => ({ seances: s.seances + b.seances, valeur: s.valeur + b.valeur, facture: s.facture + b.facture }), { seances: 0, valeur: 0, facture: 0 });
     const sansTarif = DATA.salles.filter(s => !num(s.tarif_heure) && !num(s.tarif_journee));
     const nSans = l.filter(b => !b.fiche).length;
-    $("b-corps").innerHTML = (nSans ? `<p class="avert">ℹ️ ${nSans} nom${nSans > 1 ? "s" : ""} sans fiche ${nSans > 1 ? "sont comptés" : "est compté"} comme payant${nSans > 1 ? "s" : ""}. Créez leur fiche (onglet Demandeurs, type Association) pour que leurs prêts gratuits apparaissent en avantages accordés.</p>` : "")
+    $("b-corps").innerHTML = (nSans ? `<p class="avert">ℹ️ ${nSans} nom${nSans > 1 ? "s" : ""} sans contact ${nSans > 1 ? "sont comptés" : "est compté"} comme payant${nSans > 1 ? "s" : ""}. Créez leur contact (onglet Contacts, type Association) pour que leurs prêts gratuits apparaissent en avantages accordés.</p>` : "")
       + (sansTarif.length ? `<p class="avert">⚠️ Sans tarif, la valeur est à 0 € pour : ${sansTarif.map(s => esc(s.nom)).join(", ")}. Renseignez la valeur locative dans l'onglet Salles.</p>` : "")
       + `<div class="bil-tot"><div><small>Séances</small><b>${t.seances}</b></div><div><small>Valeur locative</small><b>${euros(t.valeur)}</b></div><div><small>Facturé</small><b>${euros(t.facture)}</b></div><div class="av"><small>Avantages accordés</small><b>${euros(t.valeur - t.facture)}</b></div></div>`
       + (l.length ? `<div class="bil-t"><table><thead><tr><th>Demandeur</th><th>Séances</th><th>Durée</th><th>Valeur</th><th>Facturé</th><th>Avantage</th><th></th></tr></thead><tbody>${l.map((b, i) => `<tr>
-          <td><button type="button" class="lien" data-bf="${i}">${esc(b.nom)}</button><small>${b.fiche ? esc(lib(TYPES, b.type)) : "sans fiche"}</small></td><td>${b.seances}</td><td>${duree(b)}</td><td>${euros(b.valeur)}</td><td>${euros(b.facture)}</td><td><b>${euros(b.valeur - b.facture)}</b></td>
+          <td><button type="button" class="lien" data-bf="${i}">${esc(b.nom)}</button><small>${b.fiche ? esc(lib(TYPES, b.type)) : "sans contact"}</small></td><td>${b.seances}</td><td>${duree(b)}</td><td>${euros(b.valeur)}</td><td>${euros(b.facture)}</td><td><b>${euros(b.valeur - b.facture)}</b></td>
           <td><button type="button" class="btn" data-ba="${i}" title="Attestation">📄</button></td></tr>`).join("")}</tbody></table></div>`
         : `<p class="vide">Aucune séance sur ${periodeTxt(PERIODE.du, PERIODE.au)}.</p>`)
       + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" id="b-csv">⬇️ Exporter (tableur)</button><button type="button" class="btn" id="b-imp">🖨️ Imprimer le bilan</button></div>`;
     $("b-corps").querySelectorAll("[data-ba]").forEach(b => b.onclick = () => attestation(l[+b.dataset.ba], PERIODE.du, PERIODE.au));
     $("b-corps").querySelectorAll("[data-bf]").forEach(b => b.onclick = () => { const x = l[+b.dataset.bf]; ficheDemandeur(x.fiche || { nom: x.nom }); });
     $("b-csv").onclick = () => {
-      const lignes = [["Demandeur", "Type", "Séances", "Heures", "Journées", "Valeur locative (€)", "Facturé (€)", "Avantage accordé (€)"]].concat(l.map(b => [b.nom, b.fiche ? lib(TYPES, b.type) : "sans fiche", b.seances, Math.round(b.heures * 10) / 10, b.journees, b.valeur.toFixed(2), b.facture.toFixed(2), (b.valeur - b.facture).toFixed(2)]));
+      const lignes = [["Demandeur", "Type", "Séances", "Heures", "Journées", "Valeur locative (€)", "Facturé (€)", "Avantage accordé (€)"]].concat(l.map(b => [b.nom, b.fiche ? lib(TYPES, b.type) : "sans contact", b.seances, Math.round(b.heures * 10) / 10, b.journees, b.valeur.toFixed(2), b.facture.toFixed(2), (b.valeur - b.facture).toFixed(2)]));
       const csv = "﻿" + lignes.map(x => x.map(v => '"' + String(v).replace(/"/g, '""').replace(/^(\d+)\.(\d+)$/, "$1,$2") + '"').join(";")).join("\r\n");
       const a2 = document.createElement("a"); a2.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a2.download = "bilan-salles-" + PERIODE.du + "-" + PERIODE.au + ".csv"; a2.click();
     };
@@ -1489,7 +1489,7 @@
       box.innerHTML = `<h2>📋 Pièces à fournir</h2>`
         + `<p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
         + l.map((p, i) => `<div class="rg-p"><div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Nom de la pièce"><label class="rg-d">J-<input type="number" min="0" max="365" data-pd="${i}" value="${esc(p.delai)}"></label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`
-          + `<div class="rg-t">${TYPES.map(t => `<button type="button" class="chip-t${!p.types.length || p.types.includes(t[0]) ? " on" : ""}" data-pt="${i}" data-t="${t[0]}">${t[1]}</button>`).join("")}${p.id === "assurance" ? `<small>reçue d'office si la fiche du demandeur a une assurance valable</small>` : ""}</div></div>`).join("")
+          + `<div class="rg-t">${TYPES.map(t => `<button type="button" class="chip-t${!p.types.length || p.types.includes(t[0]) ? " on" : ""}" data-pt="${i}" data-t="${t[0]}">${t[1]}</button>`).join("")}${p.id === "assurance" ? `<small>reçue d'office si le contact a une assurance valable</small>` : ""}</div></div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
@@ -1646,7 +1646,7 @@
     function dessiner() {
       box.innerHTML = `<h2>${nv ? "Nouvelle réservation" : "Réservation"}</h2>`
         + `<div class="champ"><span>Salle</span><div class="sch-l">${DATA.salles.map(s => `<button type="button" class="sch${s.id === st.salle ? " on" : ""}" data-cs="${esc(s.id)}" style="--c:${couleur(s)}">${pic(s)}<span>${esc(s.nom)}</span></button>`).join("")}</div></div>`
-        + `<div class="champ combo"><span>Pour qui — tapez quelques lettres pour retrouver la fiche</span><div class="combo-l"><input type="text" id="f-qui" maxlength="80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="f-sugg" aria-expanded="false" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><button type="button" class="combo-plus" data-a="nouv-client" title="Créer une fiche demandeur" aria-label="Créer une fiche demandeur">＋</button></div><div class="sugg" id="f-sugg" role="listbox" hidden></div></div>`
+        + `<div class="champ combo"><span>Pour qui — tapez quelques lettres pour retrouver le contact</span><div class="combo-l"><input type="text" id="f-qui" maxlength="80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="f-sugg" aria-expanded="false" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><button type="button" class="combo-plus" data-a="nouv-client" title="Créer un contact" aria-label="Créer un contact">＋</button></div><div class="sugg" id="f-sugg" role="listbox" hidden></div></div>`
         + `<div class="lien-fiche" id="f-fiche"></div>`
         + `<label class="champ"><span>Objet</span><input type="text" id="f-obj" maxlength="120" value="${esc(st.objet)}" placeholder="Cours, assemblée générale, repas…"></label>`
         + `<label class="champ"><span>Date${!nv && st.repetition !== "aucune" ? " de la première séance" : ""}</span><input type="date" id="f-date" value="${esc(st.date)}"></label>`
@@ -1770,7 +1770,7 @@
       if (!choixSugg.length) { box2.hidden = true; inp.setAttribute("aria-expanded", "false"); return; }
       box2.innerHTML = choixSugg.map((c, i) => `<div class="sg${i === idxSugg ? " on" : ""}" role="option" data-sg="${i}">`
         + (c.type === "fiche" ? `<b>📇 ${esc(c.d.nom)}</b><small>${esc([lib(TYPES, c.d.type), c.d.contact, c.d.telephone].filter(Boolean).join(" · "))}</small>`
-          : c.type === "nom" ? `<b>${esc(c.n)}</b><small>déjà utilisé, sans fiche</small>` : `<b>＋ Créer la fiche « ${esc(c.n)} »</b>`) + `</div>`).join("");
+          : c.type === "nom" ? `<b>${esc(c.n)}</b><small>déjà utilisé, sans contact</small>` : `<b>＋ Créer le contact « ${esc(c.n)} »</b>`) + `</div>`).join("");
       box2.hidden = false; inp.setAttribute("aria-expanded", "true");
     }
     function choisir(i) {
@@ -1797,8 +1797,8 @@
     function majDossier() {
       const fi = ficheChoisie(), el = q("#f-fiche");
       const pl = st.id ? ` <button type="button" class="lien" data-a="planning">📅 Voir au planning</button>` : "";
-      el.innerHTML = (!st.qui ? "" : fi ? `📇 Fiche : <b>${esc(fi.nom)}</b> · ${esc(lib(TYPES, fi.type))} <button type="button" class="lien" data-a="fiche">Ouvrir la fiche</button>`
-        : `Pas de fiche pour « ${esc(st.qui)} ». <button type="button" class="lien" data-a="fiche">Créer la fiche</button>`) + (st.qui ? pl : "");
+      el.innerHTML = (!st.qui ? "" : fi ? `📇 Contact : <b>${esc(fi.nom)}</b> · ${esc(lib(TYPES, fi.type))} <button type="button" class="lien" data-a="fiche">Ouvrir le contact</button>`
+        : `Pas de contact pour « ${esc(st.qui)} ». <button type="button" class="lien" data-a="fiche">Créer le contact</button>`) + (st.qui ? pl : "");
       const bpl = el.querySelector('[data-a="planning"]'); if (bpl) bpl.onclick = () => allerAuPlanning((pre && pre.date) || st.date);
       majDos();
       const bt = el.querySelector('[data-a="fiche"]');
@@ -1833,7 +1833,7 @@
         + `<div class="dos-btns"><button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier complet</button>${["soldee", "annulee"].includes(st.statut) ? "" : `<button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button>`}</div>`
         + `<div class="dos-t">Pièces à fournir</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
-            + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))} : vérifiez-la, puis cochez</span>` : p.parFiche ? `<span class="petit dp-info">valable (fiche du demandeur)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
+            + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))} : vérifiez-la, puis cochez</span>` : p.parFiche ? `<span class="petit dp-info">valable (contact)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
             + `<span class="dp-act">` + (p === pc ? convAct() : "") + (p.pj && st.pj.some(x => x.id === p.pj) ? `<button type="button" class="dp-doc" data-dpv="${esc(p.pj)}">📄 voir</button>` : `<label class="dp-doc">📎 joindre<input type="file" data-dpf="${esc(p.id)}" accept="${PJ_ACCEPT}" hidden></label>`) + `</span>`
             + `<button type="button" class="pj-x" data-dpx="${esc(p.id)}" data-extra="${p.extra ? 1 : ""}" aria-label="Retirer ${esc(p.nom)} de ce dossier">✕</button>${p === pc ? convNote() : ""}</div>`).join("") : `<p class="petit">Aucune pièce pour ce type de demandeur.</p>`)
         + (pc ? "" : `<div class="dp"><label><input type="checkbox" disabled${cv.fait ? " checked" : ""}> <b>${esc(titreDoc("conv"))}</b></label><span class="petit dp-info">${cv.fait ? "signée le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) + (cv.mode === "papier" ? " (papier)" : "") : "facultative"}</span>`
