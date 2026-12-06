@@ -1844,7 +1844,11 @@
       });
       el.addEventListener("change", ev => {
         const t = ev.target, D = d();
-        if (t.dataset.dp) { D.pieces = D.pieces || {}; if (t.checked) D.pieces[t.dataset.dp] = Object.assign({}, D.pieces[t.dataset.dp], { recu: auj() }); else delete D.pieces[t.dataset.dp]; return majDos(); }
+        if (t.dataset.dp) { D.pieces = D.pieces || {}; if (t.checked) D.pieces[t.dataset.dp] = Object.assign({}, D.pieces[t.dataset.dp], { recu: auj() });
+          else {   // décochée : seule la date de réception part ; le document joint (ou déposé par le demandeur) reste rangé sur la pièce
+            const v = Object.assign({}, D.pieces[t.dataset.dp]); delete v.recu;
+            if (v.pj || v.depose) D.pieces[t.dataset.dp] = v; else delete D.pieces[t.dataset.dp]; }
+          return majDos(); }
         if (t.dataset.dpd) { D.pieces = D.pieces || {}; if (t.value) D.pieces[t.dataset.dpd] = Object.assign({}, D.pieces[t.dataset.dpd], { recu: t.value }); else delete D.pieces[t.dataset.dpd]; return majDos(); }
         if (t.dataset.dpf) {   // document de la pièce : envoyé comme pièce jointe, relié à la pièce, qui passe « reçue »
           const id = t.dataset.dpf, fi = t.files[0]; t.value = ""; if (!fi) return;
