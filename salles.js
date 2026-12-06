@@ -97,7 +97,8 @@
       return { id: p.id, nom: p.nom, delai: Number(p.delai) || 0, extra: !!p.extra, recu: rc, pj: (recus[p.id] || {}).pj || "", parFiche: !!parFiche, du, ok, depose: dep, retard: suivi && !ok && !dep && !annulee(r) && du < auj && j >= auj };
     });
     const manque = pieces.filter(p => !p.ok);
-    return { pieces, manque, complet: !manque.length, retard: pieces.some(p => p.retard), aVerifier: pieces.filter(p => p.depose).length, dos };
+    const autres = (Array.isArray(dos.deposes) ? dos.deposes : []).filter(x => !x.vu);   // « Autre document » déposé avec le lien, pas encore vu
+    return { pieces, manque, complet: !manque.length, retard: pieces.some(p => p.retard), aVerifier: pieces.filter(p => p.depose).length + autres.length, autres, dos };
   }
   const convPiece = pieces => pieces.find(p => p.id === "convention") || pieces.find(p => /convention/i.test(p.nom));
   const alerteDossier = r => gestion() && !annulee(r) && r.date >= iso(new Date()) && etatDossier(r).retard ? ` <span class="pj-ind" title="Pièce en retard dans le dossier">⚠️</span>` : "";
@@ -325,7 +326,8 @@
   const ETROIT = matchMedia("(max-width: 640px)");
   // État des lieux fait (gestionnaire) : 📝 à l'entrée, 📝✓ quand la sortie est faite aussi.
   const edlInd = r => { if (!gestion()) return ""; const e = (lireDossier(r).edl || {}), a = (e.entree || {}).fait, b = (e.sortie || {}).fait; return a || b ? ` <span class="pj-ind" title="État des lieux ${b ? "d'entrée et de sortie faits" : "d'entrée fait"}">📝${b ? "✓" : ""}</span>` : ""; };
-  const trombone = r => alerteDossier(r) + edlInd(r) + (pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "");
+  const depInd = r => gestion() && !annulee(r) && etatDossier(r).aVerifier ? ` <span class="pj-ind" title="Document déposé par le demandeur, à vérifier">📥</span>` : "";
+  const trombone = r => alerteDossier(r) + depInd(r) + edlInd(r) + (pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "");
   const detail = r => [r.objet, r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", provisoire(r) ? lib(STATUTS, statutDe(r)).replace(/^\S+ /, "").toLowerCase() : ""].filter(Boolean).map(esc).join(" · ");
   // Option ou demande (pas encore confirmée) : pointillés et « ? » partout sur le planning, pour voir que le créneau est déjà pris.
   const qOpt = r => provisoire(r) ? `<i class="q-opt" title="${statutDe(r) === "demande" ? "Demande" : "Option"} : pas encore confirmée">?</i>` : "";
@@ -455,9 +457,27 @@
   /* ── Toutes les réservations (pour les fiches et les bilans), chargées une fois à la demande ── */
   // Réponse immédiate si l'historique est déjà en mémoire ; s'il date de plus d'une minute, on le rafraîchit en arrière-plan (puis apres() redessine).
   function chargerTout() {
-    if (!TOUT_P) TOUT_P = api("lister", { du: "2000-01-01", au: "2100-12-31" }).then(j => { TOUT = j.reservations || []; TOUT_T = Date.now(); if (j.demandeurs) DATA.demandeurs = j.demandeurs; return TOUT; }).finally(() => { TOUT_P = null; });
+    if (!TOUT_P) TOUT_P = api("lister", { du: "2000-01-01", au: "2100-12-31" }).then(j => { TOUT = j.reservations || []; TOUT_T = Date.now(); if (j.demandeurs) DATA.demandeurs = j.demandeurs; alerteDepots(); return TOUT; }).finally(() => { TOUT_P = null; });
     return TOUT_P;
   }
+  /* Documents déposés par les demandeurs (lien de dépôt) à vérifier : bandeau à l'ouverture et pastille sur l'onglet Dossiers. */
+  let DEP_VU = 0;
+  function alerteDepots() {
+    if (!gestion() || !TOUT) return;
+    const l = TOUT.filter(r => !annulee(r)).map(r => ({ r, n: etatDossier(r).aVerifier })).filter(x => x.n), n = l.reduce((t, x) => t + x.n, 0);
+    const ong = document.querySelector('[data-ong="dossiers"]');
+    if (ong) { let p = ong.querySelector(".pastille"); if (!n) { if (p) p.remove(); } else { if (!p) { p = document.createElement("span"); p.className = "pastille"; ong.appendChild(p); } p.textContent = n; p.title = n + " document" + (n > 1 ? "s" : "") + " déposé" + (n > 1 ? "s" : "") + " à vérifier"; } }
+    let b = document.getElementById("alerte-dep");
+    if (!n) { if (b) b.remove(); return; }
+    if (n <= DEP_VU && !b) return;   // déjà fermé pour cette session, rien de nouveau
+    if (!b) { b = document.createElement("div"); b.id = "alerte-dep"; b.className = "alerte-dep"; b.setAttribute("role", "status"); const h = document.querySelector("header") || document.body.firstChild; h.parentNode.insertBefore(b, h.nextSibling); }
+    b.innerHTML = `<span>📥 <b>${n} document${n > 1 ? "s" : ""}</b> déposé${n > 1 ? "s" : ""} par ${l.length > 1 ? l.length + " demandeurs" : esc(l[0].r.qui)}, à vérifier.</span>`
+      + `<button type="button" class="lien" data-a="voir">Voir ${l.length > 1 ? "les dossiers" : "le dossier"}</button><button type="button" class="lien" data-a="fermer" aria-label="Fermer">✕</button>`;
+    b.querySelector('[data-a="voir"]').onclick = () => { if (l.length === 1) fiche(l[0].r, { date: l[0].r.date }); else { ONG = "dossiers"; rendre(); } };
+    b.querySelector('[data-a="fermer"]').onclick = () => { DEP_VU = n; b.remove(); };
+  }
+  // Appli ouverte : nouveaux dépôts vérifiés toutes les 5 minutes (fenêtre visible seulement).
+  setInterval(() => { if (gestion() && TOUT && !document.hidden && !HORS_LIGNE) chargerTout().catch(() => {}); }, 300000);
   async function toutes(apres) {
     if (!TOUT) return chargerTout();
     if (Date.now() - TOUT_T > 60000) chargerTout().then(l => { if (apres) apres(l); }).catch(() => {});
@@ -468,6 +488,7 @@
     if (!TOUT) return;
     const i = TOUT.findIndex(x => x.id === (r.id || r));
     if (retire) { if (i >= 0) TOUT.splice(i, 1); } else if (i >= 0) TOUT[i] = r; else TOUT.push(r);
+    alerteDepots();
   }
   // Dates des séances d'une réservation dans une période (annulées exclues).
   function seances(r, du, au) {
@@ -571,7 +592,7 @@
         const gp = el.querySelector('[data-a="gplein"]'); if (gp) gp.onclick = () => { const on = el.querySelector("[data-gch].on"), r = l.find(y => y.id === (on && on.dataset.gch)); if (!r) return;
           const g = fenetre(`<h2>Dossier — ${esc(r.qui)}</h2><p class="sous">${esc(salle(r.salle).nom)} · ${esc(fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long" }))} · ${esc(lib(STATUTS, statutDe(r)))}</p>${ganttDossier(r)}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
           g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; };
-        const gd = el.querySelector('[data-a="gdepot"]'); if (gd) gd.onclick = () => { const on = el.querySelector("[data-gch].on"), r = l.find(y => y.id === (on && on.dataset.gch)); if (r) lienDepot(r, nv => majTout(nv)); };
+        const gd = el.querySelector('[data-a="gdepot"]'); if (gd) gd.onclick = () => { const on = el.querySelector("[data-gch].on"), r = l.find(y => y.id === (on && on.dataset.gch)); if (!r) return; if (["soldee", "annulee"].includes(statutDe(r))) return toast("Dossier clos ou réservation annulée : plus de lien de dépôt."); lienDepot(r, nv => majTout(nv)); };
         const ge = el.querySelector('[data-a="genv"]'); if (ge) ge.onclick = () => { const on = el.querySelector("[data-gch].on"), r = l.find(y => y.id === (on && on.dataset.gch)); if (r) envoyerDossier(r, () => dossiers()); };
         el.querySelectorAll("[data-gch]").forEach(x => x.onclick = () => { el.querySelectorAll("[data-gch]").forEach(y => y.classList.toggle("on", y === x)); const r = l.find(y => y.id === x.dataset.gch); el.querySelector("#g-vue").innerHTML = ganttDossier(r); });
         el.querySelectorAll("[data-dr]").forEach(x => x.onclick = () => { const r = l.find(y => y.id === x.dataset.dr); f.fermer(); fiche(r, { date: x.dataset.d }); });
@@ -890,7 +911,7 @@
     const u = urlDepot(j.jeton), fi = ficheDe(r), f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     const date = fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     box.innerHTML = `<h2>🔗 Lien de dépôt des pièces</h2><p class="sous">${esc(r.qui)} · ${esc(salle(r.salle).nom)} · ${esc(date)}</p>`
-      + `<p class="petit">Le demandeur ouvre ce lien sur son téléphone ou son ordinateur et dépose ses pièces (attestation d'assurance…), sans code d'accès. Elles arrivent rangées dans le dossier, « à vérifier » : cochez chaque pièce une fois vérifiée. Le lien est valable jusqu'à un mois après la réservation.</p>`
+      + `<p class="petit">Le demandeur ouvre ce lien sur son téléphone ou son ordinateur et dépose ses pièces (attestation d'assurance…), sans code d'accès. Elles arrivent rangées dans le dossier, « à vérifier » : cochez chaque pièce une fois vérifiée. Le lien est supprimé quand le dossier est soldé ou la réservation annulée (au plus tard un mois après la réservation).</p>`
       + `<label class="champ"><span>Lien personnel</span><input type="text" id="l-u" readonly value="${esc(u)}"></label>`
       + `<div class="dos-btns"><button type="button" class="lien" data-a="copier">📋 Copier le lien</button><button type="button" class="lien" data-a="ouvrir">👁️ Voir la page</button><button type="button" class="lien" data-a="nouveau">🔄 Nouveau lien (l'ancien ne marchera plus)</button></div>`
       + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="mail">✉️ Envoyer par e-mail</button></div>`;
@@ -1465,8 +1486,10 @@
     function dessiner(msg, cl) {
       const sd = (q("#r-statut") && q("#r-statut").value) || ((DATA.reglages || {}).defauts || {}).statut || "option";   // choix gardé si la fenêtre est redessinée
       const sv = (q("#r-vue") && q("#r-vue").value) || ((DATA.reglages || {}).defauts || {}).vue || "mois";
+      const sa = q("#r-alerte") ? q("#r-alerte").value : (((DATA.reglages || {}).alertes || {}).email || "");
       box.innerHTML = `<h2>Réglages du dossier</h2>`
         + `<label class="champ"><span>Vue du planning à l'ouverture</span><select id="r-vue">${[["jour", "Jour"], ["semaine", "Semaine"], ["mois", "Mois"]].map(x => `<option value="${x[0]}"${x[0] === sv ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
+        + `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document (lien de dépôt)</span><input type="email" id="r-alerte" maxlength="120" value="${esc(sa)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`
         + `<label class="champ"><span>Étape d'une nouvelle réservation</span><select id="r-statut">${STATUTS.filter(x => ["demande", "option", "confirmee"].includes(x[0])).map(x => `<option value="${x[0]}"${x[0] === sd ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
         + `<h3 style="margin:14px 0 4px">Pièces à fournir</h3><p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
         + l.map((p, i) => `<div class="rg-p"><div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Nom de la pièce"><label class="rg-d">J-<input type="number" min="0" max="365" data-pd="${i}" value="${esc(p.delai)}"></label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`
@@ -1489,6 +1512,9 @@
           const df = (DATA.reglages || {}).defauts || {};
           if (ns !== (df.statut || "option") || nv !== (df.vue || "mois")) { const k = await api("reglages-dossier", { defauts: { statut: ns, vue: nv }, pieces: l });
             if (!k.defauts) throw new Error("Le serveur n'est pas encore à jour pour l'étape par défaut : réessayez un peu plus tard."); DATA.reglages.defauts = k.defauts; }
+          const na = q("#r-alerte").value.trim().toLowerCase();
+          if (na !== (((DATA.reglages || {}).alertes || {}).email || "")) { const k = await api("reglages-dossier", { alertes: { email: na }, pieces: l });
+            if (!k.alertes) throw new Error("Le serveur n'est pas encore à jour pour l'e-mail d'alerte : réessayez un peu plus tard."); DATA.reglages.alertes = k.alertes; }
           f.fermer(); toast("Réglages enregistrés."); charger(true); }
         catch (e) { dessiner(e.message, "err"); }
       };
@@ -1767,7 +1793,7 @@
         : cv.aSigner && !cv.fait ? `<small class="petit dp-env">✉️ envoyée à signer à ${esc(cv.aSigner.a)} le ${esc(fr(deIso(cv.aSigner.le), { day: "numeric", month: "short" }))}</small>` : "";
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
         + `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}</div>`
-        + `<div class="dos-btns"><button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier complet</button><button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button></div>`
+        + `<div class="dos-btns"><button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier complet</button>${["soldee", "annulee"].includes(st.statut) ? "" : `<button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button>`}</div>`
         + `<div class="dos-t">Pièces à fournir</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))} : vérifiez-la, puis cochez</span>` : p.parFiche ? `<span class="petit dp-info">valable (fiche du demandeur)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
@@ -1782,6 +1808,8 @@
               + `<span class="dp-act">${x.envoi ? "" : `<button type="button" class="dp-doc" data-edl="${sn}">📝 ${x.fait ? "refaire" : "faire"}</button>`}`
               + (doc ? `<button type="button" class="dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button><button type="button" class="dp-doc" data-dsend="${esc(doc.id)}" data-sn="${sn}" aria-label="Envoyer par e-mail">✉️</button>` : "") + `</span>` + `<span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>`
               + (x.envoi ? `<small class="petit dp-env">🔒 envoyé à ${esc(x.envoi.a)} le ${esc(fr(deIso(x.envoi.le), { day: "numeric", month: "short" }))} : verrouillé</small>` : "") + `</div>`; }).join("")
+        + e.autres.map(x => { const doc = st.pj.find(y => y.id === x.pj); return doc ? `<div class="dp"><label><input type="checkbox" disabled> <b>${esc(doc.nom)}</b></label><span class="petit dp-info dp-dep">📥 autre document déposé par le demandeur le ${esc(fr(deIso(String(x.le).slice(0, 10)), { day: "numeric", month: "short" }))}</span>`
+            + `<span class="dp-act"><button type="button" class="dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button><button type="button" class="dp-doc" data-dvu="${esc(x.pj)}">✓ Vu</button></span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>` : ""; }).join("")
         + (retirees.length ? `<p class="petit">Retirée${retirees.length > 1 ? "s" : ""} de ce dossier : ${retirees.map(p => `<button type="button" class="lien" data-dpr="${esc(p.id)}">${esc(p.nom)} (remettre)</button>`).join(", ")}</p>` : "")
         + `<div class="dp-plus"><input type="text" id="f-dpn" maxlength="80" placeholder="Pièce ponctuelle (plan de table, autorisation de buvette…)"><button type="button" class="btn" data-a="dpplus">+ Ajouter</button></div>`
         + `<div class="dos-t">Caution</div><div class="dos-g"><label>Montant (€)<input type="text" inputmode="decimal" data-dc="montant" value="${esc(c.montant || "")}"></label><label>Reçue le<input type="date" data-dc="recue" value="${esc(c.recue || "")}"></label><label>Rendue le<input type="date" data-dc="rendue" value="${esc(c.rendue || "")}"></label><label>Encaissée le<input type="date" data-dc="encaissee" value="${esc(c.encaissee || "")}"></label></div>`
@@ -1830,6 +1858,7 @@
             ecrire: o => { const sn = o.signee ? "conv" : "conv-a";
               if (st.pj.some(p => p.local) || String(st.id).startsWith("att-")) { ATTENTE.ajouter(st, { sens: sn, a: o.a, pj: o.pj.id, couleur: P("couleur") || "", objet: o.objet, message: o.message }).then(loc => { majTout(loc); toast("Hors ligne : l'e-mail partira au retour du réseau."); o.apres(o.a); }); return; }
               envoyerDocument({ resId: st.id, pj: o.pj, a: o.a, objet: o.objet, message: o.message, apres: async a => { if (o.signee) await noterEnvoi(sn, a, st.id); o.apres(a); } }); } }); }
+        const dvu = t.closest("[data-dvu]"); if (dvu) { d().deposes = (d().deposes || []).map(x => x.pj === dvu.dataset.dvu ? Object.assign({}, x, { vu: auj() }) : x); return majDos(); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
         if (t.closest('[data-a="depot"]')) { lireF();
           if (HORS_LIGNE) return dire("Hors ligne : le lien de dépôt se crée au retour du réseau.", "err");

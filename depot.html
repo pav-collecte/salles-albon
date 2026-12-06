@@ -94,6 +94,7 @@ ul.dep { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: .9
       const f = await reduire(f0); if (f.size > 8 * 1024 * 1024) throw new Error("Fichier trop lourd : 8 Mo au plus.");
       const r = await api("depot-fichier", { nom: f.name, type: f.type, contenu64: await base64(f) }, x => { j.firstChild.style.width = Math.round(x * 95) + "%"; });
       await api("depot-ranger", { piece, pj: r.pj }); j.firstChild.style.width = "100%";
+      api("depot-prevenir", { site: new URL("./", location.href.split("#")[0]).href, couleur: a.couleur || "" }).catch(() => {});   // e-mail d'alerte à la mairie (si réglé)
       charger("✅ « " + f0.name + " » est bien arrivé. Merci !", "ok");
     } catch (e) { j.remove(); page.querySelectorAll("[data-f]").forEach(x => x.disabled = false); const m = $("msg"); m.hidden = false; m.className = "msg err"; m.textContent = e.message; }
   }
