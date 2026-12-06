@@ -1574,6 +1574,11 @@
           ligneBtn("edl", "État des lieux", nedl + " points vérifiés, photos, textes, logo de la commune")
           + ligneBtn("convention", "Modèle de convention", nart + " articles, pré-remplis avec la réservation")
           + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés"))
+        + bloc("📁", "Documents sur le Drive", (() => { const dv = R().drive || {}, parts = dv.partages || [];
+          return `<p class="petit" style="margin-top:0">Conventions signées, états des lieux, photos et pièces déposées sont rangés dans le dossier <b>« ${esc(dv.nom || "PAV Salles")} »</b> du Drive PAV. Contacts, réservations et modèles sont dans le classeur Google de la commune.</p>`
+            + (dv.dossier ? `<div class="dos-btns"><a class="lien" href="https://drive.google.com/drive/folders/${encodeURIComponent(dv.dossier)}" target="_blank" rel="noopener">📂 Ouvrir le dossier Drive</a></div>` : `<p class="petit">Le dossier est créé au premier document joint.</p>`)
+            + `<div class="champ"><span>Partager le dossier (modification) avec une adresse Google de la mairie</span><div class="combo-l"><input type="email" id="p-partage" maxlength="120" placeholder="ex. mairie@albon.fr"><button type="button" class="btn" data-a="partager">Partager</button></div></div>`
+            + (parts.length ? `<p class="petit">Déjà partagé avec : ${parts.map(esc).join(", ")}</p>` : ""); })())
         + bloc("🔔", "Alertes",
           `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document</span><input type="email" id="p-alerte" maxlength="120" value="${esc(alerte)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
@@ -1583,6 +1588,16 @@
       const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, convention: reglagesConvention, courriel: reglagesCourriel };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
       q('[data-a="x"]').onclick = f.fermer;
+      const bpa = q('[data-a="partager"]'); if (bpa) bpa.onclick = async () => {
+        lireP(); const em = q("#p-partage").value.trim(); if (!em) return dessiner("Indiquez l'adresse avec qui partager le dossier.", "err");
+        bpa.disabled = true;
+        try { const j = await api("drive-partager", { email: em });
+          const parts = [...new Set(((R().drive || {}).partages || []).concat(j.email))];
+          const k = await api("reglages-dossier", { drive: { partages: parts }, pieces: piecesListe() }).catch(() => null);
+          DATA.reglages = Object.assign({}, R(), { drive: Object.assign({}, R().drive, { partages: (k && k.drive && k.drive.partages) || parts }) });
+          dessiner("✅ Dossier partagé avec " + j.email + " : un e-mail de Google lui donne le lien.", "ok"); }
+        catch (e) { bpa.disabled = false; dessiner(e.message, "err"); }
+      };
       q('[data-a="ok"]').onclick = async () => {
         lireP(); const b = q('[data-a="ok"]'); b.disabled = true;
         try {
@@ -1752,6 +1767,8 @@
         if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
         const blob = d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob();
         try { const j = await api("pj-ajouter", d, progres && (x => progres(x, "envoi"))); pj = j.pj;
+          // Dossier Drive de la commune : noté dans ses réglages la première fois (ouverture et partage depuis ⚙️ Paramètres).
+          { const dv = (DATA.reglages || {}).drive || {}; if (j.dossier && j.dossier !== dv.dossier && gestion()) api("reglages-dossier", { drive: { dossier: j.dossier }, pieces: piecesListe() }).then(k => { DATA.reglages = Object.assign({}, DATA.reglages, { drive: Object.assign({}, dv, k.drive || { dossier: j.dossier }) }); }).catch(() => {}); }
           // Rangé sur GitHub faute de Drive : signalé une fois par session (diagnostic).
           if (j.stockage === "github" && !window.__driveSignale) { window.__driveSignale = true; toast("Drive indisponible : fichier gardé dans le dépôt de secours" + (j.driveErreur ? " (" + j.driveErreur.slice(0, 80) + ")" : "") + "."); } }
         catch (er) {   // sans réseau : fichier gardé sur l'appareil, envoyé avec la réservation au retour du réseau
