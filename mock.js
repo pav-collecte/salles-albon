@@ -89,7 +89,7 @@
     }
     if (q.action === "envoyer-doc") {
       if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(q.a || "")) return { ok: false, motif: "Adresse e-mail invalide." };
-      (window.__envois = window.__envois || []).push({ a: q.a, objet: q.objet, pj: q.pj });
+      (window.__envois = window.__envois || []).push({ a: q.a, objet: q.objet, pj: q.pj, pjs: q.pjs });
       return { ok: true, envoye: q.a };
     }
     if (q.action === "pj-lire") {
