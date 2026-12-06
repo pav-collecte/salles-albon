@@ -179,6 +179,15 @@ main { max-width: 72rem; margin: 0 auto; padding: 10px 14px 90px; }
   .sem .jour { padding: 8px; } .sem .ligne { grid-template-columns: 1fr; gap: 2px; } .sem .ligne .h { padding: 0; } }
 
 /* ── Bouton flottant ── */
+/* Options d'une salle (fiche de la salle) et options retenues (réservation) */
+.so-l { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.so-r { display: flex; gap: 6px; align-items: center; }
+.fen .so-r input { margin: 0; }
+.fen .so-r input[data-on] { flex: 1 1 auto; width: auto; min-width: 0; }
+.fen .so-r input[data-op] { flex: 0 0 84px; width: 84px; text-align: right; }
+.fen .so-r .btn.ico { flex: none; }
+.opt-l { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 2px; }
+.opt-c { margin: 0; }
 /* Bouton « Créer » : le même dans Salles et Agenda, en bas à droite, sur téléphone comme sur ordinateur. */
 .fab { position: fixed; right: max(20px, env(safe-area-inset-right, 0px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 30;
   appearance: none; border: 0; border-radius: 999px; background: var(--brand); color: var(--brand-ink); font: 700 1.02rem var(--font-ui);

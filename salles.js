@@ -61,11 +61,17 @@
   const num = v => Number(String(v == null ? "" : v).replace(",", ".")) || 0;
   const saisi = v => v !== undefined && v !== null && String(v).trim() !== "";
   // Valeur locative d'une séance : tarif de la salle × durée (journée entière : tarif journée), plafonnée au tarif journée.
+  // Options proposées par chaque salle (⚙️ Paramètres › Salles), et celles retenues dans une réservation (prix du moment gardé).
+  const optionsSalle = id => { const o = ((DATA.reglages || {}).options || {})[id]; return Array.isArray(o) ? o : []; };
+  const optionsDe = r => { const d = r && r.dos ? r.dos : lireDossier(r); return Array.isArray(d.options) ? d.options : []; };
+  const prixOptions = r => optionsDe(r).reduce((t, o) => t + num(o.prix), 0);
+  const libOption = o => o.nom + (num(o.prix) ? " (" + euros(o.prix) + ")" : "");
+  // Valeur locative d'une séance : tarif de la salle × durée (journée entière : tarif journée), plafonnée au tarif journée, plus les options retenues.
   function valeurAuto(r) {
     const sa = salle(r.salle), th = num(sa.tarif_heure), tj = num(sa.tarif_journee);
     const h = journee(r) ? 0 : Math.max(0, (minutes(r.fin) - minutes(r.debut)) / 60);
-    if (journee(r)) return tj || th * 8;
-    return th ? (tj ? Math.min(th * h, tj) : th * h) : tj;
+    const base = journee(r) ? (tj || th * 8) : th ? (tj ? Math.min(th * h, tj) : th * h) : tj;
+    return base + prixOptions(r);
   }
   const valeurDe = r => saisi(r.valeur) ? num(r.valeur) : valeurAuto(r);
   const factureDe = r => saisi(r.facture) ? num(r.facture) : (GRATUITS.includes((ficheDe(r) || {}).type) ? 0 : valeurDe(r));
@@ -1279,7 +1285,7 @@
     articles: [
       { titre: "Objet", texte: "La commune met à la disposition de l'utilisateur la salle « {salle} » ({lieu}) le {date}, de {debut} à {fin}, pour l'usage suivant : {objet}." },
       { titre: "Capacité et usage", texte: "L'utilisateur s'engage à ne pas dépasser la capacité de la salle ({capacite}) et à l'utiliser uniquement pour l'usage prévu. La sous-location ou le prêt à un tiers sont interdits." },
-      { titre: "Conditions financières", texte: "Le montant de la mise à disposition est de : {tarif}.\nUne caution de {caution} est remise à la commune. Elle est rendue après l'état des lieux de sortie, déduction faite des éventuels dégâts, frais de nettoyage ou pertes de clés." },
+      { titre: "Conditions financières", texte: "Le montant de la mise à disposition est de : {tarif}.\nOptions retenues : {options}.\nUne caution de {caution} est remise à la commune. Elle est rendue après l'état des lieux de sortie, déduction faite des éventuels dégâts, frais de nettoyage ou pertes de clés." },
       { titre: "Clés et état des lieux", texte: "Les clés sont remises après un état des lieux d'entrée établi contradictoirement. Un état des lieux de sortie est établi au retour des clés. L'utilisateur signale sans délai tout dommage constaté." },
       { titre: "Assurance", texte: "L'utilisateur fournit une attestation d'assurance responsabilité civile couvrant les risques liés à l'utilisation de la salle pendant toute la durée de la mise à disposition." },
       { titre: "Sécurité", texte: "L'utilisateur prend connaissance des consignes de sécurité et des issues de secours, qu'il laisse dégagées. Il est interdit de fumer et de vapoter dans la salle, d'utiliser des appareils à flamme ou de modifier les installations électriques." },
@@ -1291,7 +1297,7 @@
     ],
     final: "Fait en deux exemplaires à {commune}, le {aujourdhui}.",
   };
-  const CONV_MOTS = ["commune", "salle", "lieu", "capacite", "date", "debut", "fin", "horaires", "objet", "demandeur", "contact", "adresse", "telephone", "email", "tarif", "caution", "aujourdhui"];
+  const CONV_MOTS = ["commune", "salle", "lieu", "capacite", "date", "debut", "fin", "horaires", "objet", "demandeur", "contact", "adresse", "telephone", "email", "tarif", "options", "caution", "aujourdhui"];
   function convConf() {
     const o = (DATA.reglages || {}).convention || {};
     return { titre: saisi(o.titre) ? o.titre : CONV_DEFAUT.titre, parties: saisi(o.parties) ? o.parties : CONV_DEFAUT.parties,
@@ -1712,6 +1718,8 @@
         + `<label class="champ"><span>Étape du dossier</span><select id="f-statut">${STATUTS.map(x => `<option value="${x[0]}"${x[0] === st.statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
         + `<div class="e-coches" id="f-edlc"></div>`
         + `<details class="dos" id="f-dos" open></details>`
+        + (() => { const prop = optionsSalle(st.salle), pris = optionsDe(st), l = prop.concat(pris.filter(o => !prop.some(p => p.id === o.id)));
+            return l.length ? `<div class="champ"><span>Options${st.repetition !== "aucune" ? " (par séance)" : ""}</span><div class="opt-l">${l.map(o => `<label class="case opt-c"><input type="checkbox" data-opt="${esc(o.id)}"${pris.some(p => p.id === o.id) ? " checked" : ""}> ${esc(libOption(pris.find(p => p.id === o.id) || o))}</label>`).join("")}</div></div>` : ""; })()
         + `<div class="champ"><span>Valorisation${st.repetition !== "aucune" ? " (par séance)" : ""}</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">Valeur locative (€)</span><input type="text" inputmode="decimal" id="f-val" value="${esc(st.valeur)}"></label>`
         + `<label class="champ" style="margin:0"><span class="petit">Montant facturé (€)</span><input type="text" inputmode="decimal" id="f-fac" value="${esc(st.facture)}"></label></div><div class="petit" id="f-valinfo"></div></div>`
         + `<label class="champ"><span>Note (facultatif)</span><textarea id="f-note" maxlength="1000" rows="2" placeholder="Contact, clés, état des lieux…">${esc(st.note)}</textarea></label>`
@@ -1731,7 +1739,15 @@
         if (!on && journee(st)) { q("#f-deb").value = "08:00"; q("#f-fin").value = "18:00"; }
         lireF(); verifier(); majDossier(); };
       q("#f-rep").onchange = () => { q("#l-frep").style.visibility = q("#f-rep").value === "aucune" ? "hidden" : "visible"; verifier(); };
-      box.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { lireF(); st.salle = b.dataset.cs; dessiner(); });
+      box.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { lireF(); st.salle = b.dataset.cs;
+        if (st.dos && Array.isArray(st.dos.options)) { const ids = optionsSalle(st.salle).map(o => o.id); st.dos.options = st.dos.options.filter(o => ids.includes(o.id)); }
+        dessiner(); });
+      box.querySelectorAll("[data-opt]").forEach(c => c.onchange = () => {
+        lireF(); const id = c.dataset.opt, l = optionsDe(st).filter(o => o.id !== id);
+        if (c.checked) { const o = optionsSalle(st.salle).find(x => x.id === id); if (o) l.push({ id: o.id, nom: o.nom, prix: o.prix || "" }); }
+        st.dos.options = l;
+        if (!valTouche) { st.valeur = ""; q("#f-val").value = ""; }   // la valeur repart du tarif + options (figée à l'enregistrement)
+        majDossier(); });
       ["#f-date", "#f-deb", "#f-fin", "#f-frep"].forEach(s => q(s).addEventListener("change", () => { lireF(); verifier(); majDossier(); }));
       ["#f-qui", "#f-val", "#f-fac", "#f-deb", "#f-fin"].forEach(s => q(s).addEventListener("input", () => { lireF(); majDossier(); }));
       q("#f-val").addEventListener("input", () => { valTouche = true; });
@@ -1950,7 +1966,7 @@
             vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
               return { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
                 debut: st.debut, fin: st.fin, horaires: st.debut + " – " + st.fin, objet: st.objet || "", demandeur: st.qui || "", contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "",
-                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "" }; },
+                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "", options: optionsDe(st).length ? optionsDe(st).map(libOption).join(", ") : "aucune" }; },
             varsMail: p => varsCourriel(Object.assign({}, st, { date: jr }), p, "conv"),
             apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; },
             sauver: async () => { majDos(); return await enregistrer(null, true); },
@@ -2064,6 +2080,9 @@
     const st = s ? Object.assign({}, s) : { id: "", nom: "", lieu: "", capacite: "", equipements: "", description: "", louable: "non", couleur: COULEURS[DATA.salles.length % COULEURS.length], photo: "" };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     let confirmer = false;
+    // Options proposées par la salle (ménage, vaisselle, sono…), avec un prix facultatif : cochées ensuite dans chaque réservation.
+    const opts = optionsSalle(st.id).map(o => Object.assign({}, o)), opts0 = JSON.stringify(opts);
+    const lireO = () => box.querySelectorAll("[data-on]").forEach(e => { const o = opts[+e.dataset.on]; o.nom = e.value.trim(); o.prix = box.querySelector(`[data-op="${e.dataset.on}"]`).value.trim().replace(",", "."); });
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>${s ? "Modifier la salle" : "Nouvelle salle"}</h2>`
         + `<label class="champ"><span>Nom</span><input type="text" id="s-nom" maxlength="60" value="${esc(st.nom)}" placeholder="ex. Salle des fêtes"></label>`
@@ -2073,16 +2092,27 @@
         + `<label class="champ"><span>Équipements (séparés par ;)</span><input type="text" id="s-eq" maxlength="300" value="${esc(st.equipements)}" placeholder="Cuisine équipée; Parking; Sono"></label>`
         + `<label class="champ"><span>Description</span><input type="text" id="s-desc" maxlength="300" value="${esc(st.description)}"></label>`
         + `<div class="champ"><span>Valeur locative (pour facturer ou valoriser les prêts gratuits) — un changement ne touche pas les réservations déjà faites</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">€ par heure</span><input type="text" inputmode="decimal" id="s-th" value="${esc(st.tarif_heure || "")}" placeholder="ex. 25"></label><label class="champ" style="margin:0"><span class="petit">€ par journée</span><input type="text" inputmode="decimal" id="s-tj" value="${esc(st.tarif_journee || "")}" placeholder="ex. 180"></label></div></div>`
+        + `<div class="champ"><span>Options proposées (cochées ensuite dans chaque réservation, ajoutées à la valeur locative)</span>`
+        + (opts.length ? `<div class="so-l">${opts.map((o, i) => `<div class="so-r"><input type="text" data-on="${i}" maxlength="80" value="${esc(o.nom)}" placeholder="ex. Ménage, Vaisselle, Sono" aria-label="Nom de l'option"><input type="text" inputmode="decimal" data-op="${i}" value="${esc(o.prix || "")}" placeholder="€" aria-label="Prix de l'option (facultatif)"><button type="button" class="btn ico" data-ox="${i}" aria-label="Retirer l'option">✕</button></div>`).join("")}</div>` : `<p class="petit" style="margin:2px 0 6px">Aucune option pour cette salle.</p>`)
+        + `<button type="button" class="btn" data-a="opt">+ Ajouter une option</button></div>`
         + `<label class="champ"><span>Photo (adresse https:// d'une image, facultatif)</span><input type="url" id="s-photo" maxlength="400" value="${esc(st.photo)}" placeholder="https://…"></label>`
         + `<div class="champ"><span>Couleur au planning</span><div class="coul-l">${COULEURS.map(c => `<button type="button" data-c="${c}" class="${st.couleur === c ? "on" : ""}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join("")}</div></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button>${s ? `<button type="button" class="btn dang" data-a="sup">${confirmer ? "Oui, supprimer" : "Supprimer"}</button>` : ""}<button type="button" class="btn prim" data-a="ok">${s ? "Enregistrer" : "Ajouter la salle"}</button></div>`;
       box.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { lireS(); st.couleur = b.dataset.c; dessiner(); });
+      q('[data-a="opt"]').onclick = () => { lireS(); opts.push({ id: "", nom: "", prix: "" }); dessiner(); const l = box.querySelectorAll("[data-on]"); l[l.length - 1].focus(); };
+      box.querySelectorAll("[data-ox]").forEach(b => b.onclick = () => { lireS(); opts.splice(+b.dataset.ox, 1); dessiner(); });
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
         lireS(); if (!st.nom) return dessiner("Donnez un nom à la salle.", "err");
         try {
-          const j = await api("salle", { salle: st }); const i = DATA.salles.findIndex(x => x.id === j.salle.id); if (i >= 0) DATA.salles[i] = j.salle; else DATA.salles.push(j.salle); f.fermer();
+          const j = await api("salle", { salle: st }); const i = DATA.salles.findIndex(x => x.id === j.salle.id); if (i >= 0) DATA.salles[i] = j.salle; else DATA.salles.push(j.salle);
+          const ol = opts.filter(o => o.nom);
+          if (JSON.stringify(ol) !== opts0) {
+            const jo = await api("reglages-dossier", { options: { salle: j.salle.id, liste: ol } });
+            DATA.reglages = Object.assign({}, DATA.reglages, { options: jo.options });
+          }
+          f.fermer();
           if (j.figees) { toast(j.figees + " réservation" + (j.figees > 1 ? "s gardent" : " garde") + " l'ancien prix."); TOUT_T = 0; await charger(true); chargerTout().catch(() => {}); } else rendre();
           if (apres) apres();
         }
@@ -2095,7 +2125,7 @@
         catch (e) { confirmer = false; dessiner(e.message, "err"); }
       };
     }
-    function lireS() { st.tarif_heure = q("#s-th").value.trim().replace(",", "."); st.tarif_journee = q("#s-tj").value.trim().replace(",", "."); st.nom = q("#s-nom").value.trim(); st.lieu = q("#s-lieu").value.trim(); st.louable = q("#s-louable").checked ? "oui" : "non"; st.capacite = q("#s-cap").value.trim(); st.equipements = q("#s-eq").value.trim(); st.description = q("#s-desc").value.trim(); st.photo = q("#s-photo").value.trim(); }
+    function lireS() { lireO(); st.tarif_heure = q("#s-th").value.trim().replace(",", "."); st.tarif_journee = q("#s-tj").value.trim().replace(",", "."); st.nom = q("#s-nom").value.trim(); st.lieu = q("#s-lieu").value.trim(); st.louable = q("#s-louable").checked ? "oui" : "non"; st.capacite = q("#s-cap").value.trim(); st.equipements = q("#s-eq").value.trim(); st.description = q("#s-desc").value.trim(); st.photo = q("#s-photo").value.trim(); }
     dessiner();
   }
 
