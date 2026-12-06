@@ -1646,7 +1646,7 @@
     function dessiner() {
       box.innerHTML = `<h2>${nv ? "Nouvelle réservation" : "Réservation"}</h2>`
         + `<div class="champ"><span>Salle</span><div class="sch-l">${DATA.salles.map(s => `<button type="button" class="sch${s.id === st.salle ? " on" : ""}" data-cs="${esc(s.id)}" style="--c:${couleur(s)}">${pic(s)}<span>${esc(s.nom)}</span></button>`).join("")}</div></div>`
-        + `<div class="champ combo"><span>Pour qui — tapez quelques lettres pour retrouver la fiche</span><input type="text" id="f-qui" maxlength="80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="f-sugg" aria-expanded="false" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><div class="sugg" id="f-sugg" role="listbox" hidden></div></div>`
+        + `<div class="champ combo"><span>Pour qui — tapez quelques lettres pour retrouver la fiche</span><input type="text" id="f-qui" maxlength="80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="f-sugg" aria-expanded="false" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><button type="button" class="btn ico combo-plus" data-a="nouv-client" title="Créer une fiche demandeur" aria-label="Créer une fiche demandeur">＋</button><div class="sugg" id="f-sugg" role="listbox" hidden></div></div>`
         + `<div class="lien-fiche" id="f-fiche"></div>`
         + `<label class="champ"><span>Objet</span><input type="text" id="f-obj" maxlength="120" value="${esc(st.objet)}" placeholder="Cours, assemblée générale, repas…"></label>`
         + `<label class="champ"><span>Date${!nv && st.repetition !== "aucune" ? " de la première séance" : ""}</span><input type="date" id="f-date" value="${esc(st.date)}"></label>`
@@ -1802,6 +1802,7 @@
       const bpl = el.querySelector('[data-a="planning"]'); if (bpl) bpl.onclick = () => allerAuPlanning((pre && pre.date) || st.date);
       majDos();
       const bt = el.querySelector('[data-a="fiche"]');
+      const bn = q('[data-a="nouv-client"]'); if (bn) bn.onclick = () => { lireF(); const ex = ficheChoisie(); ficheDemandeur(ex ? { nom: "", type: "association" } : { nom: st.qui, type: "association" }, d => { st.qui = d.nom; q("#f-qui").value = d.nom; lireF(); st.demandeur = d.id; majDossier(); }); };
       if (bt) bt.onclick = () => ficheDemandeur(fi || { nom: st.qui, type: "association" }, d => { st.qui = d.nom; q("#f-qui").value = d.nom; lireF(); st.demandeur = d.id; majDossier(); });
       // Horaires ou salle changés sans toucher à la valeur : elle repart du tarif actuel (elle sera figée à l'enregistrement).
       if (!valTouche && saisi(st.valeur) && (st.salle !== orig.salle || st.debut !== orig.debut || st.fin !== orig.fin)) { q("#f-val").value = ""; st.valeur = ""; }
