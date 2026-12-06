@@ -247,7 +247,7 @@
     } catch {}
   }
   function ecranCode(texte) {
-    $("ecran-salles").hidden = true; $("ecran-code").hidden = false; $("b-ajout").hidden = true; $("onglets").hidden = true;
+    $("ecran-salles").hidden = true; $("ecran-code").hidden = false; $("b-param").hidden = true; $("onglets").hidden = true;
     if (texte) $("code-texte").textContent = texte;
     $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
   }
@@ -256,7 +256,7 @@
     SESSION = { id: j.id, nom: j.nom || "", gestion: !!j.gestion };
     ecrire("pav-salles-code", CODE); iosEcranAccueil();
     $("code-msg").textContent = "";
-    $("ecran-code").hidden = true; $("ecran-salles").hidden = false; $("onglets").hidden = false; $("b-ajout").hidden = !SESSION.gestion;
+    $("ecran-code").hidden = true; $("ecran-salles").hidden = false; $("onglets").hidden = false; $("b-param").hidden = !SESSION.gestion;
     $("t-qui").textContent = (SESSION.id === "admin" ? "Administrateur commun" : SESSION.nom || "") + (SESSION.gestion ? " · gestion des salles" : " · consultation");
   }
   async function entrer(code) {
@@ -376,7 +376,9 @@
   function rendre() {
     document.querySelectorAll("[data-ong]").forEach(b => b.classList.toggle("on", b.dataset.ong === ONG));
     document.querySelectorAll("[data-ong-g]").forEach(b => { b.hidden = !gestion(); });
+    document.querySelectorAll("[data-ong-c]").forEach(b => { b.hidden = gestion(); });
     if (!gestion() && (ONG === "demandeurs" || ONG === "bilan" || ONG === "dossiers")) ONG = "planning";
+    if (gestion() && ONG === "salles") ONG = "planning";
     $("planning").hidden = ONG !== "planning"; $("liste-salles").hidden = ONG !== "salles"; $("liste-dem").hidden = ONG !== "demandeurs"; $("bilan").hidden = ONG !== "bilan"; $("suivi-dos").hidden = ONG !== "dossiers";
     if (ONG === "dossiers") return rendreDossiers();
     if (ONG === "salles") return rendreSalles();
@@ -387,7 +389,7 @@
     $("periode").textContent = VUE === "jour" ? maj(fr(REF, { weekday: "long", day: "numeric", month: "long" })) : VUE === "mois" ? maj(fr(REF, { month: "long", year: "numeric" })) : "Semaine du " + fr(l, { day: "numeric", month: "long" });
     const vis = DATA.salles.filter(s => !MASQUE.has(s.id));
     $("puces").innerHTML = DATA.salles.length > 1 ? DATA.salles.map(s => `<button type="button" class="puce${MASQUE.has(s.id) ? " off" : ""}" data-masque="${esc(s.id)}" aria-pressed="${!MASQUE.has(s.id)}">${pic(s)}${esc(s.nom)}</button>`).join("") : "";
-    if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans l'onglet « Salles »." : ""}</p>`; return; }
+    if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans ⚙️ Paramètres › Salles." : ""}</p>`; return; }
     /* Téléphone en portrait, vue Semaine : 7 colonnes seraient trop étroites (réservations serrées côte à côte) → une carte par jour. */
     /* Vue Mois : une case par jour, les réservations en étiquettes (heure + qui, couleur de la salle) ;
        un appui sur une réservation l'ouvre, sur le jour ouvre la vue Jour. Téléphone : des traits de couleur. */
@@ -1484,14 +1486,8 @@
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     function lireR() { box.querySelectorAll("[data-pn]").forEach(e => { const p = l[+e.dataset.pn]; p.nom = e.value.trim(); }); box.querySelectorAll("[data-pd]").forEach(e => { l[+e.dataset.pd].delai = Math.max(0, Math.round(num(e.value))); }); }
     function dessiner(msg, cl) {
-      const sd = (q("#r-statut") && q("#r-statut").value) || ((DATA.reglages || {}).defauts || {}).statut || "option";   // choix gardé si la fenêtre est redessinée
-      const sv = (q("#r-vue") && q("#r-vue").value) || ((DATA.reglages || {}).defauts || {}).vue || "mois";
-      const sa = q("#r-alerte") ? q("#r-alerte").value : (((DATA.reglages || {}).alertes || {}).email || "");
-      box.innerHTML = `<h2>Réglages du dossier</h2>`
-        + `<label class="champ"><span>Vue du planning à l'ouverture</span><select id="r-vue">${[["jour", "Jour"], ["semaine", "Semaine"], ["mois", "Mois"]].map(x => `<option value="${x[0]}"${x[0] === sv ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
-        + `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document (lien de dépôt)</span><input type="email" id="r-alerte" maxlength="120" value="${esc(sa)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`
-        + `<label class="champ"><span>Étape d'une nouvelle réservation</span><select id="r-statut">${STATUTS.filter(x => ["demande", "option", "confirmee"].includes(x[0])).map(x => `<option value="${x[0]}"${x[0] === sd ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
-        + `<h3 style="margin:14px 0 4px">Pièces à fournir</h3><p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
+      box.innerHTML = `<h2>📋 Pièces à fournir</h2>`
+        + `<p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
         + l.map((p, i) => `<div class="rg-p"><div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Nom de la pièce"><label class="rg-d">J-<input type="number" min="0" max="365" data-pd="${i}" value="${esc(p.delai)}"></label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`
           + `<div class="rg-t">${TYPES.map(t => `<button type="button" class="chip-t${!p.types.length || p.types.includes(t[0]) ? " on" : ""}" data-pt="${i}" data-t="${t[0]}">${t[1]}</button>`).join("")}${p.id === "assurance" ? `<small>reçue d'office si la fiche du demandeur a une assurance valable</small>` : ""}</div></div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
@@ -1508,15 +1504,55 @@
       q('[data-a="ok"]').onclick = async () => {
         lireR(); l = l.filter(p => p.nom); 
         try {
-          const ns = q("#r-statut").value, nv = q("#r-vue").value, j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces });
-          const df = (DATA.reglages || {}).defauts || {};
-          if (ns !== (df.statut || "option") || nv !== (df.vue || "mois")) { const k = await api("reglages-dossier", { defauts: { statut: ns, vue: nv }, pieces: l });
-            if (!k.defauts) throw new Error("Le serveur n'est pas encore à jour pour l'étape par défaut : réessayez un peu plus tard."); DATA.reglages.defauts = k.defauts; }
-          const na = q("#r-alerte").value.trim().toLowerCase();
-          if (na !== (((DATA.reglages || {}).alertes || {}).email || "")) { const k = await api("reglages-dossier", { alertes: { email: na }, pieces: l });
-            if (!k.alertes) throw new Error("Le serveur n'est pas encore à jour pour l'e-mail d'alerte : réessayez un peu plus tard."); DATA.reglages.alertes = k.alertes; }
-          f.fermer(); toast("Réglages enregistrés."); charger(true); }
+          const j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces });
+          f.fermer(); toast("Pièces à fournir enregistrées."); charger(true); }
         catch (e) { dessiner(e.message, "err"); }
+      };
+    }
+    dessiner();
+  }
+
+  /* ── ⚙️ Paramètres (gestionnaire) : tous les réglages, rangés par bloc ── */
+  function parametres() {
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large", "par");
+    const R = () => DATA.reglages || {};
+    let vue = (R().defauts || {}).vue || "mois", statut = (R().defauts || {}).statut || "option", alerte = (R().alertes || {}).email || "";
+    const lireP = () => { vue = q("#p-vue").value; statut = q("#p-statut").value; alerte = q("#p-alerte").value.trim().toLowerCase(); };
+    const bloc = (ico, titre, corps) => `<section class="par-b"><h3>${ico} ${titre}</h3>${corps}</section>`;
+    const ligneBtn = (cle, titre, detail) => `<button type="button" class="par-l" data-p="${cle}"><span><b>${titre}</b><small>${detail}</small></span><i>›</i></button>`;
+    function dessiner(msg, cl) {
+      const np = piecesListe().length, nedl = edlListe().length, nart = convConf().articles.length;
+      box.innerHTML = `<h2>⚙️ Paramètres</h2><p class="sous">Réglages de la commune (sauf l'affichage, propre à cet appareil).</p>`
+        + bloc("🗓️", "Planning",
+          `<div class="deux"><label class="champ"><span>Vue à l'ouverture</span><select id="p-vue">${[["jour", "Jour"], ["semaine", "Semaine"], ["mois", "Mois"]].map(x => `<option value="${x[0]}"${x[0] === vue ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
+          + `<label class="champ"><span>Étape d'une nouvelle réservation</span><select id="p-statut">${STATUTS.filter(x => ["demande", "option", "confirmee"].includes(x[0])).map(x => `<option value="${x[0]}"${x[0] === statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label></div>`
+          + `<div class="champ"><span>Affichage sur cet appareil</span><div class="theme-ch">${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div></div>`)
+        + bloc("🏛️", "Salles",
+          `<div class="par-salles">${DATA.salles.map(sa => `<button type="button" class="par-l" data-salle="${esc(sa.id)}"><span class="par-s">${pic(sa)}<span><b>${esc(sa.nom)}</b><small>${[sa.louable === "oui" ? "louable" : "non louable", num(sa.tarif_heure) ? euros(sa.tarif_heure) + "/h" : "", num(sa.tarif_journee) ? euros(sa.tarif_journee) + "/journée" : "", sa.capacite || ""].filter(Boolean).map(esc).join(" · ")}</small></span></span><i>›</i></button>`).join("")}</div>`
+          + `<button type="button" class="btn" data-salle="">+ Ajouter une salle</button>`)
+        + bloc("📋", "Dossier",
+          ligneBtn("pieces", "Pièces à fournir", np + " pièce" + (np > 1 ? "s" : "") + ", délais et types de demandeurs"))
+        + bloc("📝", "Documents",
+          ligneBtn("edl", "État des lieux", nedl + " points vérifiés, photos, textes, logo de la commune")
+          + ligneBtn("convention", "Modèle de convention", nart + " articles, pré-remplis avec la réservation")
+          + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés"))
+        + bloc("🔔", "Alertes",
+          `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document</span><input type="email" id="p-alerte" maxlength="120" value="${esc(alerte)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`)
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+      box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
+      box.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireP(); ficheSalle(DATA.salles.find(x => x.id === b.dataset.salle) || null, () => dessiner()); });
+      const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, convention: reglagesConvention, courriel: reglagesCourriel };
+      box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
+      q('[data-a="x"]').onclick = f.fermer;
+      q('[data-a="ok"]').onclick = async () => {
+        lireP(); const b = q('[data-a="ok"]'); b.disabled = true;
+        try {
+          const df = R().defauts || {};
+          if (vue !== (df.vue || "mois") || statut !== (df.statut || "option")) { const k = await api("reglages-dossier", { defauts: { statut, vue }, pieces: piecesListe() }); if (!k.defauts) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard."); DATA.reglages = Object.assign({}, R(), { defauts: k.defauts }); }
+          if (alerte !== ((R().alertes || {}).email || "")) { const k = await api("reglages-dossier", { alertes: { email: alerte }, pieces: piecesListe() }); if (!k.alertes) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard."); DATA.reglages = Object.assign({}, R(), { alertes: k.alertes }); }
+          f.fermer(); toast("Paramètres enregistrés.");
+        } catch (e) { b.disabled = false; dessiner(e.message, "err"); }
       };
     }
     dessiner();
@@ -1774,7 +1810,7 @@
       q("#f-fac").placeholder = String(Math.round(factureDe(Object.assign({}, r0, { facture: "" })) * 100) / 100) + (fi && GRATUITS.includes(fi.type) ? " (gratuit)" : " (tarif)");
       const v = valeurDe(r0), fa = factureDe(r0), av = Math.max(0, v - fa);
       q("#f-valinfo").innerHTML = (num(sa.tarif_heure) || num(sa.tarif_journee) ? `Tarif de la salle : ${[num(sa.tarif_heure) ? euros(sa.tarif_heure) + "/h" : "", num(sa.tarif_journee) ? euros(sa.tarif_journee) + "/journée" : ""].filter(Boolean).join(", ")}.`
-          : `Pas de tarif pour ${esc(sa.nom)} : renseignez-le dans l'onglet Salles, ou saisissez la valeur.`)
+          : `Pas de tarif pour ${esc(sa.nom)} : renseignez-le dans ⚙️ Paramètres › Salles, ou saisissez la valeur.`)
         + (v ? ` Avantage accordé : <b>${euros(av)}</b>${st.repetition !== "aucune" ? " par séance" : ""}.` : "") + (saisi(st.valeur) ? " Prix figé pour cette réservation." : " Le prix du tarif sera figé à l'enregistrement.");
     }
     /* ── Dossier : étapes, pièces à fournir, caution, clés ── */
@@ -1961,7 +1997,7 @@
   }
 
   /* ── Salle : ajout et modification (gestion) ── */
-  function ficheSalle(s) {
+  function ficheSalle(s, apres) {
     const st = s ? Object.assign({}, s) : { id: "", nom: "", lieu: "", capacite: "", equipements: "", description: "", louable: "non", couleur: COULEURS[DATA.salles.length % COULEURS.length], photo: "" };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     let confirmer = false;
@@ -1985,13 +2021,14 @@
         try {
           const j = await api("salle", { salle: st }); const i = DATA.salles.findIndex(x => x.id === j.salle.id); if (i >= 0) DATA.salles[i] = j.salle; else DATA.salles.push(j.salle); f.fermer();
           if (j.figees) { toast(j.figees + " réservation" + (j.figees > 1 ? "s gardent" : " garde") + " l'ancien prix."); TOUT_T = 0; await charger(true); chargerTout().catch(() => {}); } else rendre();
+          if (apres) apres();
         }
         catch (e) { dessiner(e.message, "err"); }
       };
       const sp = q('[data-a="sup"]');
       if (sp) sp.onclick = async () => {
         lireS(); if (!confirmer) { confirmer = true; return dessiner("Touchez « Oui, supprimer » pour confirmer. Les réservations passées restent dans l'historique.", "err"); }
-        try { await api("salle", { salle: { id: st.id, supprimer: true } }); DATA.salles = DATA.salles.filter(x => x.id !== st.id); f.fermer(); rendre(); }
+        try { await api("salle", { salle: { id: st.id, supprimer: true } }); DATA.salles = DATA.salles.filter(x => x.id !== st.id); f.fermer(); rendre(); if (apres) apres(); }
         catch (e) { confirmer = false; dessiner(e.message, "err"); }
       };
     }
@@ -2004,8 +2041,7 @@
     const f = fenetre(`<h2>${esc(document.title)}</h2><p class="sous">${esc($("t-qui").textContent)}</p>`
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
-      + `<div class="theme-ch" role="group" aria-label="Affichage du planning"><span>Planning</span>${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble (chevauchement)"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div>`
-      + (gestion() ? `<button type="button" class="btn" data-m="pieces">📋 Réglages (vue du planning, étape par défaut, pièces)</button><button type="button" class="btn" data-m="edl">📝 Réglages de l'état des lieux (points, photos, textes)</button><button type="button" class="btn" data-m="convention">📄 Modèle de convention</button><button type="button" class="btn" data-m="courriel">✉️ Modèle des e-mails</button>` : "")
+      + (gestion() ? `<button type="button" class="btn" data-m="param">⚙️ Paramètres</button>` : "")
       + `<button type="button" class="btn" data-m="installer">Installer l'appli sur ce téléphone ou cet ordinateur</button>`
       + `<button type="button" class="btn dang" data-m="sortir">Se déconnecter de ce navigateur</button>`
       + `<button type="button" class="btn" data-m="fermer">Fermer</button></div><div class="msg" aria-live="polite"></div>`
@@ -2032,10 +2068,7 @@
     };
     box.querySelector('[data-m="moncode"]').onclick = () => { f.fermer(); monCode(); };
     box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
-    const bp = box.querySelector('[data-m="pieces"]'); if (bp) bp.onclick = () => { f.fermer(); reglagesDossier(); };
-    const be = box.querySelector('[data-m="edl"]'); if (be) be.onclick = () => { f.fermer(); reglagesEdl(); };
-    const bv = box.querySelector('[data-m="convention"]'); if (bv) bv.onclick = () => { f.fermer(); reglagesConvention(); };
-    const bc = box.querySelector('[data-m="courriel"]'); if (bc) bc.onclick = () => { f.fermer(); reglagesCourriel(); };
+    const bp = box.querySelector('[data-m="param"]'); if (bp) bp.onclick = () => { f.fermer(); parametres(); };
     box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-salles-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisissez un code d'accès pour revenir."); };
   }
   function monCode() {
@@ -2112,7 +2145,7 @@
 
   /* ── Événements ── */
   $("b-menu").onclick = menu;
-  $("b-ajout").onclick = () => fiche(null, { date: iso(REF) });
+  $("b-param").onclick = () => parametres();
   $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
   const avancer = n => { if (VUE === "mois") { REF = new Date(REF.getFullYear(), REF.getMonth() + n, 1, 12); } else REF = ajJ(REF, (VUE === "jour" ? 1 : 7) * n); charger(false); };
   $("b-prec").onclick = () => avancer(-1);
