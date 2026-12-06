@@ -571,9 +571,10 @@ body.hors-ligne .titre::after { content: "Hors ligne"; display: inline-block; ma
     var av = document.createElement("script"); av.src = "avis.js?v=" + encodeURIComponent(v); av.dataset.page = "salles"; av.defer = true; document.body.appendChild(av);
   }
   /* Sans réseau (ou réseau trop lent) : la dernière version connue, gardée sur l'appareil, s'ouvre tout de suite. */
+  /* Ouverture immédiate avec la dernière version connue ; une version plus récente est proposée par le bandeau. */
   var fait = false, derniere = null; try { derniere = localStorage.getItem("salles-version"); } catch (e) {}
-  function go(v) { if (fait) return; fait = true; charger(v || derniere || "local"); }
-  setTimeout(function () { go(null); }, 3500);
+  function go(v) { if (fait) return; fait = true; window.__vCharge = v || derniere || ""; charger(v || derniere || "local"); }
+  if (derniere) go(derniere); else setTimeout(function () { go(null); }, 3500);
   fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : {}; })
     .then(function (j) { var v = j && j.version; if (v) try { localStorage.setItem("salles-version", v); } catch (e) {} go(v); }, function () { go(null); });
 })();

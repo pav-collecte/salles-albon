@@ -2289,7 +2289,7 @@
     const verifier = async () => {
       if (affiche || document.hidden) return;
       const v = await lireV(); if (!v) return;
-      if (vue === null) { vue = v; VERSION = v; return; }
+      if (vue === null) { vue = window.__vCharge || v; VERSION = vue; if (v === vue) return; }   // ouvert avec la version gardée : le bandeau propose la nouvelle
       if (v === vue) return;
       affiche = true;
       const b = document.createElement("div"); b.className = "maj"; b.setAttribute("role", "alert");
