@@ -571,6 +571,7 @@
         const gp = el.querySelector('[data-a="gplein"]'); if (gp) gp.onclick = () => { const on = el.querySelector("[data-gch].on"), r = l.find(y => y.id === (on && on.dataset.gch)); if (!r) return;
           const g = fenetre(`<h2>Dossier — ${esc(r.qui)}</h2><p class="sous">${esc(salle(r.salle).nom)} · ${esc(fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long" }))} · ${esc(lib(STATUTS, statutDe(r)))}</p>${ganttDossier(r)}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
           g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; };
+        const gd = el.querySelector('[data-a="gdepot"]'); if (gd) gd.onclick = () => { const on = el.querySelector("[data-gch].on"), r = l.find(y => y.id === (on && on.dataset.gch)); if (r) lienDepot(r, nv => majTout(nv)); };
         const ge = el.querySelector('[data-a="genv"]'); if (ge) ge.onclick = () => { const on = el.querySelector("[data-gch].on"), r = l.find(y => y.id === (on && on.dataset.gch)); if (r) envoyerDossier(r, () => dossiers()); };
         el.querySelectorAll("[data-gch]").forEach(x => x.onclick = () => { el.querySelectorAll("[data-gch]").forEach(y => y.classList.toggle("on", y === x)); const r = l.find(y => y.id === x.dataset.gch); el.querySelector("#g-vue").innerHTML = ganttDossier(r); });
         el.querySelectorAll("[data-dr]").forEach(x => x.onclick = () => { const r = l.find(y => y.id === x.dataset.dr); f.fermer(); fiche(r, { date: x.dataset.d }); });
@@ -640,7 +641,7 @@
     const ds = l.filter(r => !annulee(r)).sort((a, b) => a.date.localeCompare(b.date));
     if (!ds.length) return `<h3>Suivi du dossier</h3><p class="sous">Aucun dossier.</p>`;
     const futurs = ds.filter(r => r.date >= auj), choix = (futurs.length ? futurs.slice(0, 6) : ds.slice(-6));
-    return `<h3>Suivi du dossier</h3><div class="dos-btns"><button type="button" class="lien" data-a="gplein">⤢ Agrandir</button><button type="button" class="lien" data-a="genv">📦 Envoyer le dossier complet</button></div><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
+    return `<h3>Suivi du dossier</h3><div class="dos-btns"><button type="button" class="lien" data-a="gplein">⤢ Agrandir</button><button type="button" class="lien" data-a="genv">📦 Envoyer le dossier complet</button><button type="button" class="lien" data-a="gdepot">🔗 Lien de dépôt des pièces</button></div><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
       + `<div id="g-vue">${ganttDossier(choix[0])}</div>`;
   }
 
