@@ -1751,7 +1751,9 @@
         const d = await preparerPj(fi);
         if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
         const blob = d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob();
-        try { const j = await api("pj-ajouter", d, progres && (x => progres(x, "envoi"))); pj = j.pj; }
+        try { const j = await api("pj-ajouter", d, progres && (x => progres(x, "envoi"))); pj = j.pj;
+          // Rangé sur GitHub faute de Drive : signalé une fois par session (diagnostic).
+          if (j.stockage === "github" && !window.__driveSignale) { window.__driveSignale = true; toast("Drive indisponible : fichier gardé dans le dépôt de secours" + (j.driveErreur ? " (" + j.driveErreur.slice(0, 80) + ")" : "") + "."); } }
         catch (er) {   // sans réseau : fichier gardé sur l'appareil, envoyé avec la réservation au retour du réseau
           if (!er.reseau) throw er;
           pj = { id: "loc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nom: d.nom, type: d.type, taille: blob.size, local: true };
