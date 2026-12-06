@@ -71,6 +71,12 @@
     if (q.action === "session") return { ok: true, id: q.code, nom: gestion ? "Gestionnaire des salles" : "Élu (consultation)", gestion };
     if (q.action === "lister") return { ok: true, gestion, salles: SAL, demandeurs: gestion ? DEM : [], reglages: gestion ? { pieces: REG, edl: REG_EDL, courriel: REG_COUR, convention: REG_CONV, defauts: REG_DEF } : { defauts: REG_DEF }, reservations: RES.filter(r => r.supprime !== "oui"), qui: [...new Set(RES.map(r => r.qui))].sort() };
     if (!gestion) return { ok: false, motif: "Votre accès aux salles est en consultation seulement." };
+    if (q.action === "depot-lien") {
+      const r = RES.find(x => x.id === q.reservation); if (!r) return { ok: false, motif: "Réservation introuvable." };
+      let d = {}; try { d = typeof r.dossier === "object" ? r.dossier || {} : JSON.parse(r.dossier || "{}"); } catch {}
+      if (!d.depot || q.nouveau) d.depot = { jeton: Math.random().toString(36).slice(2, 16) + Math.random().toString(36).slice(2, 16), cree: new Date().toISOString().slice(0, 10) };
+      r.dossier = JSON.stringify(d); r.modifie_le = new Date().toISOString(); return { ok: true, jeton: d.depot.jeton, reservation: Object.assign({}, r) };
+    }
     if (q.action === "reserver") {
       const r = Object.assign({}, q.reservation);
       if (r.dossier && typeof r.dossier === "object") r.dossier = JSON.stringify(r.dossier);

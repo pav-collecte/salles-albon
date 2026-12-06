@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.png" sizes="32x32" type="image/png">
+<title>Déposer vos pièces — réservation de salle</title>
+<!-- Lien de dépôt : le demandeur dépose les pièces de sa réservation (assurance…), sans code d'accès.
+     Le jeton de la réservation est lu après « # » (jamais envoyé au serveur qui héberge le site).
+     Même page pour toutes les communes : la commune et le serveur viennent de config.json. -->
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+:root { --bg: #EEF0EC; --surface: #fff; --ink: #1A1F1C; --muted: #646B65; --line: #D3D8D1; --soft: #F4F6F3; --brand: #1F6B3A; --ok: #2E7D4F; --warn: #A86410; --alert: #B3382C; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+main { max-width: 620px; margin: 0 auto; padding: 18px 14px 40px; }
+.carte { background: var(--surface); border-radius: 14px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 14px; }
+.tete { display: flex; align-items: center; gap: 12px; border-bottom: 4px solid var(--brand); padding-bottom: 12px; margin-bottom: 12px; }
+.tete img { max-height: 56px; max-width: 150px; }
+.tete b { font-size: 1.2rem; }
+h1 { font-size: 1.25rem; margin: 0 0 4px; }
+.sous { color: var(--muted); margin: 0; }
+.p { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--soft); flex-wrap: wrap; }
+.p:first-of-type { border-top: 0; }
+.p .n { flex: 1; min-width: 160px; } .p .n b { display: block; } .p .n small { color: var(--muted); }
+.etat { font-size: .9rem; font-weight: 600; }
+.etat.recu { color: var(--ok); } .etat.depose { color: var(--warn); }
+.btn { appearance: none; display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--brand); color: #fff; border-radius: 10px; padding: 11px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+.btn.sec { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.btn input { display: none; }
+.jauge { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; width: 100%; margin-top: 6px; } .jauge i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .2s; }
+.msg { padding: 10px 12px; border-radius: 10px; margin: 10px 0 0; } .msg.ok { background: #E3F2E8; color: #1D5C36; } .msg.err { background: #FBE5E2; color: var(--alert); }
+.petit { font-size: .9rem; color: var(--muted); }
+ul.dep { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: .92rem; }
+</style>
+</head>
+<body>
+<main id="page"><div class="carte"><p class="sous">Chargement…</p></div></main>
+<script>
+(async () => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const page = $("page"), jeton = (/[#&?]t=([a-z0-9]+)/.exec(location.hash + location.search) || [])[1] || "";
+  const erreur = t => { page.innerHTML = `<div class="carte"><h1>Dépôt des pièces</h1><p class="msg err">${esc(t)}</p></div>`; };
+  let CONF = {};
+  try { CONF = await fetch("config.json", { cache: "no-cache" }).then(r => r.json()); } catch { return erreur("Page indisponible pour le moment : réessayez plus tard."); }
+  const a = CONF.salles || {}, d = CONF.depot || {};
+  const url = a.endpoint || (CONF.agenda && CONF.agenda.endpoint ? CONF.agenda.endpoint.replace(/pav-agenda(\/?)$/, "pav-salles$1") : "") || (d.endpoint ? String(d.endpoint).replace(/pav-photo(\/?)$/, "pav-salles$1") : "");
+  const commune = (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "";
+  if (a.couleur && /^#[0-9a-f]{6}$/i.test(a.couleur)) document.documentElement.style.setProperty("--brand", a.couleur);
+  if (!jeton) return erreur("Lien incomplet : ouvrez le lien reçu par e-mail en entier.");
+  if (!url) return erreur("Aucun serveur configuré pour cette commune.");
+  // Appel au serveur (avec suivi de l'envoi pour les fichiers)
+  const api = (action, donnees, progres) => new Promise((ok, ko) => {
+    const x = new XMLHttpRequest(); x.open("POST", url); x.setRequestHeader("Content-Type", "application/json"); x.timeout = 120000;
+    if (progres) x.upload.onprogress = e => { if (e.lengthComputable) progres(e.loaded / e.total); };
+    x.onload = () => { let j = null; try { j = JSON.parse(x.responseText); } catch {} if (!j) return ko(new Error("Le serveur ne répond pas correctement : réessayez plus tard.")); if (!j.ok) return ko(new Error(j.motif || "Refusé.")); ok(j); };
+    x.onerror = () => ko(new Error("Pas de réseau : réessayez dans un instant.")); x.ontimeout = () => ko(new Error("Le serveur n'a pas répondu à temps : réessayez."));
+    x.send(JSON.stringify(Object.assign({ action, commune, jeton }, donnees)));
+  });
+  const fr = s => new Date(s + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const court = s => new Date(s.slice(0, 10) + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  // Photo lourde : réduite (2000 px, JPEG) avant l'envoi, pour aller vite même sur un téléphone.
+  const reduire = f => new Promise(ok => {
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 1.5e6) return ok(f);
+    const u = URL.createObjectURL(f), i = new Image();
+    i.onload = () => { const k = Math.min(1, 2000 / Math.max(i.width, i.height)), c = document.createElement("canvas"); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k);
+      c.getContext("2d").drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(b => ok(b ? new File([b], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : f), "image/jpeg", .85); };
+    i.onerror = () => ok(f); i.src = u;
+  });
+  const base64 = f => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => ko(new Error("Fichier illisible.")); r.readAsDataURL(f); });
+  let R;
+  async function charger(msg, cl) {
+    try { R = await api("depot-voir"); } catch (e) { return erreur(e.message); }
+    const quand = fr(R.date) + (R.repetition && R.repetition !== "aucune" ? " (et séances suivantes)" : "") + ", " + R.debut + " – " + R.fin;
+    const etat = p => p.etat === "recu" ? `<span class="etat recu">✅ Reçue</span>` : p.etat === "depose" ? `<span class="etat depose">📥 Déposée${p.le ? " le " + esc(court(p.le)) : ""}, en cours de vérification</span>` : "";
+    page.innerHTML = `<div class="carte"><div class="tete">${R.logo ? `<img src="${R.logo}" alt="">` : ""}<b>Mairie de ${esc(R.commune)}</b></div>`
+      + `<h1>Déposer vos pièces</h1><p class="sous">${esc(R.salle)} · ${esc(quand)}<br>Pour : <b>${esc(R.qui)}</b></p></div>`
+      + `<div class="carte"><p class="petit" style="margin-top:0">Pour chaque pièce, touchez « Déposer » et choisissez le fichier ou prenez une photo (PDF ou image). La mairie vérifie ensuite chaque pièce.</p>`
+      + (R.pieces.length ? R.pieces.map(p => `<div class="p" data-p="${esc(p.id)}"><div class="n"><b>${esc(p.nom)}</b>${p.etat === "attendu" ? `<small>à fournir avant le ${esc(court(p.du))}</small>` : ""}${etat(p)}</div>`
+          + (p.etat === "recu" ? "" : `<label class="btn${p.etat === "depose" ? " sec" : ""}">📎 ${p.etat === "depose" ? "Remplacer" : "Déposer"}<input type="file" accept="image/*,.pdf,.doc,.docx,.odt" data-f="${esc(p.id)}"></label>`) + `</div>`).join("")
+        : `<p class="petit">Aucune pièce n'est demandée pour cette réservation.</p>`)
+      + `<div class="p" data-p="autre"><div class="n"><b>Autre document</b><small>un document que la mairie vous a demandé</small></div><label class="btn sec">📎 Déposer<input type="file" accept="image/*,.pdf,.doc,.docx,.odt" data-f="autre"></label></div>`
+      + (R.deposes.length ? `<p class="petit" style="margin-bottom:0">Déjà déposés :</p><ul class="dep">${R.deposes.map(x => `<li>${esc(x.nom)}${x.le ? " — " + esc(court(x.le)) : ""}</li>`).join("")}</ul>` : "")
+      + `<div class="msg${cl ? " " + cl : ""}" id="msg" ${msg ? "" : "hidden"}>${msg ? esc(msg) : ""}</div></div>`
+      + `<p class="petit" style="text-align:center">Ce lien est personnel : ne le partagez pas.</p>`;
+    page.querySelectorAll("[data-f]").forEach(inp => inp.onchange = () => { const f = inp.files[0]; inp.value = ""; if (f) deposer(inp.dataset.f, f, inp.closest(".p")); });
+  }
+  async function deposer(piece, f0, ligne) {
+    page.querySelectorAll("[data-f]").forEach(x => x.disabled = true);
+    const j = document.createElement("div"); j.className = "jauge"; j.innerHTML = "<i></i>"; ligne.appendChild(j);
+    try {
+      const f = await reduire(f0); if (f.size > 8 * 1024 * 1024) throw new Error("Fichier trop lourd : 8 Mo au plus.");
+      const r = await api("depot-fichier", { nom: f.name, type: f.type, contenu64: await base64(f) }, x => { j.firstChild.style.width = Math.round(x * 95) + "%"; });
+      await api("depot-ranger", { piece, pj: r.pj }); j.firstChild.style.width = "100%";
+      charger("✅ « " + f0.name + " » est bien arrivé. Merci !", "ok");
+    } catch (e) { j.remove(); page.querySelectorAll("[data-f]").forEach(x => x.disabled = false); const m = $("msg"); m.hidden = false; m.className = "msg err"; m.textContent = e.message; }
+  }
+  charger();
+})();
+</script>
+</body>
+</html>
