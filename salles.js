@@ -1321,7 +1321,7 @@
     if (d.logo) { const k = Math.min(220 / d.logo.width, 150 / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, M, lw, d.logo.height * k); lw += 20; }
     texte(d.commune, 26, false, "#555", M, W - 2 * M - lw); y += 4;
     texte(d.titre, 40, true, "#111", M, W - 2 * M - lw); y += 14;
-    [["Salle", d.salle], ["Date", d.date], ["Horaires", d.horaires], ["Utilisateur", d.demandeur]].filter(x => x[1]).forEach(([k, v]) => { police(23, true); g.fillStyle = "#111"; g.fillText(k, M, y); const y0 = y; texte(v, 23, false, "#111", M + 190, W - 2 * M - 190 - (y0 < M + 160 ? lw : 0)); y = Math.max(y, y0 + 32); });
+    [["Salle", d.salle], ["Date", d.date], ["Horaires", d.horaires], ["Utilisateur", d.demandeur], ["Options", d.options]].filter(x => x[1]).forEach(([k, v]) => { police(23, true); g.fillStyle = "#111"; g.fillText(k, M, y); const y0 = y; texte(v, 23, false, "#111", M + 190, W - 2 * M - 190 - (y0 < M + 160 ? lw : 0)); y = Math.max(y, y0 + 32); });
     y += 16; g.strokeStyle = "#ccc"; g.lineWidth = 1; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke(); y += 18;
     texte(d.parties, 21, false, "#222"); y += 16;
     const arts = d.articles.concat(saisi(d.part) ? [{ titre: "Conditions particulières", texte: d.part }] : []);
@@ -1366,6 +1366,8 @@
     }
     const donnees = (papier, imgs) => { const v = Object.assign({}, ctx.vars(), { aujourdhui: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) });
       return { papier, logo, court, commune: "Commune de " + nomCommune(), titre: conf.titre, salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
+        // Options retenues : toujours visibles en tête, sauf si le modèle de la commune les cite déjà ({options}).
+        options: v.options && v.options !== "aucune" && !JSON.stringify(conf).includes("{options}") ? v.options : "",
         parties: remplirConv(conf.parties, v), articles: conf.articles.map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: remplirConv(conf.final, v),
         gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } }; };
     const vignettes = pages => `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page de la convention">`).join("")}</div>`;
