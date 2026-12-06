@@ -343,7 +343,8 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .par-salles { margin-bottom: 8px; }
 .dp-dep { color: var(--warn) !important; font-weight: 600; }
 .dos-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-.combo { position: relative; } .combo > input { padding-right: 52px; } .combo-plus { position: absolute; right: 5px; bottom: 5px; width: 36px; height: 36px; font-size: 1.3rem; font-weight: 700; color: var(--brand); }
+.combo { position: relative; } .combo-l { display: flex; gap: 8px; align-items: stretch; } .combo-l > input { flex: 1; min-width: 0; }
+.combo-plus { appearance: none; flex: none; width: 48px; border: 0; border-radius: 10px; background: var(--brand); color: var(--brand-ink); font-size: 1.5rem; font-weight: 500; line-height: 1; cursor: pointer; } .combo-plus:active { transform: translateY(1px); }
 .sugg { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin-top: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.18); max-height: 300px; overflow: auto; padding: 4px; }
 .sugg .sg { padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
 .sugg .sg b { font-weight: 600; } .sugg .sg small { color: var(--muted); font-size: .8rem; }
