@@ -247,7 +247,7 @@
     } catch {}
   }
   function ecranCode(texte) {
-    $("ecran-salles").hidden = true; $("ecran-code").hidden = false; $("b-param").hidden = true; $("onglets").hidden = true;
+    $("ecran-salles").hidden = true; $("ecran-code").hidden = false; $("b-param").hidden = true; $("onglets").hidden = true; $("b-creer").hidden = true;
     if (texte) $("code-texte").textContent = texte;
     $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
   }
@@ -379,6 +379,8 @@
     document.querySelectorAll("[data-ong-c]").forEach(b => { b.hidden = gestion(); });
     if (!gestion() && (ONG === "demandeurs" || ONG === "bilan" || ONG === "dossiers")) ONG = "planning";
     if (gestion() && ONG === "salles") ONG = "planning";
+    $("b-creer").hidden = !gestion() || ONG === "bilan";
+    $("b-creer").setAttribute("aria-label", ONG === "demandeurs" ? "Créer un contact" : "Créer une réservation");
     $("planning").hidden = ONG !== "planning"; $("liste-salles").hidden = ONG !== "salles"; $("liste-dem").hidden = ONG !== "demandeurs"; $("bilan").hidden = ONG !== "bilan"; $("suivi-dos").hidden = ONG !== "dossiers";
     if (ONG === "dossiers") return rendreDossiers();
     if (ONG === "salles") return rendreSalles();
@@ -530,7 +532,7 @@
     const l = (DATA.demandeurs || []).filter(d => !FILTRE_DEM || nomCle(d.nom + " " + d.contact).includes(nomCle(FILTRE_DEM))).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
     const avec = new Set((DATA.demandeurs || []).map(d => nomCle(d.nom)));
     const sans = [...new Set(DATA.qui.filter(q => !avec.has(nomCle(q))))];
-    $("liste-dem").innerHTML = `<div class="dem-barre"><input type="search" id="dem-cherche" placeholder="Rechercher un contact…" value="${esc(FILTRE_DEM)}"><button type="button" class="btn prim" data-dem="">+ Nouveau contact</button></div>`
+    $("liste-dem").innerHTML = `<div class="dem-barre"><input type="search" id="dem-cherche" placeholder="Rechercher un contact…" value="${esc(FILTRE_DEM)}"></div>`
       + (l.length ? `<div class="dem-l">${l.map(d => `<button type="button" class="dem" data-dem="${esc(d.id)}"><b>${esc(d.nom)}</b><span class="badge">${esc(lib(TYPES, d.type))}</span>${assuranceTxt(d)}`
         + `<small>${esc([d.contact, d.telephone, d.email].filter(Boolean).join(" · ") || "Pas de contact renseigné")}</small></button>`).join("")}</div>`
         : `<p class="vide">${FILTRE_DEM ? "Aucun contact ne correspond." : "Aucun contact pour l'instant."}</p>`)
@@ -2218,6 +2220,8 @@
     if (MASQUE.has(id)) MASQUE.delete(id); else if (DATA.salles.length - MASQUE.size > 1) MASQUE.add(id);
     ecrire("salles-masquees", JSON.stringify([...MASQUE])); rendre();
   });
+  // Bouton « Créer » (en bas à droite) : un contact dans l'onglet Contacts, une réservation partout ailleurs.
+  $("b-creer").onclick = () => { if (!gestion()) return; if (ONG === "demandeurs") return ficheDemandeur(null); fiche(null, VUE === "jour" ? { date: iso(REF) } : {}); };
   $("vue").addEventListener("click", e => {
     const rb = e.target.closest("[data-r]"), col = e.target.closest(".col"), nv = e.target.closest("[data-nouv]");
     if (rb) { const r = DATA.reservations.find(x => x.id === rb.dataset.r); if (r) fiche(r, { date: rb.dataset.d || (col && col.dataset.d) }); return; }
