@@ -5,7 +5,7 @@
    - La liste des salles est partagée avec l'agenda de la mairie quand la commune a les deux applis.
    - Une colonne par salle (vue Jour), ou les 7 jours (vue Semaine) ; pas de double réservation.
    - Affichage « colonnes » (maquette, par défaut) : une colonne par salle en vue Jour, liste en portrait en vue Semaine.
-   - Affichage « chevauchement » (menu ☰) : toutes les salles sur la colonne du jour, côte à côte ; grille aussi en portrait.
+   - Affichage « chevauchement » (⚙️ Paramètres) : toutes les salles sur la colonne du jour, côte à côte ; grille aussi en portrait.
    - Vue Mois : une case par jour, réservations en étiquettes ; un appui sur le jour ouvre la vue Jour.
    - Journées entières en bandeau « Journée ». */
 (function () {
@@ -17,8 +17,8 @@
 
   let CONF = {}, CODE = "", SESSION = null, DEMO = false, VERSION = "";
   let DATA = { salles: [], reservations: [], qui: [], demandeurs: [] }, HORS_LIGNE = false, DERNIERE_PANNE = "";
-  let VUE = "mois", ONG = "planning", VUE_CHOISIE = false;   // vue à l'ouverture : réglage de la commune (☰ › Réglages du dossier), mois sinon
-  /* Affichage (menu ☰) : « colonnes » = une colonne par salle (vue Jour) et liste en portrait (vue Semaine) ;
+  let VUE = "mois", ONG = "planning", VUE_CHOISIE = false;   // vue à l'ouverture : réglage de la commune (⚙️ Paramètres), mois sinon
+  /* Affichage (⚙️ Paramètres) : « colonnes » = une colonne par salle (vue Jour) et liste en portrait (vue Semaine) ;
      « chevauchement » = toutes les salles sur la même colonne du jour, côte à côte quand les horaires se croisent. */
   let MODE = lire("salles-mode") === "chevauchement" ? "chevauchement" : "colonnes";
   let REF = new Date(); REF.setHours(12, 0, 0, 0);
@@ -69,7 +69,7 @@
   }
   const valeurDe = r => saisi(r.valeur) ? num(r.valeur) : valeurAuto(r);
   const factureDe = r => saisi(r.facture) ? num(r.facture) : (GRATUITS.includes((ficheDe(r) || {}).type) ? 0 : valeurDe(r));
-  /* ── Pièces à fournir : liste réglée par le gestionnaire (☰ › Réglages du dossier), sinon celle-ci ── */
+  /* ── Pièces à fournir : liste réglée par le gestionnaire (⚙️ Paramètres), sinon celle-ci ── */
   const SAUF_SERVICE = ["association", "particulier", "entreprise", "ecole", "autre"];
   const PIECES_DEFAUT = [
     { id: "convention", nom: "Convention signée", types: SAUF_SERVICE, delai: 15 },
@@ -840,7 +840,7 @@
     let q = .9, d = c.toDataURL("image/jpeg", q); while (d.length > 38000 && q > .4) { q -= .1; d = c.toDataURL("image/jpeg", q); }
     if (d.length > 38000) throw new Error("Logo trop lourd, même réduit."); return d;
   }
-  /* Modèle des courriels (☰ › Modèle des e-mails) : {document}, {salle}, {date}, {demandeur}, {commune} sont remplacés. */
+  /* Modèle des courriels (⚙️ Paramètres) : {document}, {salle}, {date}, {demandeur}, {commune} sont remplacés. */
   const COURRIEL_DEFAUT = {
     objet: "{document} — {salle} — {date}",
     message: "Bonjour,\n\nVeuillez trouver ci-joint {document} pour la salle « {salle} » du {date}.\n\nNous restons à votre disposition pour toute question.\n\nCordialement,\nLa mairie de {commune}",
@@ -1211,7 +1211,7 @@
     const dire2 = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
     dessiner();
   }
-  /* Réglage des points de l'état des lieux (☰ › Réglages de l'état des lieux). */
+  /* Réglage des points de l'état des lieux (⚙️ Paramètres). */
   function reglagesCourriel() {
     const c = courriel(), f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     box.innerHTML = `<h2>✉️ Modèle des e-mails</h2><p class="sous">Utilisé pour envoyer un document au demandeur (état des lieux, pièces…). Le message reste modifiable à chaque envoi. L'e-mail part avec le logo de la commune (réglages de l'état des lieux).</p>`
@@ -1267,7 +1267,7 @@
     }
     dessiner();
   }
-  /* ── Convention de mise à disposition : modèle de la commune (☰ › Modèle de convention), pré-remplie avec la réservation,
+  /* ── Convention de mise à disposition : modèle de la commune (⚙️ Paramètres), pré-remplie avec la réservation,
      signée sur l'écran ou sur papier (imprimée ou envoyée à signer), rangée dans le dossier comme l'état des lieux. ── */
   const CONV_DEFAUT = {
     titre: "Convention de mise à disposition d'une salle municipale",
@@ -1363,7 +1363,7 @@
     function dessiner(msg, cl) {
       const doc = C.pj && st.pj.find(x => x.id === C.pj);
       box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${C.fait ? ` · <b>signée le ${esc(fr(deIso(C.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
-        + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (☰ › Modèle de convention). Ce qui manque reste en pointillés.</p>`
+        + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (⚙️ Paramètres › Modèle de convention). Ce qui manque reste en pointillés.</p>`
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
         + `<div class="champ"><span>Aperçu</span><div id="c-ap"></div></div>`
@@ -1446,7 +1446,7 @@
     const dire2 = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
     dessiner();
   }
-  /* Modèle de convention de la commune (☰ › Modèle de convention). */
+  /* Modèle de convention de la commune (⚙️ Paramètres). */
   function reglagesConvention() {
     const c0 = convConf(); let t = { titre: c0.titre, parties: c0.parties, final: c0.final }, l = c0.articles.map(a => Object.assign({}, a));
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
@@ -2039,7 +2039,7 @@
 
   /* ── Menu ── */
   function menu() {
-    const f = fenetre(`<h2>${esc(document.title)}</h2><p class="sous">${esc($("t-qui").textContent)}</p>`
+    const f = fenetre(`<h2>👤 Mon compte</h2><p class="sous">${esc($("t-qui").textContent)} · ${esc(document.title)}</p>`
       + `<div class="actions" style="flex-direction:column"><button type="button" class="btn" data-m="moncode">Mon code d'accès et mon QR code</button>`
       + `<div class="theme-ch" role="group" aria-label="Apparence"><span>Apparence</span>${[["auto", "Automatique"], ["clair", "Fond blanc"], ["sombre", "Fond noir"]].map(x => `<button type="button" class="btn${(lire("pav-salles-theme") || "auto") === x[0] ? " on" : ""}" data-theme="${x[0]}">${x[1]}</button>`).join("")}</div>`
       + (gestion() ? `<button type="button" class="btn" data-m="param">⚙️ Paramètres</button>` : "")
