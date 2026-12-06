@@ -1349,7 +1349,7 @@
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">⏳ Préparation…</p>`;
     const logo = await logoEdl();
-    let sigG = null, sigD = null;
+    let sigG = null, sigD = null, apOuvert = false;
     const court = "Convention";
     function lire() {
       const p = q("#c-part"); if (p) part = p.value.trim().slice(0, 3000);
@@ -1368,15 +1368,17 @@
         + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (⚙️ Paramètres › Modèle de convention). Ce qui manque reste en pointillés.</p>`
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
-        + `<div class="champ"><span>Aperçu</span><div id="c-ap"></div></div>`
         + (mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>L'utilisateur</span><input type="text" id="c-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom du signataire"></label><canvas class="sig" id="c-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
           : `<p class="petit">Imprimez la convention pré-remplie, ou envoyez-la par e-mail pour qu'elle soit signée, puis joignez la photo ou le scan de la convention signée : elle est rangée dans le dossier et la pièce est cochée.${C.aSigner ? ` <b>Envoyée à signer à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}.</b>` : ""}</p>`
             + `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-remplie</button><button type="button" class="btn" data-a="asigner">✉️ Envoyer à signer</button><label class="btn prim">📎 Joindre la convention signée<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`)
+        + `<details class="c-apd"${apOuvert ? " open" : ""}><summary>👁️ Relire la convention pré-remplie</summary><div id="c-ap"></div></details>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">Valider et ranger dans le dossier</button>` : ""}</div>`;
-      const majAp = () => { q("#c-ap").innerHTML = vignettes(pagesConv(donnees(mode === "papier"))); };
-      majAp(); let tm = 0; q("#c-part").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { lire(); majAp(); }, 500); });
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">✅ Valider</button>` : ""}</div>`;
+      // Aperçu replié par défaut : la signature reste juste sous les conditions, sans faire défiler les pages.
+      const apd = q(".c-apd"), majAp = () => { if (apd.open) q("#c-ap").innerHTML = vignettes(pagesConv(donnees(mode === "papier"))); };
+      apd.addEventListener("toggle", () => { apOuvert = apd.open; if (apd.open) { lire(); majAp(); } }); majAp();
+      let tm = 0; q("#c-part").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { lire(); majAp(); }, 500); });
       if (mode === "ecran") { sigG = zoneSignature(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
