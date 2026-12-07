@@ -22,6 +22,7 @@
      « chevauchement » = toutes les salles sur la même colonne du jour, côte à côte quand les horaires se croisent. */
   let MODE = lire("salles-mode") === "chevauchement" ? "chevauchement" : "colonnes";
   let REF = new Date(); REF.setHours(12, 0, 0, 0);
+  let VOIR = null;   // élément à ouvrir dès l'entrée (lien « #voir=… »)
   let MASQUE = new Set(); try { MASQUE = new Set(JSON.parse(lire("salles-masquees") || "[]")); } catch {}
   let CHARGE = { du: "", au: "" }, TOUT = null, TOUT_T = 0, TOUT_P = null;   // TOUT : toutes les réservations (bilans, fiches), gardées en mémoire et rafraîchies en arrière-plan
   const P = k => (CONF.salles || CONF.agenda || {})[k];
@@ -236,8 +237,11 @@
   function lireCodeAdresse() {
     try {
       const u = new URL(location.href), h = new URLSearchParams(u.hash.replace(/^#/, ""));
-      const c = h.get("code") || u.searchParams.get("code"); if (!c) return;
-      ecrire("pav-salles-code", c.trim().toUpperCase());
+      // « #voir=res:ID:AAAA-MM-JJ » ou « #voir=dem:ID » : ouvrir directement une réservation ou un contact (lien de la console, RGPD).
+      const v = h.get("voir"); if (v) { const [t, id, date] = v.split(":"); VOIR = { t, id, date }; h.delete("voir"); }
+      const c = h.get("code") || u.searchParams.get("code");
+      if (c) ecrire("pav-salles-code", c.trim().toUpperCase());
+      if (!c && !v) return;
       u.searchParams.delete("code"); h.delete("code"); const reste = h.toString();
       history.replaceState(null, "", u.pathname + u.search + (reste ? "#" + reste : ""));
     } catch {}
@@ -282,18 +286,36 @@
         ecrire("pav-salles-code", null); ecrire("pav-salles-session", null); CODE = ""; SESSION = null;
         ecranCode(); $("code-msg").textContent = s.reason.message; $("code-msg").className = "msg err"; return;
       } else if (s.reason && s.reason.reseau) { HORS_LIGNE = true; marquerReseau(); }
-      ATTENTE.demarrer(); return;
+      ATTENTE.demarrer(); ouvrirVoir(); return;
     }
     try {
       let j;
       try { j = await api("session"); ecrire("pav-salles-session", JSON.stringify({ code: CODE, id: j.id, nom: j.nom || "", gestion: !!j.gestion })); }
       catch (e) { throw e; }
       ouvrirSession(j);
-      CHARGE = { du: "", au: "" }; ONG = "planning"; await charger(true); ATTENTE.demarrer();
+      CHARGE = { du: "", au: "" }; ONG = "planning"; await charger(true); ATTENTE.demarrer(); ouvrirVoir();
     } catch (e) {
       if (e.refus) { ecrire("pav-salles-code", null); CODE = ""; }
       ecranCode(); $("code-msg").textContent = e.message; $("code-msg").className = "msg err";
     }
+  }
+
+  /* Lien direct (console) : réservation ouverte au bon jour, ou contact ouvert dans l'onglet Contacts. */
+  async function ouvrirVoir() {
+    const v = VOIR; VOIR = null; if (!v || !SESSION) return;
+    try {
+      if (v.t === "dem") {
+        if (gestion()) { ONG = "demandeurs"; rendre(); }
+        const d = (DATA.demandeurs || []).find(x => x.id === v.id);
+        return d ? ficheDemandeur(d) : toast("Contact introuvable (supprimé ou anonymisé ?).");
+      }
+      if (v.t === "res") {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(v.date || "")) { REF = deIso(v.date); VUE = "jour"; VUE_CHOISIE = true; ONG = "planning"; await charger(true); }
+        let r = (DATA.reservations || []).find(x => x.id === v.id);
+        if (!r && gestion()) { try { await toutes(); } catch {} r = (TOUT || []).find(x => x.id === v.id); }
+        return r ? fiche(r, { date: v.date }) : toast("Réservation introuvable (supprimée ?).");
+      }
+    } catch (e) { toast(e.message); }
   }
 
   /* ── Chargement ── */
@@ -2273,7 +2295,7 @@
   $("liste-salles").addEventListener("click", e => { const b = e.target.closest("[data-sedit]"); if (b && gestion()) ficheSalle(DATA.salles.find(s => s.id === b.dataset.sedit) || null); });
   $("code-ok").onclick = () => entrer($("code-in").value);
   $("code-in").addEventListener("keydown", e => { if (e.key === "Enter") entrer($("code-in").value); });
-  addEventListener("hashchange", () => { const avant = lire("pav-salles-code"); lireCodeAdresse(); const ap = lire("pav-salles-code"); if (ap && ap !== avant) entrer(ap); });
+  addEventListener("hashchange", () => { const avant = lire("pav-salles-code"); lireCodeAdresse(); const ap = lire("pav-salles-code"); if (ap && ap !== avant) entrer(ap); else if (VOIR && SESSION) ouvrirVoir(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && SESSION) charger(true); });
   ETROIT.addEventListener("change", () => { if (SESSION) rendre(); });   // téléphone tourné : liste en portrait, grille au-delà
 
