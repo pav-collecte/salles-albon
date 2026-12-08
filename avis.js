@@ -119,6 +119,7 @@
       "Après chaque photo, une fenêtre te propose de signaler un conteneur plein, un dépôt au sol ou un îlot propre : ton œil voit ce que la photo ne montre pas toujours.",
       "En haut de l'écran, « Points à relever en priorité » liste les points sans photo depuis plusieurs jours : appuie sur l'un d'eux pour le choisir.",
       "Le GPS choisit le point le plus proche. Si tu n'es pas tout près, appuie sur le bon point dans la liste « Points de collecte » pour le choisir à la main.",
+      "Un doute sur un envoi ? « Mes derniers envois », en bas de l'écran, liste point par point les photos bien arrivées sur le serveur ces 10 derniers jours.",
       "Envoi parti trop vite ? Le jour même, « Annuler le dernier envoi » remet les photos sur leurs points, en attente : tu corriges, puis tu renvoies.",
       "Une photo prise avec l'appareil photo du téléphone ? « Importer depuis la galerie », en bas de l'écran, la rattache au bon point.",
       "Ajoute l'appli à l'écran d'accueil (menu du navigateur → « Installer » ou « Ajouter à l'écran d'accueil ») : elle s'ouvre en plein écran, même sans réseau.",
