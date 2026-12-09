@@ -1582,6 +1582,69 @@
     dessiner();
   }
 
+  /* ── Bulles d'aide : chaque bouton sans « title » reçoit une explication au survol (dictionnaire par texte du bouton),
+        y compris dans les fenêtres ouvertes ensuite. À enrichir à chaque nouveauté. ── */
+  const AIDES = [
+    [/^Planning$/, "Les réservations jour par jour, semaine ou mois"],
+    [/^Salles$/, "La liste des salles : description, capacité, photo, tarifs, salle louable ou non"],
+    [/^Contacts$/, "Les demandeurs (associations, particuliers…) : coordonnées, assurance, historique"],
+    [/^Dossiers$/, "Le suivi des dossiers de réservation : pièces reçues, convention, état des lieux"],
+    [/^Bilan$/, "Occupation des salles et valeur locative sur la période"],
+    [/^Aujourd'hui$/, "Revenir à la date du jour"],
+    [/^Jour$/, "Voir une journée"], [/^Semaine/, "Voir une semaine"], [/^Mois$/, "Voir un mois entier"],
+    [/^Installer$/, "Installer l'appli sur cet appareil (icône sur l'écran d'accueil)"],
+    [/^Plus tard$/, "Ne pas installer maintenant"],
+    [/^Entrer$/, "Se connecter avec le code reçu de la mairie"],
+    [/^Changer de code$/, "Se déconnecter pour entrer un autre code"],
+    [/Imprimer pré-rempli/, "Imprimer le document avec les informations de la réservation déjà remplies"],
+    [/Imprimer/, "Imprimer ou enregistrer en PDF"],
+    [/Envoyer à signer/, "Envoyer la convention au demandeur par e-mail, pour signature"],
+    [/Attestation/, "Produire l'attestation de la réservation"],
+    [/Copier le lien/, "Copier l'adresse dans le presse-papiers"],
+    [/Modèle de départ|Revenir au modèle de départ/, "Remettre le texte proposé au départ (vos modifications sont perdues)"],
+    [/Revenir à la liste de départ/, "Remettre la liste proposée au départ (vos modifications sont perdues)"],
+    [/Lien de dépôt des pièces/, "Lien personnel à envoyer au demandeur : il y dépose ses pièces (assurance, statuts…) sans code"],
+    [/Envoyer le dossier complet/, "Envoyer par e-mail toutes les pièces du dossier en une fois"],
+    [/^✉️ Envoyer par e-mail$/, "Envoyer ce document par e-mail"],
+    [/^✉️ Envoyer$|^Envoyer$/, "Envoyer l'e-mail"],
+    [/Créer le contact/, "Créer une fiche contact avec ces coordonnées"],
+    [/Ouvrir le contact/, "Ouvrir la fiche du contact"],
+    [/Gantt/, "Voir le déroulé du dossier sur une frise"],
+    [/Agrandir/, "Afficher en plein écran"],
+    [/^✏️ Modifier$/, "Modifier cette réservation"],
+    [/Nouveau lien/, "Créer un nouveau lien : l'ancien ne fonctionnera plus"],
+    [/^Accepter$|^✅ Accepter$/, "Accepter la demande : elle devient une réservation (option ou confirmée), le demandeur est prévenu par e-mail"],
+    [/^Refuser$|^✖ Refuser$/, "Refuser la demande : elle est annulée, le demandeur reçoit le motif par e-mail"],
+    [/^Anonymiser$/, "Remplacer le nom et les coordonnées par « anonyme » en gardant les réservations pour les statistiques"],
+    [/^Tout supprimer$/, "Effacer le contact et ses données personnelles (RGPD)"],
+    [/^Réserver$/, "Enregistrer la nouvelle réservation"],
+    [/^Ajouter la salle$/, "Créer la salle"],
+    [/^Enregistrer$/, "Enregistrer les modifications"],
+    [/Valider et ranger/, "Valider la pièce et la ranger dans le dossier de la réservation"],
+    [/^✅ Valider$/, "Valider"],
+    [/Ajouter une option/, "Ajouter une option payante ou un équipement"],
+    [/Voir la page/, "Ouvrir la page telle que le demandeur la voit"],
+    [/^Partager$/, "Partager le dossier Drive avec une personne"],
+    [/Voir au planning|^Voir le planning$/, "Aller au jour de cette réservation dans le planning"],
+    [/Ajouter un article/, "Ajouter une ligne"], [/Ajouter un point/, "Ajouter un point à vérifier"], [/Ajouter une pièce/, "Ajouter une pièce demandée au dossier"],
+    [/Réglages des demandes/, "Ouvrir ou fermer les demandes en ligne, salles proposées, e-mails au demandeur"],
+    [/RGPD/, "Effacer ou anonymiser les données personnelles de ce contact (droit à l'effacement)"],
+    [/^Retirer$/, "Retirer cet élément"],
+    [/^Oui, supprimer$/, "Confirmer la suppression : elle est définitive"],
+    [/^Supprimer la série$/, "Supprimer toutes les séances de cette réservation répétée"],
+    [/^Supprimer$/, "Supprimer (une confirmation est demandée)"],
+    [/^Retirer le /, "Retirer seulement cette séance de la série (les autres restent)"],
+    [/^Voir les dossiers$|^Voir le dossier$/, "Ouvrir le dossier de réservation"],
+    [/voir/i, "Ouvrir le document"],
+    [/^Annuler$/, "Fermer sans enregistrer"], [/^Fermer$|^✕$/, "Fermer"],
+    [/^↑$/, "Monter"], [/^↓$/, "Descendre"],
+  ];
+  const aider = racine => (racine.querySelectorAll ? racine.querySelectorAll("button:not([title]),a.btn:not([title])") : []).forEach(b => {
+    const t = (b.textContent || "").replace(/\s+/g, " ").trim(); if (!t) return;
+    const a = AIDES.find(x => x[0].test(t)); if (a) b.title = a[1];
+  });
+  try { aider(document); new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) aider(n); }))).observe(document.body, { childList: true, subtree: true }); } catch {}
+
   /* ── 📨 Demandes en ligne : page publique demande.html → réservations « demande » à accepter ou refuser ── */
   const PAGE_DEMANDE = () => location.origin + location.pathname.replace(/[^/]*$/, "") + "demande.html";
   const DEM_DEFAUTS = {
