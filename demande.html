@@ -69,6 +69,7 @@ textarea { min-height: 80px; resize: vertical; }
 .recap { margin: 10px 0 0; padding: 12px 14px; border-left: 4px solid var(--brand); background: var(--soft); border-radius: 6px; }
 a { color: var(--brand); font-weight: 600; }
 .retour-appli { display: block; background: #1A1F1C; color: #fff !important; text-decoration: none; padding: 12px 14px; font-size: .95rem; text-align: center; position: sticky; top: 0; z-index: 5; }
+.fermer-z { max-width: 760px; margin: 0 auto; padding: 0 14px 30px; text-align: center; } .fermer-page { width: 100%; justify-content: center; } .fermer-page:disabled { opacity: 1; cursor: default; font-weight: 400; }
 </style>
 </head>
 <body>
@@ -243,6 +244,20 @@ a { color: var(--brand); font-weight: 600; }
   }
   async function reload() { try { I = await api("demande-infos"); } catch (e) { return erreur(e.message); } dessiner(); }
   dessiner();
+})();
+</script>
+
+<script>
+/* Bouton « Fermer la page » (toujours en bas) : le navigateur ne laisse fermer que les onglets ouverts par une page ;
+   sinon, la page l'indique et propose de fermer l'onglet soi-même. */
+(function () {
+  const integre = /[?&]integre\b/.test(location.search) || window.self !== window.top;
+  if (integre) return;   // page intégrée dans le site de la commune : pas de bouton
+  const b = document.createElement("button"); b.type = "button"; b.className = "btn sec fermer-page"; b.textContent = "✕ Fermer la page";
+  b.title = "Fermer cette page quand vous avez terminé";
+  b.onclick = () => { try { window.close(); } catch (e) {} setTimeout(() => { if (!window.closed) { b.textContent = "✓ Vous pouvez fermer cet onglet (croix de l'onglet ou du navigateur)"; b.disabled = true; } }, 300); };
+  const z = document.createElement("div"); z.className = "fermer-z"; z.appendChild(b);
+  document.body.appendChild(z);
 })();
 </script>
 </body>
