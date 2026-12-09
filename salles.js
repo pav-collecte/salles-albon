@@ -1687,12 +1687,35 @@
     }
     try { if (navigator.setAppBadge) { if (n && gestion()) navigator.setAppBadge(n); else navigator.clearAppBadge(); } } catch {}
   }
+  // Décisions prises pendant cette session : compte rendu affiché en tête de la liste des demandes, avec la suite à faire
+  const DEM_FAIT = [];
+  function compteRendu(x) {
+    const s = salle(x.r.salle), quand = esc(maj(frLong(x.r.date))) + ", " + esc(x.r.debut) + "–" + esc(x.r.fin === "24:00" ? "minuit" : x.r.fin);
+    const fait = [];
+    if (x.accepter) fait.push(x.statut === "confirmee" ? "La réservation est <b>confirmée</b> dans le planning." : "La réservation est <b>en option</b> dans le planning : le dossier reste à compléter.");
+    else fait.push("La demande est <b>annulée</b> : le créneau est libéré dans le planning." + (x.mot ? " Motif noté sur la réservation." : ""));
+    fait.push(x.prevenu ? `E-mail ${x.accepter ? "d'acceptation" : "de refus"} envoyé à <b>${esc(x.prevenu)}</b>${x.mot ? ", avec votre " + (x.accepter ? "message" : "motif") : ""}.` : "Aucun e-mail envoyé.");
+    if (x.tel) fait.push("Appel téléphonique noté sur la réservation.");
+    if (x.note) fait.push("Note interne enregistrée : « " + esc(x.note) + " ».");
+    if (x.fiche === "creee") fait.push("Fiche contact <b>créée</b> pour " + esc(x.r.qui) + " (onglet Contacts).");
+    if (x.fiche === "existante") fait.push("Rattachée à la fiche contact existante de " + esc(x.r.qui) + ".");
+    const suite = x.accepter ? [
+      "Envoyer au demandeur le <b>lien de dépôt des pièces</b> (attestation d'assurance…) : bouton « 🔗 Lien de dépôt des pièces » dans la réservation.",
+      "Préparer et envoyer la <b>convention</b> à signer, depuis la réservation.",
+      x.statut === "confirmee" ? "Le jour venu : remise des clés et état des lieux." : "Une fois le dossier complet, passer la réservation en « confirmée »."
+    ] : ["Rien d'autre à faire. Si vous avez proposé une autre date, le demandeur refera une demande en ligne, ou vous pouvez créer la réservation vous-même."];
+    return `<div class="dem-fait ${x.accepter ? "ok" : "non"}"><b>${x.accepter ? "✅ Demande acceptée" : "✖ Demande refusée"} — ${esc(x.r.qui)}</b>`
+      + `<p class="petit">${esc(s.nom || "")} · ${quand}</p><p><b>Ce qui a été fait</b></p><ul>${fait.map(t => "<li>" + t + "</li>").join("")}</ul>`
+      + `<p><b>Et maintenant</b></p><ul>${suite.map(t => "<li>" + t + "</li>").join("")}</ul>`
+      + `<div class="actions">${x.accepter ? `<button type="button" class="btn prim" data-fres="${esc(x.r.id)}" title="Ouvrir la réservation : dossier, lien de dépôt des pièces, convention">📂 Ouvrir la réservation</button>` : ""}<button type="button" class="btn" data-fplan="${esc(x.r.date)}" title="Aller au jour de la réservation dans le planning">📅 Voir au planning</button><button type="button" class="btn" data-fok="${esc(x.r.id)}" title="Retirer ce compte rendu">C'est noté</button></div></div>`;
+  }
   function listeDemandes() {
     const f = fenetre(""), box = f.querySelector(".fen"); box.classList.add("large");
     function dessiner() {
       const l = demandesEnAttente().slice().sort((a, b) => (a.date + a.debut).localeCompare(b.date + b.debut));
       box.innerHTML = `<h2>📨 Demandes en ligne</h2><p class="sous">Reçues par la page de demande de la commune. Une demande n'est pas une réservation tant que vous ne l'avez pas acceptée ; le demandeur reçoit votre réponse par e-mail.</p>`
-        + (l.length ? l.map(r => { const d = infoDem(r) || {}, s = salle(r.salle);
+        + DEM_FAIT.map(compteRendu).join("")
+        + (l.length ? (DEM_FAIT.length ? `<h3 class="sec">Demandes encore à traiter</h3>` : "") + l.map(r => { const d = infoDem(r) || {}, s = salle(r.salle);
             const croise = r.conflit || DATA.reservations.find(o => o.id !== r.id && o.salle === r.salle && o.date === r.date && o.statut !== "annulee" && o.debut < r.fin && o.fin > r.debut);
             return `<div class="dem-c${croise ? " conflit" : ""}"><div class="dem-t"><b>${esc(r.qui)}</b><span class="badge">${esc(s.nom)}</span></div>`
               + `<p>${esc(maj(frLong(r.date)))}, ${esc(r.debut)}–${esc(r.fin === "24:00" ? "minuit" : r.fin)} · ${esc(r.objet)}</p>`
@@ -1700,10 +1723,13 @@
               + (d.message ? `<p class="dem-m">${esc(d.message)}</p>` : "")
               + (croise ? `<div class="dem-conflit"><b>⛔ Créneau déjà pris</b> par « ${esc(croise.qui)} » de ${esc(croise.debut)} à ${esc(croise.fin)}${croise.statut === "demande" ? " (autre demande en attente)" : ""}.<br>Le demandeur n'en sait rien. Deux possibilités : <b>refuser</b> en lui proposant une autre date dans le message, ou <b>déplacer l'autre réservation</b> puis accepter.</div>` : "")
               + `<div class="actions"><button type="button" class="btn" data-voir="${esc(r.id)}">Voir le planning</button><button type="button" class="btn" data-ref="${esc(r.id)}">✖ Refuser</button><button type="button" class="btn prim" data-acc="${esc(r.id)}">✅ Accepter</button></div></div>`; }).join("")
-          : `<p class="vide">Aucune demande en attente.</p>`)
+          : `<p class="vide">${DEM_FAIT.length ? "✔ Plus aucune demande en attente : tout est traité." : "Aucune demande en attente."}</p>`)
         + `<div class="actions"><button type="button" class="btn" data-a="reglages">⚙️ Réglages des demandes</button><button type="button" class="btn" data-a="x">Fermer</button></div>`;
       box.querySelector('[data-a="x"]').onclick = f.fermer;
       box.querySelector('[data-a="reglages"]').onclick = () => { f.fermer(); reglagesDemandes(); };
+      box.querySelectorAll("[data-fres]").forEach(b => b.onclick = () => { const x = DEM_FAIT.find(y => y.r.id === b.dataset.fres); f.fermer(); fiche(DATA.reservations.find(y => y.id === x.r.id) || x.r, { date: x.r.date }); });
+      box.querySelectorAll("[data-fplan]").forEach(b => b.onclick = () => { f.fermer(); allerAuPlanning(b.dataset.fplan); });
+      box.querySelectorAll("[data-fok]").forEach(b => b.onclick = () => { const i = DEM_FAIT.findIndex(y => y.r.id === b.dataset.fok); if (i >= 0) DEM_FAIT.splice(i, 1); dessiner(); });
       box.querySelectorAll("[data-voir]").forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.voir); f.fermer(); allerAuPlanning(r.date); });
       box.querySelectorAll("[data-acc],[data-ref]").forEach(b => b.onclick = () => repondreDemande(l.find(x => x.id === (b.dataset.acc || b.dataset.ref)), !!b.dataset.acc, dessiner));
     }
@@ -1741,8 +1767,9 @@
           objet: prev && touche ? q("#d-o").value.trim() : "", texte: prev && touche ? q("#d-t").value.trim() : "", couleur: P("couleur") || "" });
         DATA.demandes = (DATA.demandes || []).filter(x => x.id !== r.id);
         if (j.reservation) { const i = DATA.reservations.findIndex(x => x.id === r.id); if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation); }
-        f.fermer(); majDemandes(); rendre(); if (apres) apres();
-        toast((accepter ? "Demande acceptée" : "Demande refusée") + (j.prevenu ? " : e-mail envoyé à " + j.prevenu + "." : "."));
+        const avant = new Set((DATA.demandeurs || []).map(x => x.id)), res = j.reservation || r;
+        DEM_FAIT.unshift({ r: res, d, accepter, statut: res.statut, prevenu: j.prevenu || "", tel, note, mot, fiche: accepter && res.demandeur ? (avant.has(res.demandeur) ? "existante" : "creee") : "" });
+        f.fermer(); majDemandes(); rendre(); if (apres) apres(); else listeDemandes();
         charger(true);
       } catch (e) { b.disabled = false; msg.className = "msg err"; msg.textContent = e.message; }
     };
