@@ -6,7 +6,7 @@
   "salles": {
     "endpoint": "https://n8n.srv1040760.hstgr.cloud/webhook/pav-salles",
     "titre": "Réservation salles — Albon",
-    "couleur": "#1F3A2E",
+    "couleur": "#1f3a2e",
     "couleur_cadre": "#418cb5",
     "logo": "",
     "vue_bureau": "jour",
