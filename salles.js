@@ -1670,7 +1670,8 @@
       a.hidden = b.hidden;
       if (!a.hidden) {
         const l = demandesEnAttente().slice().sort((x, y) => (x.date + x.debut).localeCompare(y.date + y.debut)), p = l[0];
-        a.innerHTML = `<span class="ic" aria-hidden="true">📨</span><span><b>${n} demande${n > 1 ? "s" : ""} de réservation en ligne à traiter</b>`
+        const nc = l.filter(x => x.conflit).length;
+        a.innerHTML = `<span class="ic" aria-hidden="true">📨</span><span><b>${n} demande${n > 1 ? "s" : ""} de réservation en ligne à traiter</b>${nc ? `<small>⛔ ${nc === n && n === 1 ? "sur un créneau déjà pris" : nc + " sur un créneau déjà pris"}</small>` : ""}`
           + `<small>${n === 1 ? esc(p.qui) + " — " + esc(salle(p.salle).nom || "") + ", " + esc(frLong(p.date)) : "La plus proche : " + esc(p.qui) + ", " + esc(frLong(p.date))}</small></span><span class="va">Voir et répondre</span>`;
         a.title = "Ouvrir la liste des demandes reçues par la page publique, pour les accepter ou les refuser";
       }
@@ -1683,12 +1684,12 @@
       const l = demandesEnAttente().slice().sort((a, b) => (a.date + a.debut).localeCompare(b.date + b.debut));
       box.innerHTML = `<h2>📨 Demandes en ligne</h2><p class="sous">Reçues par la page de demande de la commune. Une demande n'est pas une réservation tant que vous ne l'avez pas acceptée ; le demandeur reçoit votre réponse par e-mail.</p>`
         + (l.length ? l.map(r => { const d = infoDem(r) || {}, s = salle(r.salle);
-            const croise = DATA.reservations.find(o => o.id !== r.id && o.salle === r.salle && o.date === r.date && o.statut !== "annulee" && o.debut < r.fin && o.fin > r.debut);
-            return `<div class="dem-c"><div class="dem-t"><b>${esc(r.qui)}</b><span class="badge">${esc(s.nom)}</span></div>`
+            const croise = r.conflit || DATA.reservations.find(o => o.id !== r.id && o.salle === r.salle && o.date === r.date && o.statut !== "annulee" && o.debut < r.fin && o.fin > r.debut);
+            return `<div class="dem-c${croise ? " conflit" : ""}"><div class="dem-t"><b>${esc(r.qui)}</b><span class="badge">${esc(s.nom)}</span></div>`
               + `<p>${esc(maj(frLong(r.date)))}, ${esc(r.debut)}–${esc(r.fin === "24:00" ? "minuit" : r.fin)} · ${esc(r.objet)}</p>`
               + `<p class="petit">${[d.nom && d.nom !== r.qui ? d.nom : "", d.telephone ? `<a href="tel:${esc(d.telephone.replace(/[^0-9+]/g, ""))}">${esc(d.telephone)}</a>` : "", d.email ? `<a href="mailto:${esc(d.email)}">${esc(d.email)}</a>` : "", d.personnes ? esc(d.personnes) + " personnes" : "", d.recu ? "reçue le " + esc(fr(new Date(d.recu), { day: "numeric", month: "short" })) : ""].filter(Boolean).join(" · ")}</p>`
               + (d.message ? `<p class="dem-m">${esc(d.message)}</p>` : "")
-              + (croise ? `<p class="msg err">⚠️ Croise « ${esc(croise.qui)} » (${esc(croise.debut)}–${esc(croise.fin)}, ${esc(lib(STATUTS, statutDe(croise)).replace(/^\S+ /, "").toLowerCase())}).</p>` : "")
+              + (croise ? `<div class="dem-conflit"><b>⛔ Créneau déjà pris</b> par « ${esc(croise.qui)} » de ${esc(croise.debut)} à ${esc(croise.fin)}${croise.statut === "demande" ? " (autre demande en attente)" : ""}.<br>Le demandeur n'en sait rien. Deux possibilités : <b>refuser</b> en lui proposant une autre date dans le message, ou <b>déplacer l'autre réservation</b> puis accepter.</div>` : "")
               + `<div class="actions"><button type="button" class="btn" data-voir="${esc(r.id)}">Voir le planning</button><button type="button" class="btn" data-ref="${esc(r.id)}">✖ Refuser</button><button type="button" class="btn prim" data-acc="${esc(r.id)}">✅ Accepter</button></div></div>`; }).join("")
           : `<p class="vide">Aucune demande en attente.</p>`)
         + `<div class="actions"><button type="button" class="btn" data-a="reglages">⚙️ Réglages des demandes</button><button type="button" class="btn" data-a="x">Fermer</button></div>`;
@@ -1758,7 +1759,7 @@
         + `<label class="champ"><span>Objet</span><input type="text" id="g-mo" maxlength="150" value="${esc(c.mails[mail].objet)}"></label><label class="champ"><span>Message</span><textarea id="g-mt" rows="9" maxlength="3000">${esc(c.mails[mail].texte)}</textarea></label>`
         + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-a="defmail">Revenir au modèle de départ</button></div>`
         + `<h3 class="sec">Réglés par la mairie dans la console</h3><div class="explic"><p>Ces réglages engagent la commune vis-à-vis du public : ils se modifient dans la console d'installation, onglet Salles → Réglages. Ils sont rappelés ici pour information.</p>`
-        + `<ul class="lec">${ligneC("Calendrier des créneaux pris montré au public :", "calendrier", ouiNon)}${ligneC("Délai minimum (jours) :", "delai")}${ligneC("Demandes possibles jusqu'à (mois) :", "horizon")}${ligneC("Association demandée :", "association", ouiNon)}${ligneC("Nombre de personnes demandé :", "personnes", ouiNon)}${ligneC("Règlement :", "reglement", v => v || "aucun (pas de case à cocher)")}${ligneC("Message d'accueil :", "accueil", v => v ? (v.length > 80 ? v.slice(0, 80) + "…" : v) : "aucun")}</ul>`
+        + `<ul class="lec">${ligneC("Calendrier des créneaux pris montré au public :", "calendrier", ouiNon)}${ligneC("Vérifier la disponibilité à l'envoi :", "verifier", ouiNon)}${ligneC("Délai minimum (jours) :", "delai")}${ligneC("Demandes possibles jusqu'à (mois) :", "horizon")}${ligneC("Association demandée :", "association", ouiNon)}${ligneC("Nombre de personnes demandé :", "personnes", ouiNon)}${ligneC("Règlement :", "reglement", v => v || "aucun (pas de case à cocher)")}${ligneC("Message d'accueil :", "accueil", v => v ? (v.length > 80 ? v.slice(0, 80) + "…" : v) : "aucun")}</ul>`
         + `${Object.keys(CS).length ? "" : `<p class="petit">Le serveur n'est pas encore à jour : réglages non disponibles.</p>`}<p class="petit">Le code à coller sur le site de la commune et le QR code sont aussi dans la console.</p></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(lien); toast("Copié."); } catch { toast("Copie impossible : sélectionnez le texte."); } });

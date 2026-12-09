@@ -210,7 +210,7 @@ a { color: var(--brand); font-weight: 600; }
       const [d0, f0] = horaire();
       if (!d0 || !f0) return dire("Indiquez l'heure de début et l'heure de fin (ou cochez « Toute la journée »).");
       if (minutes(f0) <= minutes(d0)) return dire("L'heure de fin doit être après l'heure de début.");
-      const croise = occ(choix.salle, choix.date).find(o => minutes(o.debut) < minutes(f0) && minutes(o.fin) > minutes(d0));
+      const croise = I.verifier === false ? null : occ(choix.salle, choix.date).find(o => minutes(o.debut) < minutes(f0) && minutes(o.fin) > minutes(d0));
       if (croise) return dire(`Ce créneau croise une réservation (${croise.debut} – ${croise.fin}) : choisissez un autre horaire.`);
       if ((FORM.nom || "").trim().length < 2) return dire("Indiquez votre nom.");
       if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test((FORM.email || "").trim())) return dire("Adresse e-mail invalide : la réponse de la mairie y sera envoyée.");
