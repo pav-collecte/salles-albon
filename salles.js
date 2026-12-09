@@ -1377,11 +1377,13 @@
     });
     return pages;
   }
+  // Mode proposé à la prochaine ouverture de la convention (depuis l'acceptation d'une demande : signée par la commune, puis envoyée)
+  let CONV_MODE_INIT = "";
   /* Fenêtre de la convention. ctx : { st, jour, fiche, vars, pieceId, envoyerPj, voirPj, sauver, ecrire(o), apres() } */
   async function convention(ctx) {
-    const { st } = ctx, D = st.dos, C = Object.assign({}, D.conv), conf = convConf(), fi = ctx.fiche, auj = iso(new Date());
-    let mode = C.mode || "ecran", part = C.part || "", nomG = C.gest || "", nomD = C.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, C.sign);
-    let envA = (C.envoi || C.aSigner || {}).a || (fi && fi.email) || "";
+    const { st } = ctx; setTimeout(() => { CONV_MODE_INIT = ""; }, 0); const D = st.dos, C = Object.assign({}, D.conv), conf = convConf(), fi = ctx.fiche, auj = iso(new Date());
+    let mode = CONV_MODE_INIT || C.mode || "ecran", part = C.part || "", nomG = C.gest || "", nomD = C.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, C.sign);
+    let envA = (C.envoi || C.aSigner || {}).a || (fi && fi.email) || ((D.demande || {}).email) || "";
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">⏳ Préparation…</p>`;
@@ -1405,9 +1407,14 @@
       const doc = C.pj && st.pj.find(x => x.id === C.pj);
       box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${C.fait ? ` · <b>signée le ${esc(fr(deIso(C.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
         + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (⚙️ Paramètres › Modèle de convention). Ce qui manque reste en pointillés.</p>`
-        + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
+        + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran" title="Les deux parties signent sur cet appareil, ensemble">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "commune" ? " on" : ""}" data-mode="commune" title="La commune signe ici, puis la convention part par e-mail au demandeur, qui la signe et la renvoie">✍️ Signée par la commune, puis envoyée</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
-        + (mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
+        + (mode === "commune" ? `<div class="explic"><b>Signature en deux temps</b><p>1. Vous signez ici pour la commune. 2. La convention, signée par la commune, part par e-mail au demandeur en PDF : il la signe à son tour et la renvoie (par son lien de dépôt des pièces ou par e-mail). 3. Joignez la convention signée par les deux parties dès son retour : la pièce est cochée.</p></div>`
+            + `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
+            + `<div><label class="champ"><span>L'utilisateur (signera de son côté)</span><input type="text" id="c-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom du signataire"></label><p class="petit">Sa case de signature reste vide sur le PDF.</p></div></div>`
+            + (C.aSigner && C.aSigner.commune ? `<p class="msg ok">✉️ Signée par la commune et envoyée à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}. Joignez la convention signée par les deux parties dès son retour.</p>` : "")
+            + `<div class="e-mode"><button type="button" class="btn prim" data-a="commune" title="Ranger la convention signée par la commune dans le dossier et l'envoyer au demandeur pour sa signature">✍️ Signer pour la commune et envoyer</button><label class="btn">📎 Joindre la convention signée par les deux<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`
+          : mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>L'utilisateur</span><input type="text" id="c-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom du signataire"></label><canvas class="sig" id="c-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
           : `<p class="petit">Imprimez la convention pré-remplie, ou envoyez-la par e-mail pour qu'elle soit signée, puis joignez la photo ou le scan de la convention signée : elle est rangée dans le dossier et la pièce est cochée.${C.aSigner ? ` <b>Envoyée à signer à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}.</b>` : ""}</p>`
             + `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-remplie</button><button type="button" class="btn" data-a="asigner">✉️ Envoyer à signer</button><label class="btn prim">📎 Joindre la convention signée<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`)
@@ -1419,6 +1426,7 @@
       apd.addEventListener("toggle", () => { apOuvert = apd.open; if (apd.open) { lire(); majAp(); } }); majAp();
       let tm = 0; q("#c-part").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { lire(); majAp(); }, 500); });
       if (mode === "ecran") { sigG = zoneSignature(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
+      if (mode === "commune") { sigG = zoneSignature(q("#c-sg")); sigD = null; if (sigs.g) sigG.charger(sigs.g); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = () => { lire(); imprimerPages(pagesConv(donnees(true))); });
@@ -1426,6 +1434,7 @@
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
       const as = q('[data-a="asigner"]'); if (as) as.onclick = aSigner;
+      const sc1 = q('[data-a="commune"]'); if (sc1) sc1.onclick = signerCommune;
       const sc = q("#c-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dire2("⏳ Envoi…");
         const p = await ctx.envoyerPj(fi2); if (!p) return dire2("Envoi impossible.", "err");
         remplacer(p.id); garder(true, "papier"); const res = await ctx.sauver(); if (!res || res.erreur) return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err");
@@ -1452,6 +1461,23 @@
         const res = await ctx.sauver();
         if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue") + ". Corrigez puis validez de nouveau.", "err"); }
         apercu(pages, res);
+      } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
+    }
+    // En deux temps : signée ici par la commune, puis envoyée en PDF au demandeur qui signe à son tour (sa case reste vide).
+    async function signerCommune() {
+      lire(); if (!sigG || sigG.vide()) return dire2("Signez d'abord pour la commune, dans le cadre « Pour la commune ».", "err");
+      if (!nomG) return dire2("Indiquez le nom et la qualité du signataire pour la commune.", "err");
+      const b = q('[data-a="commune"]'); b.disabled = true; dire2("⏳ Préparation de la convention signée par la commune…");
+      try {
+        const cv = q("#c-sg"), im = new Image(); im.src = cv.toDataURL("image/png"); await new Promise(ok => { im.onload = ok; });
+        const dn = donnees(false, { g: im }); dn.dem = { nom: nomD, img: null };
+        const p = await ctx.envoyerPj(new File([await pdfDePages(pagesConv(dn))], nomFichier("signee commune "), { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Convention signée par la commune", x, et)); jaugeFlot(null);
+        if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
+        if (C.pjVierge && C.pjVierge !== p.id) { const k = st.pj.findIndex(x => x.id === C.pjVierge); if (k >= 0) st.pj.splice(k, 1); } C.pjVierge = p.id;
+        garder(false, "commune"); const res = await ctx.sauver(); if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err"); }
+        b.disabled = false; dire2("");
+        const m = modeleEnvoi(Object.assign(ctx.varsMail(p), { titre: conf.titre + " à signer", document: phraseDoc("conv") + ", déjà signée par la commune, à signer de votre côté et à nous renvoyer" }));
+        ctx.ecrire({ pj: p, a: envA, objet: m.objet, message: m.message, signee: false, apres: a => { envA = a; C.aSigner = { a, le: iso(new Date()), commune: true }; garder(false, "commune"); ctx.sauver(); dessiner("✅ Signée par la commune et envoyée à " + esc(a) + ". Joignez la convention signée par les deux parties dès son retour.", "ok"); } });
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
     // Sur papier : la convention pré-remplie part en PDF par e-mail pour être signée (elle n'est pas verrouillée).
@@ -1751,7 +1777,7 @@
         + (accepter ? `<label class="coche-l"><input type="checkbox" id="d-depot" checked> <span><b>Joindre le lien de dépôt des pièces</b><br><small>La liste des pièces à fournir et le lien personnel pour les déposer en ligne sont ajoutés à l'e-mail, avant la signature.</small></span></label>` : "")
         + `</div>`
         : `<p class="petit">Pas d'adresse e-mail : prévenez le demandeur par téléphone.</p>`)
-      + (accepter ? `<label class="coche-l"><input type="checkbox" id="d-conv"> <span><b>Préparer la convention à signer juste après</b><br><small>Elle s'ouvre pré-remplie pour relecture (tarif, caution, options) ; un clic sur « Envoyer à signer » l'envoie dans un second e-mail.</small></span></label>` : "")
+      + (accepter ? `<label class="coche-l"><input type="checkbox" id="d-conv"> <span><b>Préparer la convention à signer juste après</b><br><small>Elle s'ouvre pré-remplie pour relecture (tarif, caution, options) : vous signez pour la commune, puis elle part au demandeur dans un second e-mail, pour sa signature.</small></span></label>` : "")
       + `<h3 class="sec">Note interne</h3><label class="champ"><span>Note pour la mairie, jamais envoyée au demandeur (gardée sur la réservation)</span><textarea id="d-note" rows="2" maxlength="1000" placeholder="Ex. : rappelé le 10/12, propose le samedi suivant ; voir avec le comité des fêtes…"></textarea></label>`
       + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">${accepter ? "Accepter" : "Refuser"}</button></div>`;
     let touche = false;
@@ -1961,7 +1987,7 @@
   function fiche(r, pre) {
     pre = pre || {};
     // Ouverture demandée depuis l'acceptation d'une demande : la convention s'ouvre dès que le dossier est affiché
-    if (pre.convention) { const t0 = Date.now(), ouvrir = () => { const b = document.querySelector('.fond:last-child [data-conv]') || document.querySelector('[data-conv]'); if (b) b.click(); else if (Date.now() - t0 < 5000) setTimeout(ouvrir, 250); }; setTimeout(ouvrir, 300); }
+    if (pre.convention) { const t0 = Date.now(), ouvrir = () => { const b = document.querySelector('.fond:last-child [data-conv]') || document.querySelector('[data-conv]'); if (b) { CONV_MODE_INIT = "commune"; b.click(); } else if (Date.now() - t0 < 5000) setTimeout(ouvrir, 250); }; setTimeout(ouvrir, 300); }
     if (r && !gestion()) {
       const s = salle(r.salle), f = fenetre(`<h2>${esc(r.qui)}</h2><p class="sous">${pic(s)} ${esc(s.nom)}</p>`
         + `<p>${esc(maj(fr(deIso(pre.date || r.date), { weekday: "long", day: "numeric", month: "long" })))}, ${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? `<br><small>${r.repetition === "bihebdo" ? "Toutes les deux semaines" : "Chaque semaine"}${r.repetition_fin ? " jusqu'au " + esc(fr(deIso(r.repetition_fin), { day: "numeric", month: "long", year: "numeric" })) : ""}</small>` : ""}</p>`
