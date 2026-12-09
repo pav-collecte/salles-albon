@@ -1619,6 +1619,30 @@
     dessiner();
   }
 
+  /* ── Complétion des e-mails : chaque champ e-mail (y compris dans les fenêtres ouvertes ensuite) propose les adresses connues :
+        contacts, alertes, adresses déjà saisies sur cet appareil. Une adresse valide saisie est retenue. ── */
+  const MAILS_CLE = "salles-mails";
+  const mailsVus = () => { try { return JSON.parse(localStorage.getItem(MAILS_CLE) || "[]"); } catch { return []; } };
+  const MAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
+  function listeMails() {
+    let dl = document.getElementById("mails-connus");
+    if (!dl) { dl = document.createElement("datalist"); dl.id = "mails-connus"; document.body.appendChild(dl); }
+    const D = (typeof DATA !== "undefined" && DATA) || {}, rg = D.reglages || {}, dm = rg.demandes || {};
+    const l = [].concat(mailsVus(), (D.demandeurs || []).map(d => d.email), [(rg.alertes || {}).email, dm.alerte], Array.isArray(dm._alertes) ? dm._alertes : [],
+      (D.demandes || []).map(r => ((() => { try { return (JSON.parse(r.dossier || "{}").demande || {}).email; } catch { return ""; } })())))
+      .map(x => String(x || "").trim().toLowerCase()).filter(x => MAIL_RE.test(x));
+    dl.innerHTML = [...new Set(l)].sort().map(x => `<option value="${esc(x)}">`).join("");
+  }
+  function brancherMail(i) {
+    if (i.dataset.mailOk) return; i.dataset.mailOk = "1";
+    i.setAttribute("list", "mails-connus"); if (!i.getAttribute("autocomplete")) i.setAttribute("autocomplete", "email");
+    i.addEventListener("focus", listeMails);
+    i.addEventListener("change", () => { const v = i.value.trim().toLowerCase(); if (!MAIL_RE.test(v)) return;
+      try { localStorage.setItem(MAILS_CLE, JSON.stringify([v].concat(mailsVus().filter(x => x !== v)).slice(0, 60))); } catch {} });
+  }
+  const brancherMails = racine => (racine.querySelectorAll ? racine.querySelectorAll('input[type="email"], input[data-mail]') : []).forEach(brancherMail);
+  try { brancherMails(document); new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) brancherMails(n); }))).observe(document.body, { childList: true, subtree: true }); } catch {}
+
   /* ── Bulles d'aide : chaque bouton sans « title » reçoit une explication au survol (dictionnaire par texte du bouton),
         y compris dans les fenêtres ouvertes ensuite. À enrichir à chaque nouveauté. ── */
   const AIDES = [
