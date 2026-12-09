@@ -68,6 +68,7 @@ textarea { min-height: 80px; resize: vertical; }
 .petit { font-size: .88rem; color: var(--muted); }
 .recap { margin: 10px 0 0; padding: 12px 14px; border-left: 4px solid var(--brand); background: var(--soft); border-radius: 6px; }
 a { color: var(--brand); font-weight: 600; }
+.retour-appli { display: block; background: #1A1F1C; color: #fff !important; text-decoration: none; padding: 12px 14px; font-size: .95rem; text-align: center; position: sticky; top: 0; z-index: 5; }
 </style>
 </head>
 <body>
@@ -80,6 +81,14 @@ a { color: var(--brand); font-weight: 600; }
   const integre = /[?&]integre\b/.test(location.search) || window.self !== window.top;
   if (integre) document.body.classList.add("integre");
   const page = $("page");
+  // Ouverte dans la fenêtre de l'appli Salles installée (même site) : bandeau de retour vers l'appli,
+  // sinon le téléphone rouvrirait l'appli sur cette page publique.
+  const dansAppli = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  if (dansAppli && !integre) {
+    const b = document.createElement("a"); b.href = "./"; b.className = "retour-appli";
+    b.textContent = "← Revenir à l'application Salles (ceci est la page publique de demande)";
+    document.body.prepend(b);
+  }
   // Intégration : la page dit sa hauteur à la page qui l'accueille (iframe ajustée sans barre de défilement)
   const hauteur = () => { if (window.parent !== window) try { window.parent.postMessage({ pavSallesHauteur: document.documentElement.scrollHeight }, "*"); } catch {} };
   new ResizeObserver(hauteur).observe(document.body);
