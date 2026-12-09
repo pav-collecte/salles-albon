@@ -116,6 +116,7 @@ a { color: var(--brand); font-weight: 600; }
   if (I.salles.length === 1) choix.salle = I.salles[0].id;
   let mois = deIso(I.premier); mois.setDate(1);
   const S = id => I.salles.find(s => s.id === id) || {};
+  const CAL = I.calendrier !== false;   // calendrier public des créneaux pris (option de la commune)
   const occ = (sid, date) => I.occupe.filter(o => o.salle === sid && o.date === date);
   const minutes = h => { const m = /^(\d{1,2}):(\d{2})$/.exec(h || ""); return m ? +m[1] * 60 + +m[2] : -1; };
   const plein = l => { // journée entièrement prise (8 h – 24 h couvertes)
@@ -145,10 +146,10 @@ a { color: var(--brand); font-weight: 600; }
       const avant = new Date(y, m, 1) > new Date(prem.getFullYear(), prem.getMonth(), 1), apres = new Date(y, m + 1, 1) <= der;
       h += `<div class="carte"><h2><i>2</i>La date et l'horaire</h2>`
         + `<div class="cal-t"><button type="button" class="btn sec" data-mois="-1"${avant ? "" : " disabled"} aria-label="Mois précédent">‹</button><b>${esc(mois.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}</b><button type="button" class="btn sec" data-mois="1"${apres ? "" : " disabled"} aria-label="Mois suivant">›</button></div>`
-        + `<div class="cal">${cases}</div><div class="leg"><span><i></i>déjà réservé</span><span><i class="at"></i>demande en cours</span>${I.delai ? `<span>Demandes au moins ${I.delai} jour${I.delai > 1 ? "s" : ""} à l'avance</span>` : ""}</div>`;
+        + `<div class="cal">${cases}</div><div class="leg">${CAL ? `<span><i></i>déjà réservé</span><span><i class="at"></i>demande en cours</span>` : ""}${I.delai ? `<span>Demandes au moins ${I.delai} jour${I.delai > 1 ? "s" : ""} à l'avance</span>` : ""}</div>`;
       if (choix.date) {
         const l = occ(s.id, choix.date);
-        h += `<div class="occ"><b>${esc(fr(choix.date))}</b>${l.length ? ` — déjà pris :<ul>${l.map(o => `<li>${esc(o.debut)} – ${esc(o.fin)}${o.attente ? " (demande en cours)" : ""}</li>`).join("")}</ul>` : " — la salle est libre toute la journée."}</div>`
+        h += `<div class="occ"><b>${esc(fr(choix.date))}</b>${!CAL ? " — indiquez l'horaire souhaité : la mairie vous dira si la salle est libre." : l.length ? ` — déjà pris :<ul>${l.map(o => `<li>${esc(o.debut)} – ${esc(o.fin)}${o.attente ? " (demande en cours)" : ""}</li>`).join("")}</ul>` : " — la salle est libre toute la journée."}</div>`
           + `<label class="coche"><input type="checkbox" id="journee"${choix.journee ? " checked" : ""}><span>Toute la journée</span></label>`
           + `<div class="deux"${choix.journee ? " hidden" : ""}><label class="champ"><span>Début <em>*</em></span><input type="time" id="debut" step="900" value="${esc(choix.debut)}"></label><label class="champ"><span>Fin <em>*</em></span><input type="time" id="fin" step="900" value="${esc(choix.fin)}"></label></div>`;
       }

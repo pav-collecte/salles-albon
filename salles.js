@@ -1590,7 +1590,7 @@
     refuse: { objet: "Votre demande de réservation — {salle} le {date}", texte: "" } };
   const demConf = () => { const c = (DATA.reglages || {}).demandes || {}, df = c._defauts || DEM_DEFAUTS, m = c.mails || {};
     const mails = {}; Object.keys(df).forEach(k => { mails[k] = { objet: (m[k] || {}).objet || df[k].objet, texte: (m[k] || {}).texte || df[k].texte }; });
-    return { actif: c.actif === true, salles: Array.isArray(c.salles) ? c.salles : [], delai: c.delai == null ? 7 : +c.delai, horizon: +c.horizon || 12, association: c.association !== false, personnes: c.personnes !== false,
+    return { actif: c.actif === true, calendrier: c.calendrier !== false, salles: Array.isArray(c.salles) ? c.salles : [], delai: c.delai == null ? 7 : +c.delai, horizon: +c.horizon || 12, association: c.association !== false, personnes: c.personnes !== false,
       reglement: c.reglement || "", accueil: c.accueil || "", alerte: c.alerte || "", mails, defauts: df }; };
   const infoDem = r => { try { return (JSON.parse(r.dossier || "{}") || {}).demande || null; } catch { return null; } };
   const remplirDem = (t, v) => String(t || "").replace(/\{(\w+)\}/g, (m, k) => v[k] !== undefined ? String(v[k]) : m).replace(/\n{3,}/g, "\n\n").trim();
@@ -1660,7 +1660,7 @@
     const louables = DATA.salles.filter(s => s.louable === "oui");
     const lireD = () => {
       c.actif = q("#g-actif").checked; c.delai = +q("#g-delai").value || 0; c.horizon = +q("#g-hor").value || 12;
-      c.association = q("#g-asso").checked; c.personnes = q("#g-pers").checked; c.reglement = q("#g-reg").value.trim(); c.accueil = q("#g-acc").value.trim(); c.alerte = q("#g-al").value.trim().toLowerCase();
+      c.calendrier = q("#g-cal").checked; c.association = q("#g-asso").checked; c.personnes = q("#g-pers").checked; c.reglement = q("#g-reg").value.trim(); c.accueil = q("#g-acc").value.trim(); c.alerte = q("#g-al").value.trim().toLowerCase();
       const coch = [...box.querySelectorAll("[data-gs]")].filter(x => x.checked).map(x => x.dataset.gs); c.salles = coch.length === louables.length ? [] : coch;
       c.mails[mail] = { objet: q("#g-mo").value.trim(), texte: q("#g-mt").value.trim() };
     };
@@ -1674,6 +1674,7 @@
         + `<div style="text-align:center"><svg id="g-qr" role="img" aria-label="QR code de la page de demande" style="width:180px;height:180px;background:#fff;border-radius:12px;padding:8px;border:1px solid var(--line)"></svg><p class="petit">À afficher en mairie ou dans la salle : il ouvre la page de demande.</p></div></details>`
         + `<div class="champ"><span>Salles proposées (salles louables)</span>${louables.length ? louables.map(s => `<label class="coche-l"><input type="checkbox" data-gs="${esc(s.id)}"${!c.salles.length || c.salles.includes(s.id) ? " checked" : ""}> ${esc(s.nom)}</label>`).join("") : `<p class="petit">Aucune salle louable : cochez « louable » dans la fiche d'une salle.</p>`}</div>`
         + `<div class="deux"><label class="champ"><span>Délai minimum (jours avant la date)</span><input type="number" id="g-delai" min="0" max="180" value="${esc(c.delai)}"></label><label class="champ"><span>Demandes ouvertes sur (mois)</span><input type="number" id="g-hor" min="1" max="24" value="${esc(c.horizon)}"></label></div>`
+        + `<label class="coche-l"><input type="checkbox" id="g-cal"${c.calendrier ? " checked" : ""}> Montrer au public le calendrier des créneaux déjà pris (sans les noms) — décoché : le demandeur propose un horaire, la mairie dit s'il est libre</label>`
         + `<label class="coche-l"><input type="checkbox" id="g-asso"${c.association ? " checked" : ""}> Demander l'association ou l'organisme</label><label class="coche-l"><input type="checkbox" id="g-pers"${c.personnes ? " checked" : ""}> Demander le nombre de personnes (contrôlé avec la capacité de la salle)</label>`
         + `<label class="champ"><span>Lien du règlement des salles (PDF ou page, https) — case « J'ai lu le règlement » obligatoire</span><input type="text" inputmode="url" id="g-reg" maxlength="300" value="${esc(c.reglement)}" placeholder="https://… — vide : pas de case"></label>`
         + `<label class="champ"><span>Message d'accueil en haut de la page</span><textarea id="g-acc" rows="2" maxlength="1500" placeholder="Ex. : les salles sont prêtées aux associations de la commune.">${esc(c.accueil)}</textarea></label>`
@@ -1690,7 +1691,7 @@
       q('[data-a="ok"]').onclick = async () => {
         lireD(); if (c.reglement && !/^https:\/\//.test(c.reglement)) return dessiner("Le lien du règlement doit commencer par https://", "err");
         if (c.actif && !louables.length) return dessiner("Aucune salle louable : rendez au moins une salle louable avant d'ouvrir les demandes.", "err");
-        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, salles: c.salles, delai: c.delai, horizon: c.horizon, association: c.association, personnes: c.personnes, reglement: c.reglement, accueil: c.accueil, alerte: c.alerte, mails: c.mails }, pieces: piecesListe() });
+        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, calendrier: c.calendrier, salles: c.salles, delai: c.delai, horizon: c.horizon, association: c.association, personnes: c.personnes, reglement: c.reglement, accueil: c.accueil, alerte: c.alerte, mails: c.mails }, pieces: piecesListe() });
           if (!j.demandes) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
           DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts }) }); f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées).");
         } catch (e) { dessiner(e.message, "err"); }

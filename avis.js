@@ -145,7 +145,7 @@
       "L'appli refuse les doubles réservations : si la salle est déjà prise, elle te dit par qui et à quelle heure.",
       "Nouveau : les habitants et associations peuvent demander une salle en ligne. ⚙️ Paramètres → « Demandes en ligne » : ouvre la page, copie son lien pour le site de la commune.",
       "Une demande en ligne arrive ? Le bouton « 📨 » en haut s'allume : accepte (option ou confirmée) ou refuse, le demandeur reçoit l'e-mail tout seul.",
-      "Sur la page de demande, les créneaux déjà pris s'affichent sans aucun nom : pas de donnée personnelle visible du public."
+      "Sur la page de demande, les créneaux déjà pris s'affichent sans aucun nom. Tu préfères ne rien montrer ? Décoche « Montrer le calendrier » dans les réglages des demandes."
     ]
   };
   var LISTE_ASTUCES = ASTUCES[PAGE] || null;
