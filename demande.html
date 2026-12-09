@@ -117,6 +117,12 @@ a { color: var(--brand); font-weight: 600; }
   const ouvert = Date.now();
   let I;
   try { I = await api("demande-infos"); } catch (e) { return erreur(e.message); }
+  // Logo de la commune : celui du serveur, sinon celui du site (logo.png) ; réduit pour l'en-tête des e-mails
+  const LOGO_SITE = a.logo ? a.logo : "";
+  if (!I.logo && LOGO_SITE) I.logo = LOGO_SITE;
+  let LOGO_MAIL = "";
+  if (I.logo) { const im = new Image(); im.onload = () => { try { const k = Math.min(1, 240 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); const d = c.toDataURL("image/jpeg", .85); if (d.length <= 60000) LOGO_MAIL = d; } catch {} }; im.src = I.logo; }
 
   // État du formulaire, gardé quand on change d'étape
   const choix = { salle: "", date: "", debut: "", fin: "", journee: false };
@@ -219,7 +225,7 @@ a { color: var(--brand); font-weight: 600; }
       if (I.reglement && !FORM.accepte) return dire("Cochez la case pour indiquer que vous avez lu le règlement.");
       const b = $("envoyer"); b.disabled = true; b.textContent = "Envoi…";
       try {
-        await api("demande-envoyer", { site: location.origin + location.pathname.replace(/[^/]*$/, ""), couleur, demande: {
+        await api("demande-envoyer", { site: location.origin + location.pathname.replace(/[^/]*$/, ""), couleur, logo: LOGO_MAIL, demande: {
           salle: choix.salle, date: choix.date, debut: d0, fin: f0, nom: FORM.nom.trim(), organisme: (FORM.organisme || "").trim(), email: FORM.email.trim(), telephone: FORM.telephone.trim(),
           motif: FORM.motif.trim(), personnes: (FORM.personnes || "").trim(), message: (FORM.message || "").trim(), accepte: !!FORM.accepte, site_web: ($("site_web") || {}).value || "", ouvert } });
         page.innerHTML = `<div class="carte"><div class="tete">${I.logo ? `<img src="${I.logo}" alt="">` : ""}<b>Mairie de ${esc(I.commune)}</b></div>`

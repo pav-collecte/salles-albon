@@ -1695,13 +1695,14 @@
     if (x.accepter) fait.push(x.statut === "confirmee" ? "La réservation est <b>confirmée</b> dans le planning." : "La réservation est <b>en option</b> dans le planning : le dossier reste à compléter.");
     else fait.push("La demande est <b>annulée</b> : le créneau est libéré dans le planning." + (x.mot ? " Motif noté sur la réservation." : ""));
     fait.push(x.prevenu ? `E-mail ${x.accepter ? "d'acceptation" : "de refus"} envoyé à <b>${esc(x.prevenu)}</b>${x.mot ? ", avec votre " + (x.accepter ? "message" : "motif") : ""}.` : "Aucun e-mail envoyé.");
+    if (x.depot) fait.push("Liste des pièces et <b>lien de dépôt</b> joints à l'e-mail : les documents arriveront dans le dossier, « à vérifier ».");
     if (x.tel) fait.push("Appel téléphonique noté sur la réservation.");
     if (x.note) fait.push("Note interne enregistrée : « " + esc(x.note) + " ».");
     if (x.fiche === "creee") fait.push("Fiche contact <b>créée</b> pour " + esc(x.r.qui) + " (onglet Contacts).");
     if (x.fiche === "existante") fait.push("Rattachée à la fiche contact existante de " + esc(x.r.qui) + ".");
     const suite = x.accepter ? [
-      "Envoyer au demandeur le <b>lien de dépôt des pièces</b> (attestation d'assurance…) : bouton « 🔗 Lien de dépôt des pièces » dans la réservation.",
-      "Préparer et envoyer la <b>convention</b> à signer, depuis la réservation.",
+      x.depot ? "Vérifier les pièces quand elles arrivent (bandeau jaune « document déposé »)." : "Envoyer au demandeur le <b>lien de dépôt des pièces</b> (attestation d'assurance…) : bouton « 🔗 Lien de dépôt des pièces » dans la réservation.",
+      x.conv ? "Relire la convention ouverte et l'envoyer à signer." : "Préparer et envoyer la <b>convention</b> à signer, depuis la réservation.",
       x.statut === "confirmee" ? "Le jour venu : remise des clés et état des lieux." : "Une fois le dossier complet, passer la réservation en « confirmée »."
     ] : ["Rien d'autre à faire. Si vous avez proposé une autre date, le demandeur refera une demande en ligne, ou vous pouvez créer la réservation vous-même."];
     return `<div class="dem-fait ${x.accepter ? "ok" : "non"}"><b>${x.accepter ? "✅ Demande acceptée" : "✖ Demande refusée"} — ${esc(x.r.qui)}</b>`
@@ -1746,8 +1747,11 @@
       + (d.telephone ? `<div class="dem-tel"><a class="btn" style="text-decoration:none" href="tel:${esc(d.telephone.replace(/[^0-9+]/g, ""))}" title="Appeler ${esc(d.nom || r.qui)} depuis ce téléphone (ou avec l'application téléphone de l'ordinateur)">📞 Appeler ${esc(d.telephone)}</a>`
         + `<label class="coche-l"><input type="checkbox" id="d-tel"> Je l'ai prévenu par téléphone <small>(noté sur la réservation)</small></label></div>` : "")
       + (d.email ? `<label class="coche-l"><input type="checkbox" id="d-prev" checked> <b>Envoyer un e-mail</b> à ${esc(d.email)}</label>`
-        + `<div class="dem-ap" id="d-ap"><p class="petit">Aperçu de l'e-mail, mis à jour avec ${accepter ? "votre message" : "le motif"} ; vous pouvez aussi le modifier directement. Le logo de la commune est ajouté en tête.</p><label class="champ"><span>Objet</span><input type="text" id="d-o" maxlength="150"></label><label class="champ"><span>Message</span><textarea id="d-t" rows="9" maxlength="3000"></textarea></label></div>`
+        + `<div class="dem-ap" id="d-ap"><p class="petit">Aperçu de l'e-mail, mis à jour avec ${accepter ? "votre message" : "le motif"} ; vous pouvez aussi le modifier directement. Le logo de la commune est ajouté en tête.</p><label class="champ"><span>Objet</span><input type="text" id="d-o" maxlength="150"></label><label class="champ"><span>Message</span><textarea id="d-t" rows="9" maxlength="3000"></textarea></label>`
+        + (accepter ? `<label class="coche-l"><input type="checkbox" id="d-depot" checked> <span><b>Joindre le lien de dépôt des pièces</b><br><small>La liste des pièces à fournir et le lien personnel pour les déposer en ligne sont ajoutés à l'e-mail, avant la signature.</small></span></label>` : "")
+        + `</div>`
         : `<p class="petit">Pas d'adresse e-mail : prévenez le demandeur par téléphone.</p>`)
+      + (accepter ? `<label class="coche-l"><input type="checkbox" id="d-conv"> <span><b>Préparer la convention à signer juste après</b><br><small>Elle s'ouvre pré-remplie pour relecture (tarif, caution, options) ; un clic sur « Envoyer à signer » l'envoie dans un second e-mail.</small></span></label>` : "")
       + `<h3 class="sec">Note interne</h3><label class="champ"><span>Note pour la mairie, jamais envoyée au demandeur (gardée sur la réservation)</span><textarea id="d-note" rows="2" maxlength="1000" placeholder="Ex. : rappelé le 10/12, propose le samedi suivant ; voir avec le comité des fêtes…"></textarea></label>`
       + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">${accepter ? "Accepter" : "Refuser"}</button></div>`;
     let touche = false;
@@ -1763,13 +1767,17 @@
         const prev = q("#d-prev") ? q("#d-prev").checked : false;
         const tel = q("#d-tel") ? q("#d-tel").checked : false, note = q("#d-note").value.trim();
         if (!prev && !tel && !confirm("Le demandeur ne sera prévenu ni par e-mail ni par téléphone. Continuer ?")) { b.disabled = false; return; }
+        const depot = prev && !!q("#d-depot") && q("#d-depot").checked, conv = !!q("#d-conv") && q("#d-conv").checked;
         const j = await api("demande-repondre", { id: r.id, decision: accepter ? "accepter" : "refuser", statut: q("#d-st") ? q("#d-st").value : "", message: mot, prevenir: prev, telephone: tel, note,
+          depot, site: location.origin + location.pathname.replace(/[^/]*$/, ""), logo: await logoData(),
           objet: prev && touche ? q("#d-o").value.trim() : "", texte: prev && touche ? q("#d-t").value.trim() : "", couleur: P("couleur") || "" });
         DATA.demandes = (DATA.demandes || []).filter(x => x.id !== r.id);
         if (j.reservation) { const i = DATA.reservations.findIndex(x => x.id === r.id); if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation); }
         const avant = new Set((DATA.demandeurs || []).map(x => x.id)), res = j.reservation || r;
-        DEM_FAIT.unshift({ r: res, d, accepter, statut: res.statut, prevenu: j.prevenu || "", tel, note, mot, fiche: accepter && res.demandeur ? (avant.has(res.demandeur) ? "existante" : "creee") : "" });
-        f.fermer(); majDemandes(); rendre(); if (apres) apres(); else listeDemandes();
+        DEM_FAIT.unshift({ r: res, d, accepter, statut: res.statut, prevenu: j.prevenu || "", depot: j.depot || "", conv, tel, note, mot, fiche: accepter && res.demandeur ? (avant.has(res.demandeur) ? "existante" : "creee") : "" });
+        f.fermer(); majDemandes(); rendre();
+        if (conv) { fiche(DATA.reservations.find(y => y.id === res.id) || res, { date: res.date, convention: true }); return; }
+        if (apres) apres(); else listeDemandes();
         charger(true);
       } catch (e) { b.disabled = false; msg.className = "msg err"; msg.textContent = e.message; }
     };
@@ -1952,6 +1960,8 @@
   /* ── Réservation : voir (consultation) ou créer / modifier (gestion) ── */
   function fiche(r, pre) {
     pre = pre || {};
+    // Ouverture demandée depuis l'acceptation d'une demande : la convention s'ouvre dès que le dossier est affiché
+    if (pre.convention) { const t0 = Date.now(), ouvrir = () => { const b = document.querySelector('.fond:last-child [data-conv]') || document.querySelector('[data-conv]'); if (b) b.click(); else if (Date.now() - t0 < 5000) setTimeout(ouvrir, 250); }; setTimeout(ouvrir, 300); }
     if (r && !gestion()) {
       const s = salle(r.salle), f = fenetre(`<h2>${esc(r.qui)}</h2><p class="sous">${pic(s)} ${esc(s.nom)}</p>`
         + `<p>${esc(maj(fr(deIso(pre.date || r.date), { weekday: "long", day: "numeric", month: "long" })))}, ${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? `<br><small>${r.repetition === "bihebdo" ? "Toutes les deux semaines" : "Chaque semaine"}${r.repetition_fin ? " jusqu'au " + esc(fr(deIso(r.repetition_fin), { day: "numeric", month: "long", year: "numeric" })) : ""}</small>` : ""}</p>`
