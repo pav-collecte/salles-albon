@@ -1658,42 +1658,44 @@
     const c0 = demConf(), f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     let c = JSON.parse(JSON.stringify(c0)), mail = "accuse";
     const louables = DATA.salles.filter(s => s.louable === "oui");
+    const CS = ((DATA.reglages || {}).demandes || {}).console || {};
+    const ORIG = { commune: "réglage de la commune", commun: "réglage commun", defaut: "valeur par défaut" };
     const lireD = () => {
-      c.actif = q("#g-actif").checked; c.delai = +q("#g-delai").value || 0; c.horizon = +q("#g-hor").value || 12;
-      c.calendrier = q("#g-cal").checked; c.association = q("#g-asso").checked; c.personnes = q("#g-pers").checked; c.reglement = q("#g-reg").value.trim(); c.accueil = q("#g-acc").value.trim(); c.alerte = q("#g-al").value.trim().toLowerCase();
+      c.actif = q("#g-actif").checked; c.alerte = q("#g-al").value.trim().toLowerCase();
       const coch = [...box.querySelectorAll("[data-gs]")].filter(x => x.checked).map(x => x.dataset.gs); c.salles = coch.length === louables.length ? [] : coch;
       c.mails[mail] = { objet: q("#g-mo").value.trim(), texte: q("#g-mt").value.trim() };
     };
+    const ligneC = (lib, k, aff) => { const x = CS[k]; if (!x) return ""; const v = aff ? aff(x.valeur) : x.valeur;
+      return `<li><span>${esc(lib)}</span> <b>${esc(v || "—")}</b> <small>(${esc(ORIG[x.origine] || "")})</small></li>`; };
+    const ouiNon = v => v === "non" ? "non" : "oui";
     function dessiner(msg, cl) {
-      const lien = PAGE_DEMANDE(), integ = `<iframe src="${lien}?integre" title="Demande de réservation de salle" style="width:100%;min-height:900px;border:0" loading="lazy"></iframe>\n<script>addEventListener("message",e=>{if(e.data&&e.data.pavSallesHauteur)document.querySelectorAll('iframe[src^="${lien}"]').forEach(f=>f.style.height=e.data.pavSallesHauteur+"px")})<\/script>`;
-      const LIB = { accuse: "Accusé de réception (envoyé à chaque demande)", accepte: "Demande acceptée", refuse: "Demande refusée" };
-      box.innerHTML = `<h2>🌐 Demandes en ligne</h2><p class="sous">Une page publique, sans code, où chacun choisit une salle, voit les créneaux déjà pris (sans les noms) et envoie sa demande. Elle arrive ici (bouton « 📨 ») et vous l'acceptez ou la refusez.</p>`
+      const lien = PAGE_DEMANDE();
+      const LIB = { accuse: "Accusé de réception, envoyé automatiquement à chaque demande", accepte: "Envoyé quand vous acceptez une demande", refuse: "Envoyé quand vous refusez une demande" };
+      box.innerHTML = `<h2>🌐 Demandes en ligne</h2>`
+        + `<div class="explic"><b>Comment ça marche</b><p>Les habitants et associations demandent une salle sur une page publique, sans code. La demande arrive ici (bouton « 📨 » en haut) : vous l'acceptez ou la refusez, et le demandeur reçoit la réponse par e-mail.</p><p>Tant que la case ci-dessous n'est pas cochée, la page indique que les demandes en ligne ne sont pas ouvertes.</p></div>`
         + `<label class="coche-l"><input type="checkbox" id="g-actif"${c.actif ? " checked" : ""}> <b>Demandes en ligne ouvertes</b></label>`
-        + `<div class="champ"><span>Adresse de la page — à mettre en lien sur le site de la commune</span><div class="combo-l"><input type="text" readonly value="${esc(lien)}"><button type="button" class="btn" data-cp="lien">Copier</button><a class="btn" style="text-decoration:none" href="${esc(lien)}" target="_blank" rel="noopener">Ouvrir</a></div></div>`
-        + `<details><summary>Intégrer la page dans le site, QR code</summary><div class="champ"><span>Code à coller dans une page du site (bloc HTML)</span><textarea readonly rows="4" id="g-int">${esc(integ)}</textarea><div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-cp="int">Copier</button></div></div>`
-        + `<div style="text-align:center"><svg id="g-qr" role="img" aria-label="QR code de la page de demande" style="width:180px;height:180px;background:#fff;border-radius:12px;padding:8px;border:1px solid var(--line)"></svg><p class="petit">À afficher en mairie ou dans la salle : il ouvre la page de demande.</p></div></details>`
-        + `<div class="champ"><span>Salles proposées (salles louables)</span>${louables.length ? louables.map(s => `<label class="coche-l"><input type="checkbox" data-gs="${esc(s.id)}"${!c.salles.length || c.salles.includes(s.id) ? " checked" : ""}> ${esc(s.nom)}</label>`).join("") : `<p class="petit">Aucune salle louable : cochez « louable » dans la fiche d'une salle.</p>`}</div>`
-        + `<div class="deux"><label class="champ"><span>Délai minimum (jours avant la date)</span><input type="number" id="g-delai" min="0" max="180" value="${esc(c.delai)}"></label><label class="champ"><span>Demandes ouvertes sur (mois)</span><input type="number" id="g-hor" min="1" max="24" value="${esc(c.horizon)}"></label></div>`
-        + `<label class="coche-l"><input type="checkbox" id="g-cal"${c.calendrier ? " checked" : ""}> Montrer au public le calendrier des créneaux déjà pris (sans les noms) — décoché : le demandeur propose un horaire, la mairie dit s'il est libre</label>`
-        + `<label class="coche-l"><input type="checkbox" id="g-asso"${c.association ? " checked" : ""}> Demander l'association ou l'organisme</label><label class="coche-l"><input type="checkbox" id="g-pers"${c.personnes ? " checked" : ""}> Demander le nombre de personnes (contrôlé avec la capacité de la salle)</label>`
-        + `<label class="champ"><span>Lien du règlement des salles (PDF ou page, https) — case « J'ai lu le règlement » obligatoire</span><input type="text" inputmode="url" id="g-reg" maxlength="300" value="${esc(c.reglement)}" placeholder="https://… — vide : pas de case"></label>`
-        + `<label class="champ"><span>Message d'accueil en haut de la page</span><textarea id="g-acc" rows="2" maxlength="1500" placeholder="Ex. : les salles sont prêtées aux associations de la commune.">${esc(c.accueil)}</textarea></label>`
-        + `<label class="champ"><span>E-mail prévenu à chaque demande</span><input type="email" id="g-al" maxlength="120" value="${esc(c.alerte)}" placeholder="${esc(((DATA.reglages || {}).alertes || {}).email || "ex. salles@mairie.fr")}"></label>`
-        + `<div class="champ"><span>E-mails envoyés au demandeur</span><div class="theme-ch">${Object.keys(LIB).map(k => `<button type="button" class="btn${k === mail ? " on" : ""}" data-gm="${k}">${{ accuse: "Accusé", accepte: "Accepté", refuse: "Refusé" }[k]}</button>`).join("")}</div><p class="petit">${LIB[mail]}. Mots remplacés : <b>{nom}</b> <b>{salle}</b> <b>{date}</b> <b>{debut}</b> <b>{fin}</b> <b>{motif}</b> <b>{commune}</b>${mail !== "accuse" ? " <b>{message}</b> (votre message ou motif)" : ""}.</p></div>`
+        + `<div class="champ"><span>Adresse de la page</span><div class="combo-l"><input type="text" readonly value="${esc(lien)}"><button type="button" class="btn" data-cp="lien">Copier</button><a class="btn" style="text-decoration:none" href="${esc(lien)}" target="_blank" rel="noopener">Ouvrir</a></div></div>`
+        + `<h3 class="sec">Salles proposées</h3><p class="petit">Décochez une salle pour la retirer de la page (travaux, salle indisponible) sans fermer les autres. Seules les salles « louables » peuvent être proposées.</p>`
+        + `<div class="champ">${louables.length ? louables.map(s => `<label class="coche-l"><input type="checkbox" data-gs="${esc(s.id)}"${!c.salles.length || c.salles.includes(s.id) ? " checked" : ""}> ${esc(s.nom)}</label>`).join("") : `<p class="petit">Aucune salle louable : cochez « louable » dans la fiche d'une salle.</p>`}</div>`
+        + `<h3 class="sec">Alerte</h3><label class="champ"><span>E-mail prévenu à chaque nouvelle demande</span><input type="email" id="g-al" maxlength="120" value="${esc(c.alerte)}" placeholder="${esc(((DATA.reglages || {}).alertes || {}).email || "ex. salles@mairie.fr")}"></label><p class="petit">Vide : l'adresse des alertes de l'appli. En répondant à ce message, vous écrivez directement au demandeur.</p>`
+        + `<h3 class="sec">E-mails envoyés au demandeur</h3><p class="petit">Le logo de la commune est ajouté en tête. Au moment de répondre à une demande, vous pouvez encore modifier l'e-mail.</p>`
+        + `<div class="champ"><div class="theme-ch">${Object.keys(LIB).map(k => `<button type="button" class="btn${k === mail ? " on" : ""}" data-gm="${k}">${{ accuse: "Accusé", accepte: "Accepté", refuse: "Refusé" }[k]}</button>`).join("")}</div><p class="petit">${LIB[mail]}. Mots remplacés automatiquement : <b>{nom}</b> <b>{salle}</b> <b>{date}</b> <b>{debut}</b> <b>{fin}</b> <b>{motif}</b> <b>{commune}</b>${mail !== "accuse" ? " <b>{message}</b> (votre message ou votre motif)" : ""}.</p></div>`
         + `<label class="champ"><span>Objet</span><input type="text" id="g-mo" maxlength="150" value="${esc(c.mails[mail].objet)}"></label><label class="champ"><span>Message</span><textarea id="g-mt" rows="9" maxlength="3000">${esc(c.mails[mail].texte)}</textarea></label>`
         + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-a="defmail">Revenir au modèle de départ</button></div>`
+        + `<h3 class="sec">Réglés par la mairie dans la console</h3><div class="explic"><p>Ces réglages engagent la commune vis-à-vis du public : ils se modifient dans la console d'installation, onglet Salles → Réglages. Ils sont rappelés ici pour information.</p>`
+        + `<ul class="lec">${ligneC("Calendrier des créneaux pris montré au public :", "calendrier", ouiNon)}${ligneC("Délai minimum (jours) :", "delai")}${ligneC("Demandes possibles jusqu'à (mois) :", "horizon")}${ligneC("Association demandée :", "association", ouiNon)}${ligneC("Nombre de personnes demandé :", "personnes", ouiNon)}${ligneC("Règlement :", "reglement", v => v || "aucun (pas de case à cocher)")}${ligneC("Message d'accueil :", "accueil", v => v ? (v.length > 80 ? v.slice(0, 80) + "…" : v) : "aucun")}</ul>`
+        + `${Object.keys(CS).length ? "" : `<p class="petit">Le serveur n'est pas encore à jour : réglages non disponibles.</p>`}<p class="petit">Le code à coller sur le site de la commune et le QR code sont aussi dans la console.</p></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
-      import("./qr.js").then(m => { if (!m.dessiner(q("#g-qr"), lien)) throw 0; }).catch(() => { const s = q("#g-qr"); if (s) s.remove(); });
-      box.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => { const t = b.dataset.cp === "lien" ? lien : integ; try { await navigator.clipboard.writeText(t); toast("Copié."); } catch { toast("Copie impossible : sélectionnez le texte."); } });
+      box.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(lien); toast("Copié."); } catch { toast("Copie impossible : sélectionnez le texte."); } });
       box.querySelectorAll("[data-gm]").forEach(b => b.onclick = () => { lireD(); mail = b.dataset.gm; dessiner(); });
       q('[data-a="defmail"]').onclick = () => { q("#g-mo").value = c.defauts[mail].objet; q("#g-mt").value = c.defauts[mail].texte; };
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
-        lireD(); if (c.reglement && !/^https:\/\//.test(c.reglement)) return dessiner("Le lien du règlement doit commencer par https://", "err");
+        lireD();
         if (c.actif && !louables.length) return dessiner("Aucune salle louable : rendez au moins une salle louable avant d'ouvrir les demandes.", "err");
-        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, calendrier: c.calendrier, salles: c.salles, delai: c.delai, horizon: c.horizon, association: c.association, personnes: c.personnes, reglement: c.reglement, accueil: c.accueil, alerte: c.alerte, mails: c.mails }, pieces: piecesListe() });
+        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, salles: c.salles, alerte: c.alerte, mails: c.mails }, pieces: piecesListe() });
           if (!j.demandes) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
-          DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts }) }); f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées).");
+          DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts, console: CS }) }); f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées).");
         } catch (e) { dessiner(e.message, "err"); }
       };
     }
@@ -1729,7 +1731,7 @@
             + (dv.dossier ? `<div class="dos-btns"><a class="lien" href="https://drive.google.com/drive/folders/${encodeURIComponent(dv.dossier)}" target="_blank" rel="noopener">📂 Ouvrir le dossier Drive</a></div>` : `<p class="petit">Le dossier est créé au premier document joint.</p>`)
             + `<div class="champ"><span>Partager le dossier (modification) avec une adresse Google de la mairie</span><div class="combo-l"><input type="email" id="p-partage" maxlength="120" placeholder="ex. mairie@albon.fr"><button type="button" class="btn" data-a="partager">Partager</button></div></div>`
             + (parts.length ? `<p class="petit">Déjà partagé avec : ${parts.map(esc).join(", ")}</p>` : ""); })())
-        + bloc("🌐", "Demandes en ligne", ligneBtn("demandes", "Page de demande de réservation", (demConf().actif ? "ouverte" : "fermée") + " · lien et code pour le site, e-mails au demandeur"))
+        + bloc("🌐", "Demandes en ligne", ligneBtn("demandes", "Page de demande de réservation", (demConf().actif ? "ouverte" : "fermée") + " · salles proposées, alerte, e-mails au demandeur"))
         + bloc("🔔", "Alertes",
           `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document</span><input type="email" id="p-alerte" maxlength="120" value="${esc(alerte)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
