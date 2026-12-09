@@ -39,7 +39,7 @@
   let RES = BASE.map((b, i) => ({ id: "d" + i, salle: b[0], date: b[6] === "hebdo" ? j(b[1] - 70) : j(b[1]), debut: b[2], fin: b[3], qui: b[4], objet: b[5], repetition: b[6], repetition_fin: b[6] === "aucune" ? "" : "2027-06-30", exceptions: "", option: b[7] || "non", note: "", supprime: "" }));
   const TARIFS = { sdf: ["30", "250"], fa: ["15", "100"], sv: ["15", "100"], reu: ["8", "50"], pv: ["8", "50"], cons: ["", ""] };
   RES.forEach(r => {
-    if (r.qui === "Famille Martin") { r.cree_le = j(-20) + "T10:00"; r.demandeur = "dem-martin"; r.dossier = JSON.stringify({ pieces: { convention: { recu: j(-3) } }, caution: { montant: "500" } }); }
+    if (r.qui === "Famille Martin") { r.cree_le = j(-20) + "T10:00"; r.demandeur = "dem-martin"; r.dossier = JSON.stringify({ pieces: { convention: { recu: j(-3) }, assurance: { par: "demandeur", depose: j(0) } }, caution: { montant: "500" } }); }
     if (r.qui === "Gym volontaire") r.cree_le = j(-80) + "T10:00";
   });
   let SAL = SALLES.map(s => Object.assign({}, s, { tarif_heure: TARIFS[s.id][0], tarif_journee: TARIFS[s.id][1] })), n = 100;

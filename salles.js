@@ -503,7 +503,14 @@
     if (!n) { if (b) b.remove(); return; }
     if (n <= DEP_VU && !b) return;   // déjà fermé pour cette session, rien de nouveau
     if (!b) { b = document.createElement("div"); b.id = "alerte-dep"; b.className = "alerte-dep"; b.setAttribute("role", "status"); const h = document.querySelector("header") || document.body.firstChild; h.parentNode.insertBefore(b, h.nextSibling); }
-    b.innerHTML = `<span>📥 <b>${n} document${n > 1 ? "s" : ""}</b> déposé${n > 1 ? "s" : ""} par ${l.length > 1 ? l.length + " demandeurs" : esc(l[0].r.qui)}, à vérifier.</span>`
+    // Détail : qui a déposé, quel document (type de pièce), pour quelle réservation
+    const docs = [];
+    l.forEach(x => { const e = etatDossier(x.r), pjs = (() => { try { return JSON.parse(x.r.pj || "[]"); } catch { return []; } })();
+      e.pieces.filter(p => p.depose).forEach(p => docs.push({ qui: x.r.qui, type: p.nom, date: x.r.date, le: p.depose }));
+      e.autres.forEach(a => docs.push({ qui: x.r.qui, type: "Autre document" + (((pjs.find(f => f.id === a.pj) || {}).nom) ? " (" + (pjs.find(f => f.id === a.pj) || {}).nom + ")" : ""), date: x.r.date, le: a.le })); });
+    docs.sort((a, c) => String(c.le || "").localeCompare(String(a.le || "")));
+    const ligneDoc = d => `<li><b>${esc(d.qui)}</b> — ${esc(d.type)} <small>(réservation du ${esc(fr(deIso(d.date), { day: "numeric", month: "short" }))})</small></li>`;
+    b.innerHTML = `<span>📥 <b>${n} document${n > 1 ? "s" : ""} déposé${n > 1 ? "s" : ""}</b>, à vérifier :<ul class="alerte-l">${docs.slice(0, 3).map(ligneDoc).join("")}${docs.length > 3 ? `<li>… et ${docs.length - 3} autre${docs.length > 4 ? "s" : ""}</li>` : ""}</ul></span>`
       + `<button type="button" class="lien" data-a="voir">Voir ${l.length > 1 ? "les dossiers" : "le dossier"}</button><button type="button" class="lien" data-a="fermer" aria-label="Fermer">✕</button>`;
     b.querySelector('[data-a="voir"]').onclick = () => { if (l.length === 1) fiche(l[0].r, { date: l[0].r.date }); else { ONG = "dossiers"; rendre(); } };
     b.querySelector('[data-a="fermer"]').onclick = () => { DEP_VU = n; b.remove(); };
@@ -1669,10 +1676,12 @@
     if (a) {
       a.hidden = b.hidden;
       if (!a.hidden) {
-        const l = demandesEnAttente().slice().sort((x, y) => (x.date + x.debut).localeCompare(y.date + y.debut)), p = l[0];
+        const l = demandesEnAttente().slice().sort((x, y) => (x.date + x.debut).localeCompare(y.date + y.debut));
         const nc = l.filter(x => x.conflit).length;
-        a.innerHTML = `<span class="ic" aria-hidden="true">📨</span><span><b>${n} demande${n > 1 ? "s" : ""} de réservation en ligne à traiter</b>${nc ? `<small>⛔ ${nc === n && n === 1 ? "sur un créneau déjà pris" : nc + " sur un créneau déjà pris"}</small>` : ""}`
-          + `<small>${n === 1 ? esc(p.qui) + " — " + esc(salle(p.salle).nom || "") + ", " + esc(frLong(p.date)) : "La plus proche : " + esc(p.qui) + ", " + esc(frLong(p.date))}</small></span><span class="va">Voir et répondre</span>`;
+        const ligneD = x => `<li><b>${esc(x.qui)}</b> — ${esc(salle(x.salle).nom || "")}, ${esc(fr(deIso(x.date), { weekday: "short", day: "numeric", month: "short" }))} ${esc(x.debut)}–${esc(x.fin)}${x.conflit ? ` <span class="pris">⛔ créneau déjà pris (${esc(x.conflit.qui)})</span>` : ""}</li>`;
+        a.classList.toggle("conflit", nc > 0);
+        a.innerHTML = `<span class="ic" aria-hidden="true">📨</span><span><b>${n} demande${n > 1 ? "s" : ""} de réservation en ligne à traiter</b>`
+          + `<ul class="alerte-l">${l.slice(0, 3).map(ligneD).join("")}${n > 3 ? `<li>… et ${n - 3} autre${n > 4 ? "s" : ""}</li>` : ""}</ul></span><span class="va">Voir et répondre</span>`;
         a.title = "Ouvrir la liste des demandes reçues par la page publique, pour les accepter ou les refuser";
       }
     }
