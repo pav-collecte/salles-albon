@@ -54,7 +54,7 @@ h2 i { font-style: normal; display: inline-grid; place-items: center; width: 26p
 .champ { display: block; margin-top: 10px; }
 .champ > span { display: block; font-size: .9rem; font-weight: 600; margin-bottom: 4px; }
 .champ > span em { font-style: normal; color: var(--alert); }
-input[type=text], input[type=email], input[type=tel], input[type=number], input[type=time], textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
+input[type=text], input[type=email], input[type=tel], input[type=number], input[type=time], input[type=date], textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
 input:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color: transparent; }
 textarea { min-height: 80px; resize: vertical; }
 .coche { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
@@ -145,11 +145,12 @@ a { color: var(--brand); font-weight: 600; }
       }
       const avant = new Date(y, m, 1) > new Date(prem.getFullYear(), prem.getMonth(), 1), apres = new Date(y, m + 1, 1) <= der;
       h += `<div class="carte"><h2><i>2</i>La date et l'horaire</h2>`
-        + `<div class="cal-t"><button type="button" class="btn sec" data-mois="-1"${avant ? "" : " disabled"} aria-label="Mois précédent">‹</button><b>${esc(mois.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}</b><button type="button" class="btn sec" data-mois="1"${apres ? "" : " disabled"} aria-label="Mois suivant">›</button></div>`
-        + `<div class="cal">${cases}</div><div class="leg">${CAL ? `<span><i></i>déjà réservé</span><span><i class="at"></i>demande en cours</span>` : ""}${I.delai ? `<span>Demandes au moins ${I.delai} jour${I.delai > 1 ? "s" : ""} à l'avance</span>` : ""}</div>`;
+        + (CAL ? `<div class="cal-t"><button type="button" class="btn sec" data-mois="-1"${avant ? "" : " disabled"} aria-label="Mois précédent">‹</button><b>${esc(mois.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}</b><button type="button" class="btn sec" data-mois="1"${apres ? "" : " disabled"} aria-label="Mois suivant">›</button></div>`
+        + `<div class="cal">${cases}</div><div class="leg">${CAL ? `<span><i></i>déjà réservé</span><span><i class="at"></i>demande en cours</span>` : ""}${I.delai ? `<span>Demandes au moins ${I.delai} jour${I.delai > 1 ? "s" : ""} à l'avance</span>` : ""}</div>` : `<label class="champ"><span>Date souhaitée <em>*</em></span><input type="date" id="date-simple" min="${I.premier}" max="${I.dernier}" value="${esc(choix.date)}"></label>`
+          + `<p class="petit">${I.delai ? `Demandes au moins ${I.delai} jour${I.delai > 1 ? "s" : ""} à l'avance, ` : ""}jusqu'au ${esc(fr(I.dernier, { day: "numeric", month: "long", year: "numeric" }))}. Le calendrier des réservations n'est pas public : la mairie vous dira si la salle est libre.</p>`);
       if (choix.date) {
         const l = occ(s.id, choix.date);
-        h += `<div class="occ"><b>${esc(fr(choix.date))}</b>${!CAL ? " — indiquez l'horaire souhaité : la mairie vous dira si la salle est libre." : l.length ? ` — déjà pris :<ul>${l.map(o => `<li>${esc(o.debut)} – ${esc(o.fin)}${o.attente ? " (demande en cours)" : ""}</li>`).join("")}</ul>` : " — la salle est libre toute la journée."}</div>`
+        h += `<div class="occ"><b>${esc(fr(choix.date))}</b>${!CAL ? " — indiquez l'horaire souhaité." : l.length ? ` — déjà pris :<ul>${l.map(o => `<li>${esc(o.debut)} – ${esc(o.fin)}${o.attente ? " (demande en cours)" : ""}</li>`).join("")}</ul>` : " — la salle est libre toute la journée."}</div>`
           + `<label class="coche"><input type="checkbox" id="journee"${choix.journee ? " checked" : ""}><span>Toute la journée</span></label>`
           + `<div class="deux"${choix.journee ? " hidden" : ""}><label class="champ"><span>Début <em>*</em></span><input type="time" id="debut" step="900" value="${esc(choix.debut)}"></label><label class="champ"><span>Fin <em>*</em></span><input type="time" id="fin" step="900" value="${esc(choix.fin)}"></label></div>`;
       }
@@ -188,6 +189,7 @@ a { color: var(--brand); font-weight: 600; }
   function brancher() {
     page.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.salle = b.dataset.salle; dessiner(); });
     page.querySelectorAll("[data-mois]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); mois = new Date(mois.getFullYear(), mois.getMonth() + +b.dataset.mois, 1); dessiner(); });
+    const ds = $("date-simple"); if (ds) ds.onchange = () => { lireForm(); lireHoraire(); const v = ds.value; if (v && v >= I.premier && v <= I.dernier) { choix.date = v; dessiner(); const e = $("debut"); if (e && !choix.debut) e.focus(); } else if (v) { ds.setCustomValidity("Date hors de la période ouverte"); ds.reportValidity(); } };
     page.querySelectorAll("[data-date]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.date = b.dataset.date; dessiner(); const e = $("debut"); if (e && !choix.debut) e.focus(); });
     const j = $("journee"); if (j) j.onchange = () => { lireForm(); lireHoraire(); dessiner(); };
     ["debut", "fin"].forEach(k => { const e = $(k); if (e) e.oninput = () => { lireHoraire(); recap(); }; });
