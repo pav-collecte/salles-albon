@@ -1716,12 +1716,18 @@
     box.innerHTML = `<h2>${accepter ? "✅ Accepter" : "✖ Refuser"} la demande</h2><p class="sous">${esc(r.qui)} · ${esc(s.nom)} · ${esc(frLong(r.date))}, ${esc(r.debut)}–${esc(r.fin)}</p>`
       + (accepter ? `<label class="champ"><span>Étape de la réservation</span><select id="d-st"><option value="option">⏳ Option (dossier à compléter)</option><option value="confirmee">✅ Confirmée</option></select></label>` : "")
       + `<label class="champ"><span>${accepter ? "Message au demandeur (facultatif : horaires des clés, pièces à fournir…)" : "Motif du refus (envoyé au demandeur)"}</span><textarea id="d-mot" rows="3" maxlength="2000" placeholder="${accepter ? "Ex. : les clés sont à retirer en mairie la veille." : "Ex. : la salle est déjà prêtée ce jour-là pour une manifestation communale."}"></textarea></label>`
-      + (d.email ? `<label class="coche-l"><input type="checkbox" id="d-prev" checked> Prévenir ${esc(d.email)} par e-mail</label>` : `<p class="petit">Pas d'adresse e-mail : prévenez le demandeur par téléphone.</p>`)
-      + (d.email ? `<details class="dem-ap"><summary>Voir et modifier l'e-mail</summary><label class="champ"><span>Objet</span><input type="text" id="d-o" maxlength="150"></label><label class="champ"><span>Message</span><textarea id="d-t" rows="10" maxlength="3000"></textarea></label><p class="petit">Le logo de la commune est ajouté en tête de l'e-mail.</p></details>` : "")
+      + `<h3 class="sec">Prévenir le demandeur</h3>`
+      + (d.telephone ? `<div class="dem-tel"><a class="btn" style="text-decoration:none" href="tel:${esc(d.telephone.replace(/[^0-9+]/g, ""))}" title="Appeler ${esc(d.nom || r.qui)} depuis ce téléphone (ou avec l'application téléphone de l'ordinateur)">📞 Appeler ${esc(d.telephone)}</a>`
+        + `<label class="coche-l"><input type="checkbox" id="d-tel"> Je l'ai prévenu par téléphone <small>(noté sur la réservation)</small></label></div>` : "")
+      + (d.email ? `<label class="coche-l"><input type="checkbox" id="d-prev" checked> <b>Envoyer un e-mail</b> à ${esc(d.email)}</label>`
+        + `<div class="dem-ap" id="d-ap"><p class="petit">Aperçu de l'e-mail, mis à jour avec ${accepter ? "votre message" : "le motif"} ; vous pouvez aussi le modifier directement. Le logo de la commune est ajouté en tête.</p><label class="champ"><span>Objet</span><input type="text" id="d-o" maxlength="150"></label><label class="champ"><span>Message</span><textarea id="d-t" rows="9" maxlength="3000"></textarea></label></div>`
+        : `<p class="petit">Pas d'adresse e-mail : prévenez le demandeur par téléphone.</p>`)
+      + `<h3 class="sec">Note interne</h3><label class="champ"><span>Note pour la mairie, jamais envoyée au demandeur (gardée sur la réservation)</span><textarea id="d-note" rows="2" maxlength="1000" placeholder="Ex. : rappelé le 10/12, propose le samedi suivant ; voir avec le comité des fêtes…"></textarea></label>`
       + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">${accepter ? "Accepter" : "Refuser"}</button></div>`;
     let touche = false;
     const apercu = () => { if (touche || !q("#d-o")) return; const mot = q("#d-mot").value.trim(); q("#d-o").value = remplirDem(m.objet, v); q("#d-t").value = remplirDem(m.texte, Object.assign({}, v, { message: mot })); };
     q("#d-mot").oninput = apercu; if (q("#d-o")) { q("#d-o").oninput = q("#d-t").oninput = () => { touche = true; }; } apercu();
+    if (q("#d-prev")) q("#d-prev").onchange = () => { q("#d-ap").hidden = !q("#d-prev").checked; };
     q('[data-a="x"]').onclick = f.fermer;
     q('[data-a="ok"]').onclick = async () => {
       const b = q('[data-a="ok"]'), msg = q(".msg"); b.disabled = true;
@@ -1729,7 +1735,9 @@
       if (!accepter && !mot && !confirm("Refuser sans donner de motif au demandeur ?")) { b.disabled = false; return; }
       try {
         const prev = q("#d-prev") ? q("#d-prev").checked : false;
-        const j = await api("demande-repondre", { id: r.id, decision: accepter ? "accepter" : "refuser", statut: q("#d-st") ? q("#d-st").value : "", message: mot, prevenir: prev,
+        const tel = q("#d-tel") ? q("#d-tel").checked : false, note = q("#d-note").value.trim();
+        if (!prev && !tel && !confirm("Le demandeur ne sera prévenu ni par e-mail ni par téléphone. Continuer ?")) { b.disabled = false; return; }
+        const j = await api("demande-repondre", { id: r.id, decision: accepter ? "accepter" : "refuser", statut: q("#d-st") ? q("#d-st").value : "", message: mot, prevenir: prev, telephone: tel, note,
           objet: prev && touche ? q("#d-o").value.trim() : "", texte: prev && touche ? q("#d-t").value.trim() : "", couleur: P("couleur") || "" });
         DATA.demandes = (DATA.demandes || []).filter(x => x.id !== r.id);
         if (j.reservation) { const i = DATA.reservations.findIndex(x => x.id === r.id); if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation); }
