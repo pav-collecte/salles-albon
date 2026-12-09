@@ -453,6 +453,13 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .e-sig { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .sig { width: 100%; aspect-ratio: 472 / 162; border: 1.5px dashed var(--line); border-radius: 8px; background: #fff; touch-action: none; display: block; }
 @media (max-width: 640px) { .e-i { grid-template-columns: 1fr; } .e-sig { grid-template-columns: 1fr; } }
 .r-logo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .r-logo img { max-height: 64px; max-width: 160px; border: 1px solid var(--line); border-radius: 6px; padding: 4px; background: #fff; }
+.alerte-dem { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; cursor: pointer; text-align: left; font: inherit; background: #C2410C; color: #fff; padding: 12px 16px; font-size: 1rem; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.alerte-dem[hidden] { display: none; }
+.alerte-dem .ic { font-size: 1.6rem; animation: dem-puls 1.6s ease-in-out infinite; }
+.alerte-dem b { font-size: 1.05rem; } .alerte-dem small { display: block; opacity: .9; }
+.alerte-dem .va { margin-left: auto; background: #fff; color: #C2410C; border-radius: 8px; padding: 6px 12px; font-weight: 700; white-space: nowrap; }
+@keyframes dem-puls { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .alerte-dem .ic { animation: none; } }
 .dem-b { font-size: .85rem; padding: 6px 10px; background: #E7F0FF; border-color: #2F55C4; color: #1b3a8a; white-space: nowrap; font-weight: 600; }
 .dem-c { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0; } .dem-c p { margin: 6px 0 0; } .dem-c .actions { margin-top: 10px; }
 .dem-t { display: flex; justify-content: space-between; gap: 8px; align-items: center; } .dem-m { white-space: pre-line; background: var(--soft, #f4f6f3); padding: 8px 10px; border-radius: 8px; }
@@ -551,6 +558,7 @@ body.hors-ligne .titre::after { content: "Hors ligne"; display: inline-block; ma
     <button type="button" class="btn ico" id="b-menu" aria-label="Mon compte" title="Mon compte : code d'accès, apparence, installation, déconnexion"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></button>
   </div>
 </header>
+<button type="button" class="alerte-dem" id="alerte-dem" hidden></button>
 
 <section id="ecran-code" hidden>
   <div class="code-box">

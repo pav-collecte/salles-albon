@@ -1664,6 +1664,18 @@
     const n = demandesEnAttente().length;
     b.hidden = !gestion() || !n; b.textContent = "📨 " + n + " demande" + (n > 1 ? "s" : "");
     b.title = n + " demande" + (n > 1 ? "s" : "") + " de réservation en ligne à traiter";
+    // Bandeau d'alerte bien visible sous l'en-tête, et pastille sur l'icône de l'appli installée
+    const a = $("alerte-dem");
+    if (a) {
+      a.hidden = b.hidden;
+      if (!a.hidden) {
+        const l = demandesEnAttente().slice().sort((x, y) => (x.date + x.debut).localeCompare(y.date + y.debut)), p = l[0];
+        a.innerHTML = `<span class="ic" aria-hidden="true">📨</span><span><b>${n} demande${n > 1 ? "s" : ""} de réservation en ligne à traiter</b>`
+          + `<small>${n === 1 ? esc(p.qui) + " — " + esc(salle(p.salle).nom || "") + ", " + esc(frLong(p.date)) : "La plus proche : " + esc(p.qui) + ", " + esc(frLong(p.date))}</small></span><span class="va">Voir et répondre</span>`;
+        a.title = "Ouvrir la liste des demandes reçues par la page publique, pour les accepter ou les refuser";
+      }
+    }
+    try { if (navigator.setAppBadge) { if (n && gestion()) navigator.setAppBadge(n); else navigator.clearAppBadge(); } } catch {}
   }
   function listeDemandes() {
     const f = fenetre(""), box = f.querySelector(".fen"); box.classList.add("large");
@@ -2448,6 +2460,7 @@
   $("b-menu").onclick = menu;
   $("b-param").onclick = () => parametres();
   $("b-demandes").onclick = () => listeDemandes();
+  $("alerte-dem").onclick = () => listeDemandes();
   $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
   const avancer = n => { if (VUE === "mois") { REF = new Date(REF.getFullYear(), REF.getMonth() + n, 1, 12); } else REF = ajJ(REF, (VUE === "jour" ? 1 : 7) * n); charger(false); };
   $("b-prec").onclick = () => avancer(-1);
