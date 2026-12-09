@@ -328,7 +328,7 @@
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
       const j = await api("lister", { du, au });
-      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {} }; TOUT_T = 0;
+      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {}, demandes: j.demandes || [] }; TOUT_T = 0; majDemandes();
       HORS_LIGNE = false; marquerReseau(); await ATTENTE.appliquer();   // les enregistrements en attente restent visibles
       { const v = ((DATA.reglages || {}).defauts || {}).vue; if (!VUE_CHOISIE && v && v !== VUE) { VUE = v; setTimeout(() => charger(), 0); } }
       ecrire("pav-salles-donnees", JSON.stringify({ code: CODE, quand: new Date().toISOString(), du, au, data: DATA }));
@@ -1582,6 +1582,123 @@
     dessiner();
   }
 
+  /* ── 📨 Demandes en ligne : page publique demande.html → réservations « demande » à accepter ou refuser ── */
+  const PAGE_DEMANDE = () => location.origin + location.pathname.replace(/[^/]*$/, "") + "demande.html";
+  const DEM_DEFAUTS = {
+    accuse: { objet: "Votre demande de réservation — {salle} le {date}", texte: "" },
+    accepte: { objet: "Réservation acceptée — {salle} le {date}", texte: "" },
+    refuse: { objet: "Votre demande de réservation — {salle} le {date}", texte: "" } };
+  const demConf = () => { const c = (DATA.reglages || {}).demandes || {}, df = c._defauts || DEM_DEFAUTS, m = c.mails || {};
+    const mails = {}; Object.keys(df).forEach(k => { mails[k] = { objet: (m[k] || {}).objet || df[k].objet, texte: (m[k] || {}).texte || df[k].texte }; });
+    return { actif: c.actif === true, salles: Array.isArray(c.salles) ? c.salles : [], delai: c.delai == null ? 7 : +c.delai, horizon: +c.horizon || 12, association: c.association !== false, personnes: c.personnes !== false,
+      reglement: c.reglement || "", accueil: c.accueil || "", alerte: c.alerte || "", mails, defauts: df }; };
+  const infoDem = r => { try { return (JSON.parse(r.dossier || "{}") || {}).demande || null; } catch { return null; } };
+  const remplirDem = (t, v) => String(t || "").replace(/\{(\w+)\}/g, (m, k) => v[k] !== undefined ? String(v[k]) : m).replace(/\n{3,}/g, "\n\n").trim();
+  const frLong = d => fr(deIso(d), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const demandesEnAttente = () => (DATA.demandes || []).filter(r => r.statut === "demande");
+  function majDemandes() {
+    const b = $("b-demandes"); if (!b) return;
+    const n = demandesEnAttente().length;
+    b.hidden = !gestion() || !n; b.textContent = "📨 " + n + " demande" + (n > 1 ? "s" : "");
+    b.title = n + " demande" + (n > 1 ? "s" : "") + " de réservation en ligne à traiter";
+  }
+  function listeDemandes() {
+    const f = fenetre(""), box = f.querySelector(".fen"); box.classList.add("large");
+    function dessiner() {
+      const l = demandesEnAttente().slice().sort((a, b) => (a.date + a.debut).localeCompare(b.date + b.debut));
+      box.innerHTML = `<h2>📨 Demandes en ligne</h2><p class="sous">Reçues par la page de demande de la commune. Une demande n'est pas une réservation tant que vous ne l'avez pas acceptée ; le demandeur reçoit votre réponse par e-mail.</p>`
+        + (l.length ? l.map(r => { const d = infoDem(r) || {}, s = salle(r.salle);
+            const croise = DATA.reservations.find(o => o.id !== r.id && o.salle === r.salle && o.date === r.date && o.statut !== "annulee" && o.debut < r.fin && o.fin > r.debut);
+            return `<div class="dem-c"><div class="dem-t"><b>${esc(r.qui)}</b><span class="badge">${esc(s.nom)}</span></div>`
+              + `<p>${esc(maj(frLong(r.date)))}, ${esc(r.debut)}–${esc(r.fin === "24:00" ? "minuit" : r.fin)} · ${esc(r.objet)}</p>`
+              + `<p class="petit">${[d.nom && d.nom !== r.qui ? d.nom : "", d.telephone ? `<a href="tel:${esc(d.telephone.replace(/[^0-9+]/g, ""))}">${esc(d.telephone)}</a>` : "", d.email ? `<a href="mailto:${esc(d.email)}">${esc(d.email)}</a>` : "", d.personnes ? esc(d.personnes) + " personnes" : "", d.recu ? "reçue le " + esc(fr(new Date(d.recu), { day: "numeric", month: "short" })) : ""].filter(Boolean).join(" · ")}</p>`
+              + (d.message ? `<p class="dem-m">${esc(d.message)}</p>` : "")
+              + (croise ? `<p class="msg err">⚠️ Croise « ${esc(croise.qui)} » (${esc(croise.debut)}–${esc(croise.fin)}, ${esc(lib(STATUTS, statutDe(croise)).replace(/^\S+ /, "").toLowerCase())}).</p>` : "")
+              + `<div class="actions"><button type="button" class="btn" data-voir="${esc(r.id)}">Voir le planning</button><button type="button" class="btn" data-ref="${esc(r.id)}">✖ Refuser</button><button type="button" class="btn prim" data-acc="${esc(r.id)}">✅ Accepter</button></div></div>`; }).join("")
+          : `<p class="vide">Aucune demande en attente.</p>`)
+        + `<div class="actions"><button type="button" class="btn" data-a="reglages">⚙️ Réglages des demandes</button><button type="button" class="btn" data-a="x">Fermer</button></div>`;
+      box.querySelector('[data-a="x"]').onclick = f.fermer;
+      box.querySelector('[data-a="reglages"]').onclick = () => { f.fermer(); reglagesDemandes(); };
+      box.querySelectorAll("[data-voir]").forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.voir); f.fermer(); allerAuPlanning(r.date); });
+      box.querySelectorAll("[data-acc],[data-ref]").forEach(b => b.onclick = () => repondreDemande(l.find(x => x.id === (b.dataset.acc || b.dataset.ref)), !!b.dataset.acc, dessiner));
+    }
+    dessiner();
+  }
+  function repondreDemande(r, accepter, apres) {
+    const C = demConf(), d = infoDem(r) || {}, s = salle(r.salle), m = C.mails[accepter ? "accepte" : "refuse"];
+    const v = { nom: d.nom || r.qui, salle: s.nom, date: frLong(r.date), debut: r.debut, fin: r.fin, motif: r.objet || "", commune: nomCommune() };
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    box.innerHTML = `<h2>${accepter ? "✅ Accepter" : "✖ Refuser"} la demande</h2><p class="sous">${esc(r.qui)} · ${esc(s.nom)} · ${esc(frLong(r.date))}, ${esc(r.debut)}–${esc(r.fin)}</p>`
+      + (accepter ? `<label class="champ"><span>Étape de la réservation</span><select id="d-st"><option value="option">⏳ Option (dossier à compléter)</option><option value="confirmee">✅ Confirmée</option></select></label>` : "")
+      + `<label class="champ"><span>${accepter ? "Message au demandeur (facultatif : horaires des clés, pièces à fournir…)" : "Motif du refus (envoyé au demandeur)"}</span><textarea id="d-mot" rows="3" maxlength="2000" placeholder="${accepter ? "Ex. : les clés sont à retirer en mairie la veille." : "Ex. : la salle est déjà prêtée ce jour-là pour une manifestation communale."}"></textarea></label>`
+      + (d.email ? `<label class="coche-l"><input type="checkbox" id="d-prev" checked> Prévenir ${esc(d.email)} par e-mail</label>` : `<p class="petit">Pas d'adresse e-mail : prévenez le demandeur par téléphone.</p>`)
+      + (d.email ? `<details class="dem-ap"><summary>Voir et modifier l'e-mail</summary><label class="champ"><span>Objet</span><input type="text" id="d-o" maxlength="150"></label><label class="champ"><span>Message</span><textarea id="d-t" rows="10" maxlength="3000"></textarea></label><p class="petit">Le logo de la commune est ajouté en tête de l'e-mail.</p></details>` : "")
+      + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">${accepter ? "Accepter" : "Refuser"}</button></div>`;
+    let touche = false;
+    const apercu = () => { if (touche || !q("#d-o")) return; const mot = q("#d-mot").value.trim(); q("#d-o").value = remplirDem(m.objet, v); q("#d-t").value = remplirDem(m.texte, Object.assign({}, v, { message: mot })); };
+    q("#d-mot").oninput = apercu; if (q("#d-o")) { q("#d-o").oninput = q("#d-t").oninput = () => { touche = true; }; } apercu();
+    q('[data-a="x"]').onclick = f.fermer;
+    q('[data-a="ok"]').onclick = async () => {
+      const b = q('[data-a="ok"]'), msg = q(".msg"); b.disabled = true;
+      const mot = q("#d-mot").value.trim();
+      if (!accepter && !mot && !confirm("Refuser sans donner de motif au demandeur ?")) { b.disabled = false; return; }
+      try {
+        const prev = q("#d-prev") ? q("#d-prev").checked : false;
+        const j = await api("demande-repondre", { id: r.id, decision: accepter ? "accepter" : "refuser", statut: q("#d-st") ? q("#d-st").value : "", message: mot, prevenir: prev,
+          objet: prev && touche ? q("#d-o").value.trim() : "", texte: prev && touche ? q("#d-t").value.trim() : "", couleur: P("couleur") || "" });
+        DATA.demandes = (DATA.demandes || []).filter(x => x.id !== r.id);
+        if (j.reservation) { const i = DATA.reservations.findIndex(x => x.id === r.id); if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation); }
+        f.fermer(); majDemandes(); rendre(); if (apres) apres();
+        toast((accepter ? "Demande acceptée" : "Demande refusée") + (j.prevenu ? " : e-mail envoyé à " + j.prevenu + "." : "."));
+        charger(true);
+      } catch (e) { b.disabled = false; msg.className = "msg err"; msg.textContent = e.message; }
+    };
+  }
+  function reglagesDemandes() {
+    const c0 = demConf(), f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
+    let c = JSON.parse(JSON.stringify(c0)), mail = "accuse";
+    const louables = DATA.salles.filter(s => s.louable === "oui");
+    const lireD = () => {
+      c.actif = q("#g-actif").checked; c.delai = +q("#g-delai").value || 0; c.horizon = +q("#g-hor").value || 12;
+      c.association = q("#g-asso").checked; c.personnes = q("#g-pers").checked; c.reglement = q("#g-reg").value.trim(); c.accueil = q("#g-acc").value.trim(); c.alerte = q("#g-al").value.trim().toLowerCase();
+      const coch = [...box.querySelectorAll("[data-gs]")].filter(x => x.checked).map(x => x.dataset.gs); c.salles = coch.length === louables.length ? [] : coch;
+      c.mails[mail] = { objet: q("#g-mo").value.trim(), texte: q("#g-mt").value.trim() };
+    };
+    function dessiner(msg, cl) {
+      const lien = PAGE_DEMANDE(), integ = `<iframe src="${lien}?integre" title="Demande de réservation de salle" style="width:100%;min-height:900px;border:0" loading="lazy"></iframe>\n<script>addEventListener("message",e=>{if(e.data&&e.data.pavSallesHauteur)document.querySelectorAll('iframe[src^="${lien}"]').forEach(f=>f.style.height=e.data.pavSallesHauteur+"px")})<\/script>`;
+      const LIB = { accuse: "Accusé de réception (envoyé à chaque demande)", accepte: "Demande acceptée", refuse: "Demande refusée" };
+      box.innerHTML = `<h2>🌐 Demandes en ligne</h2><p class="sous">Une page publique, sans code, où chacun choisit une salle, voit les créneaux déjà pris (sans les noms) et envoie sa demande. Elle arrive ici (bouton « 📨 ») et vous l'acceptez ou la refusez.</p>`
+        + `<label class="coche-l"><input type="checkbox" id="g-actif"${c.actif ? " checked" : ""}> <b>Demandes en ligne ouvertes</b></label>`
+        + `<div class="champ"><span>Adresse de la page — à mettre en lien sur le site de la commune</span><div class="combo-l"><input type="text" readonly value="${esc(lien)}"><button type="button" class="btn" data-cp="lien">Copier</button><a class="btn" style="text-decoration:none" href="${esc(lien)}" target="_blank" rel="noopener">Ouvrir</a></div></div>`
+        + `<details><summary>Intégrer la page dans le site, QR code</summary><div class="champ"><span>Code à coller dans une page du site (bloc HTML)</span><textarea readonly rows="4" id="g-int">${esc(integ)}</textarea><div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-cp="int">Copier</button></div></div>`
+        + `<div style="text-align:center"><svg id="g-qr" role="img" aria-label="QR code de la page de demande" style="width:180px;height:180px;background:#fff;border-radius:12px;padding:8px;border:1px solid var(--line)"></svg><p class="petit">À afficher en mairie ou dans la salle : il ouvre la page de demande.</p></div></details>`
+        + `<div class="champ"><span>Salles proposées (salles louables)</span>${louables.length ? louables.map(s => `<label class="coche-l"><input type="checkbox" data-gs="${esc(s.id)}"${!c.salles.length || c.salles.includes(s.id) ? " checked" : ""}> ${esc(s.nom)}</label>`).join("") : `<p class="petit">Aucune salle louable : cochez « louable » dans la fiche d'une salle.</p>`}</div>`
+        + `<div class="deux"><label class="champ"><span>Délai minimum (jours avant la date)</span><input type="number" id="g-delai" min="0" max="180" value="${esc(c.delai)}"></label><label class="champ"><span>Demandes ouvertes sur (mois)</span><input type="number" id="g-hor" min="1" max="24" value="${esc(c.horizon)}"></label></div>`
+        + `<label class="coche-l"><input type="checkbox" id="g-asso"${c.association ? " checked" : ""}> Demander l'association ou l'organisme</label><label class="coche-l"><input type="checkbox" id="g-pers"${c.personnes ? " checked" : ""}> Demander le nombre de personnes (contrôlé avec la capacité de la salle)</label>`
+        + `<label class="champ"><span>Lien du règlement des salles (PDF ou page, https) — case « J'ai lu le règlement » obligatoire</span><input type="text" inputmode="url" id="g-reg" maxlength="300" value="${esc(c.reglement)}" placeholder="https://… — vide : pas de case"></label>`
+        + `<label class="champ"><span>Message d'accueil en haut de la page</span><textarea id="g-acc" rows="2" maxlength="1500" placeholder="Ex. : les salles sont prêtées aux associations de la commune.">${esc(c.accueil)}</textarea></label>`
+        + `<label class="champ"><span>E-mail prévenu à chaque demande</span><input type="email" id="g-al" maxlength="120" value="${esc(c.alerte)}" placeholder="${esc(((DATA.reglages || {}).alertes || {}).email || "ex. salles@mairie.fr")}"></label>`
+        + `<div class="champ"><span>E-mails envoyés au demandeur</span><div class="theme-ch">${Object.keys(LIB).map(k => `<button type="button" class="btn${k === mail ? " on" : ""}" data-gm="${k}">${{ accuse: "Accusé", accepte: "Accepté", refuse: "Refusé" }[k]}</button>`).join("")}</div><p class="petit">${LIB[mail]}. Mots remplacés : <b>{nom}</b> <b>{salle}</b> <b>{date}</b> <b>{debut}</b> <b>{fin}</b> <b>{motif}</b> <b>{commune}</b>${mail !== "accuse" ? " <b>{message}</b> (votre message ou motif)" : ""}.</p></div>`
+        + `<label class="champ"><span>Objet</span><input type="text" id="g-mo" maxlength="150" value="${esc(c.mails[mail].objet)}"></label><label class="champ"><span>Message</span><textarea id="g-mt" rows="9" maxlength="3000">${esc(c.mails[mail].texte)}</textarea></label>`
+        + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-a="defmail">Revenir au modèle de départ</button></div>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+      import("./qr.js").then(m => { if (!m.dessiner(q("#g-qr"), lien)) throw 0; }).catch(() => { const s = q("#g-qr"); if (s) s.remove(); });
+      box.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => { const t = b.dataset.cp === "lien" ? lien : integ; try { await navigator.clipboard.writeText(t); toast("Copié."); } catch { toast("Copie impossible : sélectionnez le texte."); } });
+      box.querySelectorAll("[data-gm]").forEach(b => b.onclick = () => { lireD(); mail = b.dataset.gm; dessiner(); });
+      q('[data-a="defmail"]').onclick = () => { q("#g-mo").value = c.defauts[mail].objet; q("#g-mt").value = c.defauts[mail].texte; };
+      q('[data-a="x"]').onclick = f.fermer;
+      q('[data-a="ok"]').onclick = async () => {
+        lireD(); if (c.reglement && !/^https:\/\//.test(c.reglement)) return dessiner("Le lien du règlement doit commencer par https://", "err");
+        if (c.actif && !louables.length) return dessiner("Aucune salle louable : rendez au moins une salle louable avant d'ouvrir les demandes.", "err");
+        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, salles: c.salles, delai: c.delai, horizon: c.horizon, association: c.association, personnes: c.personnes, reglement: c.reglement, accueil: c.accueil, alerte: c.alerte, mails: c.mails }, pieces: piecesListe() });
+          if (!j.demandes) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
+          DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts }) }); f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées).");
+        } catch (e) { dessiner(e.message, "err"); }
+      };
+    }
+    dessiner();
+  }
+
   /* ── ⚙️ Paramètres (gestionnaire) : tous les réglages, rangés par bloc ── */
   function parametres() {
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large", "par");
@@ -1611,13 +1728,14 @@
             + (dv.dossier ? `<div class="dos-btns"><a class="lien" href="https://drive.google.com/drive/folders/${encodeURIComponent(dv.dossier)}" target="_blank" rel="noopener">📂 Ouvrir le dossier Drive</a></div>` : `<p class="petit">Le dossier est créé au premier document joint.</p>`)
             + `<div class="champ"><span>Partager le dossier (modification) avec une adresse Google de la mairie</span><div class="combo-l"><input type="email" id="p-partage" maxlength="120" placeholder="ex. mairie@albon.fr"><button type="button" class="btn" data-a="partager">Partager</button></div></div>`
             + (parts.length ? `<p class="petit">Déjà partagé avec : ${parts.map(esc).join(", ")}</p>` : ""); })())
+        + bloc("🌐", "Demandes en ligne", ligneBtn("demandes", "Page de demande de réservation", (demConf().actif ? "ouverte" : "fermée") + " · lien et code pour le site, e-mails au demandeur"))
         + bloc("🔔", "Alertes",
           `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document</span><input type="email" id="p-alerte" maxlength="120" value="${esc(alerte)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
       box.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireP(); ficheSalle(DATA.salles.find(x => x.id === b.dataset.salle) || null, () => dessiner()); });
-      const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, convention: reglagesConvention, courriel: reglagesCourriel };
+      const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, convention: reglagesConvention, courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); } };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
       q('[data-a="x"]').onclick = f.fermer;
       const bpa = q('[data-a="partager"]'); if (bpa) bpa.onclick = async () => {
@@ -2263,6 +2381,7 @@
   /* ── Événements ── */
   $("b-menu").onclick = menu;
   $("b-param").onclick = () => parametres();
+  $("b-demandes").onclick = () => listeDemandes();
   $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
   const avancer = n => { if (VUE === "mois") { REF = new Date(REF.getFullYear(), REF.getMonth() + n, 1, 12); } else REF = ajJ(REF, (VUE === "jour" ? 1 : 7) * n); charger(false); };
   $("b-prec").onclick = () => avancer(-1);

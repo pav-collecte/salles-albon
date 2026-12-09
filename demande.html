@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="favicon.png" sizes="32x32" type="image/png">
+<title>Demande de réservation de salle</title>
+<!-- Demande de réservation en ligne : page publique, sans code, la même pour toutes les communes
+     (la commune et le serveur viennent de config.json). À mettre en lien ou à intégrer sur le site de la commune :
+     demande.html            page complète
+     demande.html?integre    sans marges ni fond, pour une intégration dans une page (iframe, hauteur ajustée)
+     demande.html#salle=<id> salle choisie d'avance
+     La demande arrive dans l'appli Salles (bouton « 📨 Demandes ») ; la mairie l'accepte ou la refuse. -->
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+:root { --bg: #EEF0EC; --surface: #fff; --ink: #1A1F1C; --muted: #5E665F; --line: #D3D8D1; --soft: #F4F6F3; --brand: #1F6B3A; --ok: #2E7D4F; --warn: #A86410; --alert: #B3382C; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+body.integre { background: transparent; }
+main { max-width: 760px; margin: 0 auto; padding: 18px 14px 40px; }
+body.integre main { padding: 0; }
+.carte { background: var(--surface); border-radius: 14px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 14px; }
+.tete { display: flex; align-items: center; gap: 12px; border-bottom: 4px solid var(--brand); padding-bottom: 12px; margin-bottom: 12px; }
+.tete img { max-height: 56px; max-width: 150px; }
+.tete b { font-size: 1.2rem; }
+h1 { font-size: 1.3rem; margin: 0 0 4px; }
+h2 { font-size: 1.08rem; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+h2 i { font-style: normal; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; font-size: .9rem; flex: none; }
+.sous { color: var(--muted); margin: 0; }
+.accueil { white-space: pre-line; margin: 10px 0 0; }
+.salles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.sa { appearance: none; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 2px solid var(--line); border-radius: 12px; padding: 0; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+.sa:hover { border-color: var(--brand); }
+.sa.on { border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent); }
+.sa img { width: 100%; height: 120px; object-fit: cover; display: block; background: var(--soft); }
+.sa .pas-photo { height: 70px; display: grid; place-items: center; font-size: 2rem; background: var(--soft); }
+.sa span { padding: 10px 12px; display: block; }
+.sa b { display: block; } .sa small { color: var(--muted); display: block; }
+.desc { margin: 10px 0 0; padding: 10px 12px; background: var(--soft); border-radius: 10px; font-size: .93rem; white-space: pre-line; }
+.cal-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.cal-t b { text-transform: capitalize; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal .jn { text-align: center; font-size: .78rem; color: var(--muted); padding: 2px 0; }
+.j { appearance: none; font: inherit; border: 1px solid var(--line); background: var(--surface); border-radius: 9px; min-height: 46px; padding: 4px 2px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; color: var(--ink); }
+.j:disabled { background: var(--soft); color: #A9AFA8; cursor: default; border-color: transparent; }
+.j.on { border: 2px solid var(--brand); background: color-mix(in srgb, var(--brand) 10%, #fff); font-weight: 700; }
+.j .pts { display: flex; gap: 2px; } .j .pts i { width: 6px; height: 6px; border-radius: 50%; background: var(--alert); } .j .pts i.at { background: var(--warn); }
+.j.plein:not(:disabled) { background: #FBEDEA; }
+.leg { display: flex; gap: 14px; flex-wrap: wrap; font-size: .82rem; color: var(--muted); margin-top: 8px; }
+.leg i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--alert); margin-right: 5px; } .leg i.at { background: var(--warn); }
+.occ { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: .93rem; }
+.occ ul { margin: 4px 0 0; padding-left: 18px; }
+.deux { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 520px) { .deux { grid-template-columns: 1fr; } }
+.champ { display: block; margin-top: 10px; }
+.champ > span { display: block; font-size: .9rem; font-weight: 600; margin-bottom: 4px; }
+.champ > span em { font-style: normal; color: var(--alert); }
+input[type=text], input[type=email], input[type=tel], input[type=number], input[type=time], textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
+input:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color: transparent; }
+textarea { min-height: 80px; resize: vertical; }
+.coche { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
+.coche input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--brand); }
+.piege { position: absolute; left: -5000px; width: 1px; height: 1px; overflow: hidden; }
+.btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: var(--brand); color: #fff; border-radius: 10px; padding: 12px 18px; font: inherit; font-weight: 600; cursor: pointer; }
+.btn.sec { background: var(--surface); color: var(--ink); border: 1px solid var(--line); padding: 8px 12px; }
+.btn:disabled { opacity: .6; cursor: default; }
+.actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.msg { padding: 10px 12px; border-radius: 10px; margin: 10px 0 0; } .msg:empty { display: none; } .msg.ok { background: #E3F2E8; color: #1D5C36; } .msg.err { background: #FBE5E2; color: var(--alert); }
+.petit { font-size: .88rem; color: var(--muted); }
+.recap { margin: 10px 0 0; padding: 12px 14px; border-left: 4px solid var(--brand); background: var(--soft); border-radius: 6px; }
+a { color: var(--brand); font-weight: 600; }
+</style>
+</head>
+<body>
+<main id="page"><div class="carte"><p class="sous">Chargement…</p></div></main>
+<script>
+(async () => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const integre = /[?&]integre\b/.test(location.search) || window.self !== window.top;
+  if (integre) document.body.classList.add("integre");
+  const page = $("page");
+  // Intégration : la page dit sa hauteur à la page qui l'accueille (iframe ajustée sans barre de défilement)
+  const hauteur = () => { if (window.parent !== window) try { window.parent.postMessage({ pavSallesHauteur: document.documentElement.scrollHeight }, "*"); } catch {} };
+  new ResizeObserver(hauteur).observe(document.body);
+  const erreur = t => { page.innerHTML = `<div class="carte"><h1>Demande de réservation</h1><p class="msg err">${esc(t)}</p></div>`; };
+  let CONF = {};
+  try { CONF = await fetch("config.json", { cache: "no-cache" }).then(r => r.json()); } catch { return erreur("Page indisponible pour le moment : réessayez plus tard."); }
+  const a = CONF.salles || {}, d = CONF.depot || {};
+  const url = a.endpoint || (CONF.agenda && CONF.agenda.endpoint ? CONF.agenda.endpoint.replace(/pav-agenda(\/?)$/, "pav-salles$1") : "") || (d.endpoint ? String(d.endpoint).replace(/pav-photo(\/?)$/, "pav-salles$1") : "");
+  const commune = (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "";
+  const couleur = a.couleur && /^#[0-9a-f]{6}$/i.test(a.couleur) ? a.couleur : "";
+  if (couleur) document.documentElement.style.setProperty("--brand", couleur);
+  if (!url) return erreur("Aucun serveur configuré pour cette commune.");
+  const api = async (action, donnees) => {
+    let r;
+    try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ action, commune }, donnees || {})) }); }
+    catch { throw new Error("Pas de réseau : réessayez dans un instant."); }
+    let j = null; try { j = await r.json(); } catch {}
+    if (!j) throw new Error("Le serveur ne répond pas correctement : réessayez plus tard.");
+    if (!j.ok) { const e = new Error(j.motif || "Refusé."); e.j = j; throw e; }
+    return j;
+  };
+  const iso = dt => dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+  const deIso = s => new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10), 12);
+  const fr = (s, o) => deIso(s).toLocaleDateString("fr-FR", o || { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const euros = v => { const n = Number(String(v).replace(",", ".")); return isFinite(n) && n > 0 ? n.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: n % 1 ? 2 : 0 }) : ""; };
+  const ouvert = Date.now();
+  let I;
+  try { I = await api("demande-infos"); } catch (e) { return erreur(e.message); }
+
+  // État du formulaire, gardé quand on change d'étape
+  const choix = { salle: "", date: "", debut: "", fin: "", journee: false };
+  const pre = /[#&]salle=([^&]+)/.exec(location.hash);
+  if (pre && I.salles.some(s => s.id === decodeURIComponent(pre[1]))) choix.salle = decodeURIComponent(pre[1]);
+  if (I.salles.length === 1) choix.salle = I.salles[0].id;
+  let mois = deIso(I.premier); mois.setDate(1);
+  const S = id => I.salles.find(s => s.id === id) || {};
+  const occ = (sid, date) => I.occupe.filter(o => o.salle === sid && o.date === date);
+  const minutes = h => { const m = /^(\d{1,2}):(\d{2})$/.exec(h || ""); return m ? +m[1] * 60 + +m[2] : -1; };
+  const plein = l => { // journée entièrement prise (8 h – 24 h couvertes)
+    const t = l.map(o => [minutes(o.debut), minutes(o.fin)]).sort((x, y) => x[0] - y[0]); let c = 8 * 60;
+    for (const [d0, f0] of t) { if (d0 > c) return false; c = Math.max(c, f0); } return c >= 23 * 60 + 59; };
+
+  function dessiner(msg, cl) {
+    const s = S(choix.salle);
+    let h = `<div class="carte"><div class="tete">${I.logo ? `<img src="${I.logo}" alt="">` : ""}<b>Mairie de ${esc(I.commune)}</b></div>`
+      + `<h1>Demande de réservation de salle</h1><p class="sous">Choisissez la salle, la date et l'horaire, puis indiquez vos coordonnées. La mairie étudie votre demande et vous répond par e-mail.</p>`
+      + (I.accueil ? `<p class="accueil">${esc(I.accueil)}</p>` : "") + `</div>`;
+    // 1. Salle
+    h += `<div class="carte"><h2><i>1</i>La salle</h2><div class="salles">${I.salles.map(x => `<button type="button" class="sa${x.id === choix.salle ? " on" : ""}" data-salle="${esc(x.id)}" aria-pressed="${x.id === choix.salle}">`
+      + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
+      + `<span><b>${esc(x.nom)}</b><small>${[x.capacite ? x.capacite + (/\d$/.test(x.capacite) ? " personnes" : "") : "", x.lieu].filter(Boolean).map(esc).join(" · ")}</small>`
+      + `${euros(x.tarif_journee) || euros(x.tarif_heure) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " / journée" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`).join("")}</div>`
+      + (s.id && (s.description || s.equipements) ? `<p class="desc">${esc([s.description, s.equipements ? "Équipements : " + s.equipements.replace(/;\s*/g, ", ") : ""].filter(Boolean).join("\n"))}</p>` : "") + `</div>`;
+    // 2. Date et horaire
+    if (s.id) {
+      const prem = deIso(I.premier), der = deIso(I.dernier), y = mois.getFullYear(), m = mois.getMonth();
+      const decal = (new Date(y, m, 1).getDay() + 6) % 7, nb = new Date(y, m + 1, 0).getDate();
+      let cases = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"].map(x => `<div class="jn">${x}</div>`).join("") + "<div></div>".repeat(decal);
+      for (let j = 1; j <= nb; j++) {
+        const dt = new Date(y, m, j, 12), di = iso(dt), l = occ(s.id, di), hors = dt < prem || dt > der;
+        cases += `<button type="button" class="j${di === choix.date ? " on" : ""}${plein(l) ? " plein" : ""}" data-date="${di}"${hors ? " disabled" : ""} aria-label="${esc(fr(di))}${l.length ? " : " + l.length + " créneau" + (l.length > 1 ? "x" : "") + " occupé" + (l.length > 1 ? "s" : "") : ""}">${j}<span class="pts">${l.slice(0, 4).map(o => `<i${o.attente ? ' class="at"' : ""}></i>`).join("")}</span></button>`;
+      }
+      const avant = new Date(y, m, 1) > new Date(prem.getFullYear(), prem.getMonth(), 1), apres = new Date(y, m + 1, 1) <= der;
+      h += `<div class="carte"><h2><i>2</i>La date et l'horaire</h2>`
+        + `<div class="cal-t"><button type="button" class="btn sec" data-mois="-1"${avant ? "" : " disabled"} aria-label="Mois précédent">‹</button><b>${esc(mois.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}</b><button type="button" class="btn sec" data-mois="1"${apres ? "" : " disabled"} aria-label="Mois suivant">›</button></div>`
+        + `<div class="cal">${cases}</div><div class="leg"><span><i></i>déjà réservé</span><span><i class="at"></i>demande en cours</span>${I.delai ? `<span>Demandes au moins ${I.delai} jour${I.delai > 1 ? "s" : ""} à l'avance</span>` : ""}</div>`;
+      if (choix.date) {
+        const l = occ(s.id, choix.date);
+        h += `<div class="occ"><b>${esc(fr(choix.date))}</b>${l.length ? ` — déjà pris :<ul>${l.map(o => `<li>${esc(o.debut)} – ${esc(o.fin)}${o.attente ? " (demande en cours)" : ""}</li>`).join("")}</ul>` : " — la salle est libre toute la journée."}</div>`
+          + `<label class="coche"><input type="checkbox" id="journee"${choix.journee ? " checked" : ""}><span>Toute la journée</span></label>`
+          + `<div class="deux"${choix.journee ? " hidden" : ""}><label class="champ"><span>Début <em>*</em></span><input type="time" id="debut" step="900" value="${esc(choix.debut)}"></label><label class="champ"><span>Fin <em>*</em></span><input type="time" id="fin" step="900" value="${esc(choix.fin)}"></label></div>`;
+      }
+      h += `</div>`;
+    }
+    // 3. Coordonnées
+    if (s.id && choix.date) {
+      const v = id => esc((FORM[id] || ""));
+      h += `<form class="carte" id="form" novalidate><h2><i>3</i>Vos coordonnées</h2>`
+        + `<div class="deux"><label class="champ"><span>Nom et prénom <em>*</em></span><input type="text" id="nom" maxlength="80" autocomplete="name" value="${v("nom")}" required></label>`
+        + (I.champs.association ? `<label class="champ"><span>Association ou organisme</span><input type="text" id="organisme" maxlength="80" autocomplete="organization" value="${v("organisme")}" placeholder="Laisser vide pour un particulier"></label>` : "<div></div>") + `</div>`
+        + `<div class="deux"><label class="champ"><span>E-mail <em>*</em></span><input type="email" id="email" maxlength="120" autocomplete="email" value="${v("email")}" required></label>`
+        + `<label class="champ"><span>Téléphone <em>*</em></span><input type="tel" id="telephone" maxlength="25" autocomplete="tel" value="${v("telephone")}" required></label></div>`
+        + `<div class="deux"><label class="champ"><span>Objet de la réservation <em>*</em></span><input type="text" id="motif" maxlength="120" value="${v("motif")}" placeholder="Réunion, assemblée générale, fête familiale…" required></label>`
+        + (I.champs.personnes ? `<label class="champ"><span>Nombre de personnes attendues</span><input type="number" id="personnes" min="1" max="5000" inputmode="numeric" value="${v("personnes")}"></label>` : "<div></div>") + `</div>`
+        + `<label class="champ"><span>Précisions (facultatif)</span><textarea id="message" maxlength="1500" placeholder="Installation la veille, besoin de la cuisine, de tables…">${v("message")}</textarea></label>`
+        + `<div class="piege" aria-hidden="true"><label>Ne pas remplir<input type="text" id="site_web" tabindex="-1" autocomplete="off"></label></div>`
+        + (I.reglement ? `<label class="coche"><input type="checkbox" id="accepte"${FORM.accepte ? " checked" : ""}><span>J'ai lu le <a href="${esc(I.reglement)}" target="_blank" rel="noopener">règlement d'utilisation des salles</a> et je m'engage à le respecter. <em style="color:var(--alert);font-style:normal">*</em></span></label>` : "")
+        + `<p class="petit">Vos coordonnées servent uniquement à traiter votre demande et à vous répondre. Elles sont conservées par la mairie de ${esc(I.commune)} pour la gestion des réservations.</p>`
+        + `<div class="recap" id="recap"></div><div class="msg${cl ? " " + cl : ""}" id="msg" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions"><button type="submit" class="btn" id="envoyer">📨 Envoyer ma demande</button></div></form>`;
+    }
+    page.innerHTML = h;
+    brancher();
+  }
+
+  const FORM = {};
+  const lireForm = () => { ["nom", "organisme", "email", "telephone", "motif", "personnes", "message"].forEach(k => { const e = $(k); if (e) FORM[k] = e.value; }); const ac = $("accepte"); if (ac) FORM.accepte = ac.checked; };
+  const lireHoraire = () => { const j = $("journee"); if (j) choix.journee = j.checked; const d0 = $("debut"), f0 = $("fin"); if (d0) choix.debut = d0.value; if (f0) choix.fin = f0.value; };
+  const horaire = () => choix.journee ? ["08:00", "24:00"] : [choix.debut, choix.fin];
+  function recap() {
+    const r = $("recap"); if (!r) return;
+    const [d0, f0] = horaire();
+    r.innerHTML = `<b>${esc(S(choix.salle).nom)}</b><br>${esc(fr(choix.date))}${d0 && f0 ? ", " + (choix.journee ? "toute la journée" : "de " + esc(d0) + " à " + esc(f0)) : " — <span style=\"color:var(--alert)\">horaire à choisir</span>"}`;
+  }
+  function brancher() {
+    page.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.salle = b.dataset.salle; dessiner(); });
+    page.querySelectorAll("[data-mois]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); mois = new Date(mois.getFullYear(), mois.getMonth() + +b.dataset.mois, 1); dessiner(); });
+    page.querySelectorAll("[data-date]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.date = b.dataset.date; dessiner(); const e = $("debut"); if (e && !choix.debut) e.focus(); });
+    const j = $("journee"); if (j) j.onchange = () => { lireForm(); lireHoraire(); dessiner(); };
+    ["debut", "fin"].forEach(k => { const e = $(k); if (e) e.oninput = () => { lireHoraire(); recap(); }; });
+    recap();
+    const f = $("form"); if (!f) return;
+    f.onsubmit = async ev => {
+      ev.preventDefault(); lireForm(); lireHoraire();
+      const msg = $("msg"), dire = (t, c) => { msg.className = "msg " + (c || "err"); msg.textContent = t; msg.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+      const [d0, f0] = horaire();
+      if (!d0 || !f0) return dire("Indiquez l'heure de début et l'heure de fin (ou cochez « Toute la journée »).");
+      if (minutes(f0) <= minutes(d0)) return dire("L'heure de fin doit être après l'heure de début.");
+      const croise = occ(choix.salle, choix.date).find(o => minutes(o.debut) < minutes(f0) && minutes(o.fin) > minutes(d0));
+      if (croise) return dire(`Ce créneau croise une réservation (${croise.debut} – ${croise.fin}) : choisissez un autre horaire.`);
+      if ((FORM.nom || "").trim().length < 2) return dire("Indiquez votre nom.");
+      if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test((FORM.email || "").trim())) return dire("Adresse e-mail invalide : la réponse de la mairie y sera envoyée.");
+      if (!/^[0-9 +().\-]{6,25}$/.test((FORM.telephone || "").trim())) return dire("Numéro de téléphone invalide.");
+      if ((FORM.motif || "").trim().length < 3) return dire("Indiquez l'objet de la réservation.");
+      if (I.reglement && !FORM.accepte) return dire("Cochez la case pour indiquer que vous avez lu le règlement.");
+      const b = $("envoyer"); b.disabled = true; b.textContent = "Envoi…";
+      try {
+        await api("demande-envoyer", { site: location.origin + location.pathname.replace(/[^/]*$/, ""), couleur, demande: {
+          salle: choix.salle, date: choix.date, debut: d0, fin: f0, nom: FORM.nom.trim(), organisme: (FORM.organisme || "").trim(), email: FORM.email.trim(), telephone: FORM.telephone.trim(),
+          motif: FORM.motif.trim(), personnes: (FORM.personnes || "").trim(), message: (FORM.message || "").trim(), accepte: !!FORM.accepte, site_web: ($("site_web") || {}).value || "", ouvert } });
+        page.innerHTML = `<div class="carte"><div class="tete">${I.logo ? `<img src="${I.logo}" alt="">` : ""}<b>Mairie de ${esc(I.commune)}</b></div>`
+          + `<h1>✅ Demande envoyée</h1><div class="recap"><b>${esc(S(choix.salle).nom)}</b><br>${esc(fr(choix.date))}, ${choix.journee ? "toute la journée" : "de " + esc(d0) + " à " + esc(f0)}<br>${esc(FORM.motif.trim())}</div>`
+          + `<p>Un e-mail de confirmation de réception vient d'être envoyé à <b>${esc(FORM.email.trim())}</b> (pensez à regarder dans les indésirables).</p>`
+          + `<p><b>Ce n'est pas encore une réservation :</b> la mairie étudie votre demande et vous répond par e-mail.</p>`
+          + `<div class="actions"><button type="button" class="btn sec" id="autre">Faire une autre demande</button></div></div>`;
+        $("autre").onclick = () => { choix.date = ""; choix.debut = ""; choix.fin = ""; choix.journee = false; FORM.motif = ""; FORM.message = ""; FORM.accepte = false; reload(); };
+        page.scrollIntoView({ block: "start" });
+      } catch (e) {
+        if (e.j && e.j.pris) { try { I = await api("demande-infos"); } catch {} dessiner(e.message, "err"); return; }
+        b.disabled = false; b.textContent = "📨 Envoyer ma demande"; dire(e.message);
+      }
+    };
+  }
+  async function reload() { try { I = await api("demande-infos"); } catch (e) { return erreur(e.message); } dessiner(); }
+  dessiner();
+})();
+</script>
+</body>
+</html>
