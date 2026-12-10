@@ -7,7 +7,7 @@
  *
  * Tout se fabrique dans le navigateur : rien n'est envoyé à un serveur.
  */
-import { dessiner } from "./qr.js";
+import { dessiner, encoder } from "./qr.js";
 
 const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const TEXTES = {
@@ -102,6 +102,80 @@ h1{font-size:13mm;line-height:1.1;margin:6mm 0 0;color:${c}}.t{font-size:5.6mm;l
   document.body.appendChild(a); a.click(); a.remove(); return true;
 }
 
+/* ── Affiche A4 en PDF, fabriquée dans le navigateur (sans bibliothèque) : texte Helvetica, QR vectoriel, logo en JPEG ── */
+const CP1252 = { "€": 128, "‚": 130, "„": 132, "…": 133, "‘": 145, "’": 146, "“": 147, "”": 148, "–": 150, "—": 151, "œ": 156, "Œ": 140, " ": 32, " ": 32 };
+const octetsTexte = t => Array.from(String(t), ch => CP1252[ch] || (ch.charCodeAt(0) < 256 ? ch.charCodeAt(0) : 63));
+const chainePdf = t => "(" + octetsTexte(t).map(b => b === 40 || b === 41 || b === 92 ? "\\" + String.fromCharCode(b) : b < 32 || b > 126 ? "\\" + b.toString(8).padStart(3, "0") : String.fromCharCode(b)).join("") + ")";
+// Largeur d'un texte en points : mesurée sur Arial/Helvetica (mêmes métriques que la police standard du PDF)
+const ctxMesure = (() => { let c = null; return () => c || (c = document.createElement("canvas").getContext("2d")); })();
+const largeur = (t, taille, gras) => { const g = ctxMesure(); g.font = (gras ? "bold " : "") + "100px Helvetica, Arial, sans-serif"; return g.measureText(t).width * taille / 100; };
+function couper(t, taille, gras, max) {
+  const l = [], mots = String(t).split(/\s+/); let ligne = "";
+  mots.forEach(m => { const x = ligne ? ligne + " " + m : m; if (largeur(x, taille, gras) <= max || !ligne) ligne = x; else { l.push(ligne); ligne = m; } });
+  if (ligne) l.push(ligne); return l;
+}
+const rvb = h => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h || "") || [0, "1f", "3a", "2e"]; return [1, 2, 3].map(i => (parseInt(m[i], 16) / 255).toFixed(3)).join(" "); };
+// Logo → JPEG (fond blanc) : { octets, l, h }
+function logoJpeg(src) {
+  return new Promise(ok => {
+    if (!src) return ok(null);
+    const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => { try { const k = Math.min(1, 600 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      const b = atob(c.toDataURL("image/jpeg", .9).split(",")[1]), o = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) o[i] = b.charCodeAt(i);
+      ok({ octets: o, l: c.width, h: c.height }); } catch (e) { ok(null); } };
+    im.onerror = () => ok(null); im.src = src;
+  });
+}
+export async function affichePdf({ url, commune, logo, couleur, titre, texte }) {
+  const m = encoder(url); if (!m) throw new Error("Adresse trop longue pour un QR code.");
+  const W = 595.28, H = 841.89, C = rvb(/^#[0-9a-f]{6}$/i.test(couleur || "") ? couleur : "#1F3A2E"), lg = await logoJpeg(logo);
+  const ops = [], txt = (t, x, y, taille, gras, coul) => ops.push(`BT /${gras ? "F2" : "F1"} ${taille} Tf ${coul || "0.1 0.12 0.11"} rg ${x.toFixed(2)} ${y.toFixed(2)} Td ${chainePdf(t)} Tj ET`);
+  const centre = (t, y, taille, gras, coul) => txt(t, (W - largeur(t, taille, gras)) / 2, y, taille, gras, coul);
+  // Cadre aux couleurs de l'appli (coins arrondis)
+  const M = 34, r = 22, k = r * 0.5523, x0 = M, y0 = M, x1 = W - M, y1 = H - M;
+  ops.push(`${C} RG 8 w ${x0 + r} ${y0} m ${x1 - r} ${y0} l ${x1 - r + k} ${y0} ${x1} ${y0 + r - k} ${x1} ${y0 + r} c ${x1} ${y1 - r} l ${x1} ${y1 - r + k} ${x1 - r + k} ${y1} ${x1 - r} ${y1} c ${x0 + r} ${y1} l ${x0 + r - k} ${y1} ${x0} ${y1 - r + k} ${x0} ${y1 - r} c ${x0} ${y0 + r} l ${x0} ${y0 + r - k} ${x0 + r - k} ${y0} ${x0 + r} ${y0} c S`);
+  let y = H - 80;
+  // En-tête : logo et « Mairie d'… »
+  const nomM = commune ? "Mairie " + (/^[aeiouyhéèêâîô]/i.test(commune) ? "d’" : "de ") + commune : "";
+  if (lg) { const hh = 78, ll = Math.min(200, lg.l * hh / lg.h), hr = ll * lg.h / lg.l; ops.push(`q ${ll.toFixed(2)} 0 0 ${hr.toFixed(2)} ${((W - ll) / 2).toFixed(2)} ${(y - hr + 20).toFixed(2)} cm /Im1 Do Q`); y -= hr + 14; }
+  if (nomM) { centre(nomM, y, 20, true, C); y -= 46; }
+  couper(titre || TEXTES.titre, 40, true, W - 2 * M - 60).forEach(l => { centre(l, y, 40, true, C); y -= 46; });
+  y -= 4;
+  couper(texte || TEXTES.texte, 15, false, W - 2 * M - 110).forEach(l => { centre(l, y, 15, false); y -= 21; });
+  // QR code vectoriel (modules noirs), centré dans la place restante
+  const n = m.length, cote = Math.min(300, y - 175), mod = cote / n, qx = (W - cote) / 2, qy = y - 24 - cote;
+  const q = ["0 0 0 rg"]; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (m[j][i]) q.push(`${(qx + i * mod).toFixed(2)} ${(qy + (n - 1 - j) * mod).toFixed(2)} ${(mod + .05).toFixed(2)} ${(mod + .05).toFixed(2)} re`);
+  ops.push(q.join("\n") + "\nf");
+  y = qy - 34;
+  centre(url.replace(/^https:\/\//, ""), y, 13, true); y -= 30;
+  centre("Associations, particuliers, entreprises : demande en ligne, 24 h/24.", y, 12, false); y -= 18;
+  centre("Sans téléphone ? Demandez à l’accueil de la mairie.", y, 12, false, "0.35 0.38 0.36");
+  // Assemblage du fichier PDF
+  const flux = ops.join("\n"), enc = new TextEncoder();
+  const objets = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >>${lg ? " /XObject << /Im1 7 0 R >>" : ""} >> /Contents 6 0 R >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    { tete: `<< /Length ${octetsTexte(flux).length} >>\nstream\n`, corps: new Uint8Array(octetsTexte(flux)), fin: "\nendstream" },
+  ];
+  if (lg) objets.push({ tete: `<< /Type /XObject /Subtype /Image /Width ${lg.l} /Height ${lg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${lg.octets.length} >>\nstream\n`, corps: lg.octets, fin: "\nendstream" });
+  const morceaux = [], decal = []; let pos = 0;
+  const ajout = u => { const b = typeof u === "string" ? enc.encode(u) : u; morceaux.push(b); pos += b.length; };
+  ajout("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".replace(/[\x80-\xff]/g, "")); 
+  objets.forEach((o, i) => { decal.push(pos); ajout(`${i + 1} 0 obj\n`); if (typeof o === "string") ajout(o); else { ajout(o.tete); ajout(o.corps); ajout(o.fin); } ajout("\nendobj\n"); });
+  const xref = pos;
+  ajout(`xref\n0 ${objets.length + 1}\n0000000000 65535 f \n` + decal.map(d => String(d).padStart(10, "0") + " 00000 n \n").join("") + `trailer\n<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(morceaux, { type: "application/pdf" });
+}
+export async function telechargerPdf(o) {
+  const b = await affichePdf(o), a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = "Affiche-reservation-salles" + (o.commune ? "-" + String(o.commune).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-") : "") + ".pdf";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 /* Bloc complet : QR (toucher pour agrandir) et quatre boutons. msg(texte, genre) affiche un retour à l'utilisateur. */
 export function barre(el, o) {
   if (!el || !o || !o.url) return;
@@ -112,11 +186,12 @@ export function barre(el, o) {
     + `<button type="button" data-q="agrandir" title="Agrandir le QR code en plein écran (pour le montrer ou le scanner)" style="appearance:none;border:1px solid #CFD4CD;background:#fff;border-radius:12px;padding:6px;cursor:zoom-in;width:132px;height:132px;flex:none">${svg.replace("<svg ", '<svg style="width:100%;height:100%;display:block" ')}</button>`
     + `<div style="display:flex;flex-direction:column;gap:6px;flex:1;min-width:190px">`
     + `<button type="button" class="${o.classe || "btn"}" data-q="partager" title="Envoyer le lien de la page (et l'image du QR) par message, e-mail, réseaux sociaux…">📤 Partager la page</button>`
-    + `<button type="button" class="${o.classe || "btn"}" data-q="affiche" title="Page A4 prête à afficher en mairie ou dans les salles : logo, titre, QR code en grand, adresse">🖨️ Imprimer l'affiche</button>`
+    + `<button type="button" class="${o.classe || "btn"}" data-q="pdf" title="Affiche A4 en PDF, prête à imprimer et à afficher en mairie ou dans les salles : logo de la commune, titre, QR code en grand, adresse de la page">📄 Affiche A4 (PDF)</button>`
     + `<button type="button" class="${o.classe || "btn"}" data-q="png" title="Image PNG nette du QR code (1200 px), pour le bulletin municipal ou le site">⬇️ Télécharger le QR code</button>`
-    + `</div></div><p class="petit" style="margin:6px 0 0">Touchez le QR code pour l'agrandir. L'affiche s'imprime ou s'enregistre en PDF.</p>`;
+    + `</div></div><p class="petit" style="margin:6px 0 0">Touchez le QR code pour l'agrandir. L'affiche PDF reprend le logo de la commune (réglé dans la console).</p>`;
   el.querySelector('[data-q="agrandir"]').onclick = () => agrandir(o.url, o.url);
   el.querySelector('[data-q="partager"]').onclick = async () => { const m = await partager(o.url, o.commune); if (m) dire(m, "ok"); };
-  el.querySelector('[data-q="affiche"]').onclick = () => { if (!affiche(o)) dire("Affiche impossible.", "err"); };
+  el.querySelector('[data-q="pdf"]').onclick = async e => { const b = e.currentTarget; b.disabled = true;
+    try { await telechargerPdf(o); dire("Affiche PDF enregistrée : ouvrez-la pour l'imprimer.", "ok"); } catch (er) { if (!affiche(o)) dire(er.message || "Affiche impossible.", "err"); } b.disabled = false; };
   el.querySelector('[data-q="png"]').onclick = () => telecharger(o.url, o.commune).catch(e => dire(e.message, "err"));
 }

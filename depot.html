@@ -76,7 +76,7 @@ ul.dep { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: .9
     try { R = await api("depot-voir"); } catch (e) { return erreur(e.message); }
     const quand = fr(R.date) + (R.repetition && R.repetition !== "aucune" ? " (et séances suivantes)" : "") + ", " + R.debut + " – " + R.fin;
     const etat = p => p.etat === "recu" ? `<span class="etat recu">✅ Reçue</span>` : p.etat === "depose" ? `<span class="etat depose">📥 Déposée${p.le ? " le " + esc(court(p.le)) : ""}, en cours de vérification</span>` : "";
-    page.innerHTML = `<div class="carte"><div class="tete">${R.logo ? `<img src="${R.logo}" alt="">` : ""}<b>Mairie de ${esc(R.commune)}</b></div>`
+    page.innerHTML = `<div class="carte"><div class="tete">${R.logo ? `<img src="${R.logo}" alt="">` : ""}<b>Mairie ${/^[aeiouyhéèêâîô]/i.test(R.commune || "") ? "d'" : "de "}${esc(R.commune)}</b></div>`
       + `<h1>Déposer vos pièces</h1><p class="sous">${esc(R.salle)} · ${esc(quand)}<br>Pour : <b>${esc(R.qui)}</b></p>`
       + (R.reglement ? `<p class="sous">📜 <a href="${esc(R.reglement)}" target="_blank" rel="noopener">Règlement intérieur des salles</a>${R.reglementVersion ? ` (version du ${esc(R.reglementVersion.split("-").reverse().join("/"))})` : ""} : à respecter pendant l'utilisation de la salle.</p>` : "") + `</div>`
       + `<div class="carte"><p class="petit" style="margin-top:0">Pour chaque pièce, touchez « Déposer » et choisissez le fichier ou prenez une photo (PDF ou image). La mairie vérifie ensuite chaque pièce.</p>`
