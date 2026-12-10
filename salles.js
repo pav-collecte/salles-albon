@@ -1310,6 +1310,59 @@
     }
     dessiner();
   }
+  /* ── Règlement intérieur des salles (⚙️ Paramètres → Documents) : PDF publié sur le site public de l'appli,
+     une copie par version (l'ancienne reste en ligne pour les demandes qui l'ont acceptée). Sert sur la page de demande
+     (case « J'ai lu le règlement »), dans l'e-mail d'acceptation, sur la page de dépôt et dans la convention ({reglement}). ── */
+  const frJour = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d.split("-").reverse().join("/") : "";
+  const reglementConf = () => { const g = (DATA.reglages || {}).reglement || {}; return { chemin: g.chemin || "", nom: g.nom || "", le: g.le || "", par: g.par || "", taille: g.taille || 0,
+    lien: g.lien || (g.chemin ? new URL(g.chemin, location.href).href : ""), source: g.source || (g.chemin ? "pdf" : ""), depotSite: g.depotSite !== false }; };
+  const texteReglement = () => { const g = reglementConf(); return g.chemin ? "règlement intérieur des salles de la commune (version du " + frJour(g.le) + ")" : "règlement intérieur des salles de la commune"; };
+  function reglagesReglement(apres) {
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    function dessiner(msg, cl) {
+      const g = reglementConf(), console_ = g.source === "lien";
+      box.innerHTML = `<h2>📜 Règlement intérieur des salles</h2>`
+        + `<p class="sous">Le PDF déposé ici est mis en ligne sur le site de l'appli (il est public, comme le règlement affiché en mairie). Il sert automatiquement :</p>`
+        + `<ul class="regl-l"><li>sur la <b>page de demande en ligne</b> : case « J'ai lu le règlement » avec le lien ;</li><li>dans l'<b>e-mail d'acceptation</b> d'une demande ;</li><li>sur la <b>page de dépôt des documents</b> du demandeur ;</li><li>dans la <b>convention</b> : mot <b>{reglement}</b> (article « Règlement intérieur » du modèle de départ).</li></ul>`
+        + (g.chemin ? `<div class="regl-act"><b>📄 ${esc(g.nom || "Règlement.pdf")}</b><small>Version du ${esc(frJour(g.le))}${g.par ? " · déposée par " + esc(g.par) : ""}${g.taille ? " · " + Math.max(1, Math.round(g.taille / 1024)) + " Ko" : ""}</small>`
+            + `<div class="dos-btns"><a class="lien" href="${esc(g.lien)}" target="_blank" rel="noopener">👁 Voir le PDF en ligne</a> <button type="button" class="btn" data-a="copier" title="Copier le lien public du règlement">📋 Copier le lien</button></div></div>`
+          : console_ ? `<p class="petit">Pour l'instant, le lien réglé dans la console est utilisé : <a href="${esc(g.lien)}" target="_blank" rel="noopener">${esc(g.lien)}</a>. Déposez le PDF pour le gérer ici (il passera avant ce lien).</p>`
+          : `<p class="petit">Aucun règlement pour l'instant : la page de demande n'affiche pas de case à cocher.</p>`)
+        + `<label class="champ"><span>${g.chemin ? "Remplacer par une nouvelle version (PDF)" : "Déposer le règlement (PDF, 8 Mo au plus)"}</span><input type="file" id="r-fic" accept="application/pdf,.pdf"></label>`
+        + `<p class="petit">Une nouvelle version s'applique aux demandes suivantes ; chaque demande garde la version qu'elle a acceptée. Le PDF est en ligne environ une minute après l'envoi.</p>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
+        + `<div class="actions">${g.chemin ? `<button type="button" class="btn dang" data-a="retirer" title="Ne plus utiliser ce PDF (il reste en ligne pour les demandes qui l'ont accepté)">Ne plus l'utiliser</button>` : ""}<button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok" disabled>Envoyer le PDF</button></div>`;
+      const fic = q("#r-fic"), ok = q('[data-a="ok"]');
+      fic.onchange = () => { ok.disabled = !fic.files.length; };
+      q('[data-a="x"]').onclick = () => { f.fermer(); if (apres) apres(); };
+      const bc = q('[data-a="copier"]'); if (bc) bc.onclick = () => { try { navigator.clipboard.writeText(g.lien); toast("Lien du règlement copié."); } catch (e) { toast(g.lien); } };
+      const br = q('[data-a="retirer"]'); if (br) br.onclick = async () => {
+        if (br.dataset.conf !== "1") { br.dataset.conf = "1"; br.textContent = "Confirmer : ne plus l'utiliser"; return; }
+        br.disabled = true;
+        try { const j = await api("reglages-dossier", { reglement: { retirer: true }, pieces: piecesListe() }); if (!j.reglement) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          DATA.reglages = Object.assign({}, DATA.reglages, { reglement: { depotSite: g.depotSite } }); await charger(true).catch(() => {}); dessiner("Le règlement n'est plus utilisé.", "ok"); }
+        catch (e) { br.disabled = false; dessiner(e.message, "err"); }
+      };
+      ok.onclick = async () => {
+        const fl = fic.files[0]; if (!fl) return;
+        if (!/\.pdf$/i.test(fl.name) && fl.type !== "application/pdf") return dessiner("Choisissez un fichier PDF.", "err");
+        if (fl.size > 8 * 1024 * 1024) return dessiner("Fichier trop lourd : 8 Mo au plus.", "err");
+        ok.disabled = true; ok.textContent = "Envoi…";
+        try {
+          const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => rej(new Error("Fichier illisible.")); r.readAsDataURL(fl); });
+          const nom = /\.pdf$/i.test(fl.name) ? fl.name : fl.name + ".pdf";
+          const j = await api("reglement-deposer", { nom, contenu64: b64 });
+          const p = j.pj || {}; if (!p.chemin || !p.sha) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          const k = await api("reglages-dossier", { reglement: { nom: p.nom, taille: p.taille, chemin: p.chemin, sha: p.sha }, pieces: piecesListe() });
+          if (!k.reglement || !k.reglement.chemin) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          DATA.reglages = Object.assign({}, DATA.reglages, { reglement: Object.assign({ lien: new URL(p.chemin, location.href).href, source: "pdf" }, k.reglement) });
+          dessiner("✅ Règlement enregistré : il est en ligne dans une minute environ.", "ok");
+        } catch (e) { dessiner(e.message, "err"); }
+      };
+    }
+    dessiner();
+  }
+
   /* ── Convention de mise à disposition : modèle de la commune (⚙️ Paramètres), pré-remplie avec la réservation,
      signée sur l'écran ou sur papier (imprimée ou envoyée à signer), rangée dans le dossier comme l'état des lieux. ── */
   const CONV_DEFAUT = {
@@ -1321,6 +1374,7 @@
       { titre: "Conditions financières", texte: "Le montant de la mise à disposition est de : {tarif}.\nOptions retenues : {options}.\nUne caution de {caution} est remise à la commune. Elle est rendue après l'état des lieux de sortie, déduction faite des éventuels dégâts, frais de nettoyage ou pertes de clés." },
       { titre: "Clés et état des lieux", texte: "Les clés sont remises après un état des lieux d'entrée établi contradictoirement. Un état des lieux de sortie est établi au retour des clés. L'utilisateur signale sans délai tout dommage constaté." },
       { titre: "Assurance", texte: "L'utilisateur fournit une attestation d'assurance responsabilité civile couvrant les risques liés à l'utilisation de la salle pendant toute la durée de la mise à disposition." },
+      { titre: "Règlement intérieur", texte: "L'utilisateur déclare avoir pris connaissance de {reglement} et s'engage à le respecter, ainsi que les personnes qu'il accueille." },
       { titre: "Sécurité", texte: "L'utilisateur prend connaissance des consignes de sécurité et des issues de secours, qu'il laisse dégagées. Il est interdit de fumer et de vapoter dans la salle, d'utiliser des appareils à flamme ou de modifier les installations électriques." },
       { titre: "Tranquillité du voisinage", texte: "L'utilisateur veille à la tranquillité du voisinage, en particulier en soirée : musique modérée, portes et fenêtres fermées, départ dans le calme. Il respecte les arrêtés municipaux en vigueur." },
       { titre: "Rangement et propreté", texte: "La salle, le mobilier et le matériel sont rendus rangés et propres. Les déchets sont triés et déposés aux endroits prévus." },
@@ -1330,7 +1384,7 @@
     ],
     final: "Fait en deux exemplaires à {commune}, le {aujourdhui}.",
   };
-  const CONV_MOTS = ["commune", "salle", "lieu", "capacite", "date", "debut", "fin", "horaires", "objet", "demandeur", "contact", "adresse", "telephone", "email", "tarif", "options", "caution", "aujourdhui"];
+  const CONV_MOTS = ["commune", "salle", "lieu", "capacite", "date", "debut", "fin", "horaires", "objet", "demandeur", "contact", "adresse", "telephone", "email", "tarif", "options", "caution", "reglement", "aujourdhui"];
   function convConf() {
     const o = (DATA.reglages || {}).convention || {};
     return { titre: saisi(o.titre) ? o.titre : CONV_DEFAUT.titre, parties: saisi(o.parties) ? o.parties : CONV_DEFAUT.parties,
@@ -1875,7 +1929,7 @@
         + `<label class="champ"><span>Objet</span><input type="text" id="g-mo" maxlength="150" value="${esc(c.mails[mail].objet)}"></label><label class="champ"><span>Message</span><textarea id="g-mt" rows="9" maxlength="3000">${esc(c.mails[mail].texte)}</textarea></label>`
         + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-a="defmail">Revenir au modèle de départ</button></div>`
         + `<h3 class="sec">Réglés par la mairie dans la console</h3><div class="explic"><p>Ces réglages engagent la commune vis-à-vis du public : ils se modifient dans la console d'installation, onglet Salles → Réglages. Ils sont rappelés ici pour information.</p>`
-        + `<ul class="lec">${ligneC("Calendrier des créneaux pris montré au public :", "calendrier", ouiNon)}${ligneC("Vérifier la disponibilité à l'envoi :", "verifier", ouiNon)}${ligneC("Délai minimum (jours) :", "delai")}${ligneC("Demandes possibles jusqu'à (mois) :", "horizon")}${ligneC("Association demandée :", "association", ouiNon)}${ligneC("Nombre de personnes demandé :", "personnes", ouiNon)}${ligneC("Règlement :", "reglement", v => v || "aucun (pas de case à cocher)")}${ligneC("Message d'accueil :", "accueil", v => v ? (v.length > 80 ? v.slice(0, 80) + "…" : v) : "aucun")}</ul>`
+        + `<ul class="lec">${ligneC("Calendrier des créneaux pris montré au public :", "calendrier", ouiNon)}${ligneC("Vérifier la disponibilité à l'envoi :", "verifier", ouiNon)}${ligneC("Délai minimum (jours) :", "delai")}${ligneC("Demandes possibles jusqu'à (mois) :", "horizon")}${ligneC("Association demandée :", "association", ouiNon)}${ligneC("Nombre de personnes demandé :", "personnes", ouiNon)}${(reglementConf().chemin ? `<li>Règlement : <b>PDF déposé dans l'appli</b> (version du ${esc(frJour(reglementConf().le))}) — ⚙️ Paramètres → Documents</li>` : ligneC("Règlement :", "reglement", v => v || "aucun (pas de case à cocher)"))}${ligneC("Message d'accueil :", "accueil", v => v ? (v.length > 80 ? v.slice(0, 80) + "…" : v) : "aucun")}</ul>`
         + `${Object.keys(CS).length ? "" : `<p class="petit">Le serveur n'est pas encore à jour : réglages non disponibles.</p>`}<p class="petit">Le code à coller sur le site de la commune et le QR code sont aussi dans la console.</p></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(lien); toast("Copié."); } catch { toast("Copie impossible : sélectionnez le texte."); } });
@@ -1916,6 +1970,7 @@
           ligneBtn("pieces", "Pièces à fournir", np + " pièce" + (np > 1 ? "s" : "") + ", délais et types de demandeurs"))
         + bloc("📝", "Documents",
           ligneBtn("edl", "État des lieux", nedl + " points vérifiés, photos, textes, logo de la commune")
+          + ligneBtn("reglement", "Règlement intérieur des salles", (() => { const g = reglementConf(); return g.chemin ? "PDF du " + frJour(g.le) + " · page de demande, e-mail d'acceptation, dépôt, convention" : g.lien ? "lien de la console · déposez le PDF pour le gérer ici" : "aucun · déposez le PDF (page de demande, e-mails, convention)"; })())
           + ligneBtn("convention", "Modèle de convention", nart + " articles, pré-remplis avec la réservation")
           + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés"))
         + bloc("📁", "Documents sur le Drive", (() => { const dv = R().drive || {}, parts = dv.partages || [];
@@ -1931,7 +1986,7 @@
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
       box.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireP(); ficheSalle(DATA.salles.find(x => x.id === b.dataset.salle) || null, () => dessiner()); });
-      const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, convention: reglagesConvention, courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
+      const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, reglement: () => reglagesReglement(() => dessiner()), convention: reglagesConvention, courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
       q('[data-a="x"]').onclick = f.fermer;
       const bpa = q('[data-a="partager"]'); if (bpa) bpa.onclick = async () => {
@@ -2306,7 +2361,7 @@
             vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
               return { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
                 debut: st.debut, fin: st.fin, horaires: st.debut + " – " + st.fin, objet: st.objet || "", demandeur: st.qui || "", contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "",
-                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "", options: optionsDe(st).length ? optionsDe(st).map(libOption).join(", ") : "aucune" }; },
+                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", reglement: texteReglement(), tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "", options: optionsDe(st).length ? optionsDe(st).map(libOption).join(", ") : "aucune" }; },
             varsMail: p => varsCourriel(Object.assign({}, st, { date: jr }), p, "conv"),
             apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; },
             sauver: async () => { majDos(); return await enregistrer(null, true); },
