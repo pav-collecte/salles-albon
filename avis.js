@@ -139,6 +139,7 @@
       "Une question sur l'agenda ? Touche l'onglet 💡 puis « Obtenir de l'aide »."
     ],
     salles: [
+      "Faites connaître la page de demande : ⚙️ Paramètres → Demandes en ligne → « Faire connaître la page » : QR code à agrandir, partage du lien, affiche A4 à imprimer, image pour le bulletin.",
       "Le règlement intérieur des salles en PDF : ⚙️ Paramètres → Documents → « Règlement intérieur ». Il est mis en ligne et sert partout : page de demande, e-mail d'acceptation, dépôt des pièces, convention ({reglement}).",
       "Touche le titre de la période (📅 ▼) : un mini-calendrier s'ouvre. ‹ › change de mois et le planning suit tout de suite ; touche un jour pour y aller, ou le nom du mois pour le voir en entier.",
       "Administrateur : ⚙️ Paramètres → « 🧹 Ménage des essais » supprime d'un coup les réservations d'essai et leurs pièces jointes ; les réservations reprises de Teamup ne sont jamais proposées.",
