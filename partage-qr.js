@@ -38,6 +38,36 @@ export function png(url, taille = 1200) {
   });
 }
 
+/* ── Même affiche, en image PNG (1240 × 1754, proportions A4) : à diffuser sur les réseaux, par message, dans le bulletin ── */
+function chargerImage(src) { return new Promise(ok => { if (!src) return ok(null); const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; }); }
+export async function afficheImage({ url, commune, logo, couleur, titre, texte }) {
+  const m = encoder(url); if (!m) throw new Error("Adresse trop longue pour un QR code.");
+  const W = 1240, H = 1754, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"), C = /^#[0-9a-f]{6}$/i.test(couleur || "") ? couleur : "#1F3A2E", F = 'Helvetica, Arial, "Segoe UI", sans-serif', lg = await chargerImage(logo);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  // Cadre arrondi aux couleurs de l'appli
+  const M = 70, r = 46; g.strokeStyle = C; g.lineWidth = 17; g.beginPath();
+  g.moveTo(M + r, M); g.arcTo(W - M, M, W - M, H - M, r); g.arcTo(W - M, H - M, M, H - M, r); g.arcTo(M, H - M, M, M, r); g.arcTo(M, M, W - M, M, r); g.closePath(); g.stroke();
+  g.textAlign = "center"; g.textBaseline = "alphabetic";
+  const lignes = (t, taille, gras, max) => { g.font = (gras ? "bold " : "") + taille + "px " + F; const l = [], mots = String(t).split(/\s+/); let x = "";
+    mots.forEach(w => { const y = x ? x + " " + w : w; if (g.measureText(y).width <= max || !x) x = y; else { l.push(x); x = w; } }); if (x) l.push(x); return l; };
+  let y = 160;
+  if (lg) { const hh = 165, ll = Math.min(420, lg.width * hh / lg.height), hr = ll * lg.height / lg.width; g.drawImage(lg, (W - ll) / 2, y, ll, hr); y += hr + 70; } else y += 30;
+  const nomM = commune ? "Mairie " + (/^[aeiouyhéèêâîô]/i.test(commune) ? "d’" : "de ") + commune : "";
+  if (nomM) { g.font = "bold 42px " + F; g.fillStyle = C; g.fillText(nomM, W / 2, y); y += 100; }
+  g.fillStyle = C; lignes(titre || TEXTES.titre, 84, true, W - 2 * M - 120).forEach(l => { g.fillText(l, W / 2, y); y += 96; });
+  y += 10; g.fillStyle = "#1A1F1C"; lignes(texte || TEXTES.texte, 32, false, W - 2 * M - 220).forEach(l => { g.fillText(l, W / 2, y); y += 45; });
+  // QR code (modules nets)
+  const n = m.length, cote = Math.min(630, H - y - 360), mod = Math.floor(cote / n), q = mod * n, qx = Math.round((W - q) / 2), qy = Math.round(y + 40);
+  g.fillStyle = "#000"; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (m[j][i]) g.fillRect(qx + i * mod, qy + j * mod, mod, mod);
+  y = qy + q + 70;
+  g.fillStyle = "#1A1F1C"; g.font = "bold 28px " + F; g.fillText(url.replace(/^https:\/\//, ""), W / 2, y); y += 60;
+  g.font = "26px " + F; g.fillText("Associations, particuliers, entreprises : demande en ligne, 24 h/24.", W / 2, y); y += 40;
+  g.fillStyle = "#5A615D"; g.fillText("Sans téléphone ? Demandez à l’accueil de la mairie.", W / 2, y);
+  return new Promise((ok, ko) => c.toBlob(b => b ? ok(b) : ko(new Error("Image impossible.")), "image/png"));
+}
+const nomFichier = (base, commune, ext) => base + (commune ? "-" + String(commune).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-") : "") + "." + ext;
+
 /* QR en plein écran (le montrer à quelqu'un, le scanner directement). Un toucher ou Échap ferme. */
 export function agrandir(url, legende) {
   const svg = svgQr(url); if (!svg) return;
@@ -54,20 +84,21 @@ export function agrandir(url, legende) {
 }
 
 /* Enregistre le QR en PNG sur l'appareil. */
-export async function telecharger(url, commune) {
-  const b = await png(url), a = document.createElement("a");
-  a.href = URL.createObjectURL(b); a.download = "QR-reservation-salles" + (commune ? "-" + String(commune).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-") : "") + ".png";
+export async function telecharger(o) {
+  const b = await afficheImage(o), a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = nomFichier("Affiche-reservation-salles", o.commune, "png");
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 /* Partage du lien (et de l'image du QR quand l'appareil le permet) : WhatsApp, e-mail, SMS, Facebook…
    Sans partage possible (ordinateur sans cette fonction) : le lien est copié. Renvoie le message à afficher. */
-export async function partager(url, commune) {
+export async function partager(o) {
+  const url = o.url, commune = o.commune;
   const titre = TEXTES.titre + (commune ? " — " + commune : ""), texte = "Demandez une salle municipale" + (commune ? " de " + commune : "") + " en ligne : " + url;
   if (navigator.share) {
     try {
       let fichier = null;
-      try { fichier = new File([await png(url, 800)], "QR-reservation-salles.png", { type: "image/png" }); } catch (e) { fichier = null; }
+      try { fichier = new File([await afficheImage(o)], nomFichier("Affiche-reservation-salles", commune, "png"), { type: "image/png" }); } catch (e) { fichier = null; }
       if (fichier && navigator.canShare && navigator.canShare({ files: [fichier] })) await navigator.share({ title: titre, text: texte, files: [fichier] });
       else await navigator.share({ title: titre, text: texte, url });
       return "";
@@ -185,13 +216,13 @@ export function barre(el, o) {
   el.innerHTML = `<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">`
     + `<button type="button" data-q="agrandir" title="Agrandir le QR code en plein écran (pour le montrer ou le scanner)" style="appearance:none;border:1px solid #CFD4CD;background:#fff;border-radius:12px;padding:6px;cursor:zoom-in;width:132px;height:132px;flex:none">${svg.replace("<svg ", '<svg style="width:100%;height:100%;display:block" ')}</button>`
     + `<div style="display:flex;flex-direction:column;gap:6px;flex:1;min-width:190px">`
-    + `<button type="button" class="${o.classe || "btn"}" data-q="partager" title="Envoyer le lien de la page (et l'image du QR) par message, e-mail, réseaux sociaux…">📤 Partager la page</button>`
+    + `<button type="button" class="${o.classe || "btn"}" data-q="partager" title="Envoyer le lien de la page (et l'affiche en image) par message, e-mail, réseaux sociaux…">📤 Partager la page</button>`
     + `<button type="button" class="${o.classe || "btn"}" data-q="pdf" title="Affiche A4 en PDF, prête à imprimer et à afficher en mairie ou dans les salles : logo de la commune, titre, QR code en grand, adresse de la page">📄 Affiche A4 (PDF)</button>`
-    + `<button type="button" class="${o.classe || "btn"}" data-q="png" title="Image PNG nette du QR code (1200 px), pour le bulletin municipal ou le site">⬇️ Télécharger le QR code</button>`
-    + `</div></div><p class="petit" style="margin:6px 0 0">Touchez le QR code pour l'agrandir. L'affiche PDF reprend le logo de la commune (réglé dans la console).</p>`;
+    + `<button type="button" class="${o.classe || "btn"}" data-q="png" title="La même affiche en image (PNG) : pour Facebook, WhatsApp, le site ou le bulletin municipal">🖼️ Affiche en image</button>`
+    + `</div></div><p class="petit" style="margin:6px 0 0">Touchez le QR code pour l'agrandir. L'affiche (PDF ou image) reprend le logo de la commune, réglé dans la console.</p>`;
   el.querySelector('[data-q="agrandir"]').onclick = () => agrandir(o.url, o.url);
-  el.querySelector('[data-q="partager"]').onclick = async () => { const m = await partager(o.url, o.commune); if (m) dire(m, "ok"); };
+  el.querySelector('[data-q="partager"]').onclick = async () => { const m = await partager(o); if (m) dire(m, "ok"); };
   el.querySelector('[data-q="pdf"]').onclick = async e => { const b = e.currentTarget; b.disabled = true;
     try { await telechargerPdf(o); dire("Affiche PDF enregistrée : ouvrez-la pour l'imprimer.", "ok"); } catch (er) { if (!affiche(o)) dire(er.message || "Affiche impossible.", "err"); } b.disabled = false; };
-  el.querySelector('[data-q="png"]').onclick = () => telecharger(o.url, o.commune).catch(e => dire(e.message, "err"));
+  el.querySelector('[data-q="png"]').onclick = () => telecharger(o).catch(e => dire(e.message, "err"));
 }
