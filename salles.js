@@ -923,8 +923,8 @@
     let logoUrl = ""; logoData().then(u => { logoUrl = u; apercu(); });
     const apercu = () => { const coul = P("couleur") || "#1F6B3A", com = nomCommune();
       const paras = esc(q("#v-m").value).split(/\n{2,}/).map(t => `<p style="margin:0 0 12px">${t.replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener" style="color:${esc(coul)};font-weight:bold;word-break:break-all">${u}</a>`).replace(/\n/g, "<br>")}</p>`).join("");
-      q("#v-ap").innerHTML = `<div class="va-obj"><b>${esc(q("#v-o").value)}</b><small>De : Mairie de ${esc(com)} · À : ${esc(q("#v-a").value)}</small></div>`
-        + `<div class="va-carte"><div class="va-tete" style="border-bottom-color:${esc(coul)}">${logoUrl ? `<img src="${logoUrl}" alt="">` : ""}<span>Mairie de ${esc(com)}</span></div>`
+      q("#v-ap").innerHTML = `<div class="va-obj"><b>${esc(q("#v-o").value)}</b><small>De : Mairie ${/^[aeiouyhéèêâîô]/i.test(com) ? "d'" : "de "}${esc(com)} · À : ${esc(q("#v-a").value)}</small></div>`
+        + `<div class="va-carte"><div class="va-tete" style="border-bottom-color:${esc(coul)}">${logoUrl ? `<img src="${logoUrl}" alt="">` : ""}<span>Mairie ${/^[aeiouyhéèêâîô]/i.test(com) ? "d'" : "de "}${esc(com)}</span></div>`
         + `<div class="va-corps">${paras}</div>${o.sansPj ? "" : `<div class="va-pj">`}${o.sansPj ? "" : (l => l.length > 1 ? `📎 ${l.length} pièces jointes :<br>` + l.map(d => `<b>${esc(d.pj.nom)}</b>`).join("<br>") : `📎 Pièce jointe : <b>${esc((l[0] || { pj: { nom: "aucune" } }).pj.nom)}</b>`)(choisis())}${o.sansPj ? "" : `</div>`}`
         + `<div class="va-pied">Message envoyé par la mairie de ${esc(com)} (réservation des salles municipales).</div></div>`; };
     ["#v-a", "#v-o", "#v-m"].forEach(x => q(x).addEventListener("input", apercu)); box.querySelectorAll("[data-vd]").forEach(c => c.addEventListener("change", apercu)); apercu();
@@ -1785,7 +1785,7 @@
     return { actif: c.actif === true, calendrier: c.calendrier !== false, salles: Array.isArray(c.salles) ? c.salles : [], delai: c.delai == null ? 7 : +c.delai, horizon: +c.horizon || 12, association: c.association !== false, personnes: c.personnes !== false,
       reglement: c.reglement || "", accueil: c.accueil || "", alerte: c.alerte || "", mails, defauts: df }; };
   const infoDem = r => { try { return (JSON.parse(r.dossier || "{}") || {}).demande || null; } catch { return null; } };
-  const remplirDem = (t, v) => String(t || "").replace(/\{(\w+)\}/g, (m, k) => v[k] !== undefined ? String(v[k]) : m).replace(/\n{3,}/g, "\n\n").trim();
+  const remplirDem = (t, v) => String(t || "").replace(/\{(\w+)\}/g, (m, k) => v[k] !== undefined ? String(v[k]) : m).replace(/\b([Mm]airie|[Cc]ommune) de ([AEIOUYÉÈÊÂÎÔH])/g, "$1 d'$2").replace(/\n{3,}/g, "\n\n").trim();
   const frLong = d => fr(deIso(d), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const demandesEnAttente = () => (DATA.demandes || []).filter(r => r.statut === "demande");
   function majDemandes() {
