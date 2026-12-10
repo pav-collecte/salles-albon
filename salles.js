@@ -1688,6 +1688,8 @@
     [/^Partager$/, "Partager le dossier Drive avec une personne"],
     [/Voir au planning|^Voir le planning$/, "Aller au jour de cette réservation dans le planning"],
     [/Ajouter un article/, "Ajouter une ligne"], [/Ajouter un point/, "Ajouter un point à vérifier"], [/Ajouter une pièce/, "Ajouter une pièce demandée au dossier"],
+    [/Supprimer la sélection/, "Supprimer les éléments cochés et mettre leurs pièces jointes à la corbeille (une confirmation est demandée)"],
+    [/^Afficher$/, "Afficher la liste"], [/^Tout cocher$/, "Cocher tous les éléments affichés"], [/^Tout décocher$/, "Tout décocher"],
     [/Réglages des demandes/, "Ouvrir ou fermer les demandes en ligne, salles proposées, e-mails au demandeur"],
     [/RGPD/, "Effacer ou anonymiser les données personnelles de ce contact (droit à l'effacement)"],
     [/^Retirer$/, "Retirer cet élément"],
@@ -1706,6 +1708,12 @@
   });
   try { aider(document); new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) aider(n); }))).observe(document.body, { childList: true, subtree: true }); } catch {}
 
+  /* ── 🧹 Ménage des essais (code administrateur) : écran commun avec l'agenda, chargé à la demande (menage.js) ── */
+  function ouvrirMenage() {
+    const go = () => window.PavMenage.ouvrir({ type: "salles", api, esc, ouvrirFen: () => { const f = fenetre(""); return { f, box: f.querySelector(".fen") }; }, apres: () => charger(true) });
+    if (window.PavMenage) return go();
+    const sc = document.createElement("script"); sc.src = "menage.js?v=" + encodeURIComponent(Date.now()); sc.onload = go; sc.onerror = () => toast("Écran de ménage indisponible : rechargez l'appli."); document.body.appendChild(sc);
+  }
   /* ── 📨 Demandes en ligne : page publique demande.html → réservations « demande » à accepter ou refuser ── */
   const PAGE_DEMANDE = () => location.origin + location.pathname.replace(/[^/]*$/, "") + "demande.html";
   const DEM_DEFAUTS = {
@@ -1916,13 +1924,14 @@
             + `<div class="champ"><span>Partager le dossier (modification) avec une adresse Google de la mairie</span><div class="combo-l"><input type="email" id="p-partage" maxlength="120" placeholder="ex. mairie@albon.fr"><button type="button" class="btn" data-a="partager">Partager</button></div></div>`
             + (parts.length ? `<p class="petit">Déjà partagé avec : ${parts.map(esc).join(", ")}</p>` : ""); })())
         + bloc("🌐", "Demandes en ligne", ligneBtn("demandes", "Page de demande de réservation", (demConf().actif ? "ouverte" : "fermée") + " · salles proposées, alerte, e-mails au demandeur"))
+        + (SESSION && SESSION.id === "admin" ? bloc("🧹", "Ménage des essais", ligneBtn("menage", "Supprimer les réservations d'essai", "réservé à l'administrateur · avec leurs pièces jointes")) : "")
         + bloc("🔔", "Alertes",
           `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document</span><input type="email" id="p-alerte" maxlength="120" value="${esc(alerte)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
       box.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireP(); ficheSalle(DATA.salles.find(x => x.id === b.dataset.salle) || null, () => dessiner()); });
-      const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, convention: reglagesConvention, courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); } };
+      const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, convention: reglagesConvention, courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
       q('[data-a="x"]').onclick = f.fermer;
       const bpa = q('[data-a="partager"]'); if (bpa) bpa.onclick = async () => {
