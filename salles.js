@@ -1723,12 +1723,13 @@
   function majDemandes() {
     const b = $("b-demandes"); if (!b) return;
     const n = demandesEnAttente().length;
-    b.hidden = !gestion() || !n; b.textContent = "📨 " + n + " demande" + (n > 1 ? "s" : "");
+    // Le bandeau orange suffit : le bouton de l'en-tête reste caché (doublon)
+    b.hidden = true; const vis = gestion() && n > 0; b.textContent = "📨 " + n + " demande" + (n > 1 ? "s" : "");
     b.title = n + " demande" + (n > 1 ? "s" : "") + " de réservation en ligne à traiter";
     // Bandeau d'alerte bien visible sous l'en-tête, et pastille sur l'icône de l'appli installée
     const a = $("alerte-dem");
     if (a) {
-      a.hidden = b.hidden;
+      a.hidden = !vis;
       if (!a.hidden) {
         const l = demandesEnAttente().slice().sort((x, y) => (x.date + x.debut).localeCompare(y.date + y.debut));
         const nc = l.filter(x => x.conflit).length;
