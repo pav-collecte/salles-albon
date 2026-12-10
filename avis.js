@@ -128,6 +128,7 @@
       "L'onglet 💡 te gêne ? Fais-le glisser vers le haut ou le bas, ou vers la droite pour le réduire en petite ampoule."
     ],
     agenda: [
+      "Administrateur : ⚙️ Paramètres → « 🧹 Ménage des essais » supprime d'un coup les événements créés pour essayer l'agenda, avec leurs pièces jointes (rien n'est coché par défaut).",
       "Ajoute l'agenda à ton Google Agenda ou à Outlook (menu → Abonnement) : les événements de la mairie apparaissent avec les tiens.",
       "Un événement peut être privé (cadenas) : seuls toi et les personnes invitées le voient.",
       "Joins un document à un événement (image, PDF, Word) : tout le monde a la convocation ou le plan sous la main.",
@@ -137,6 +138,7 @@
       "Une question sur l'agenda ? Touche l'onglet 💡 puis « Obtenir de l'aide »."
     ],
     salles: [
+      "Administrateur : ⚙️ Paramètres → « 🧹 Ménage des essais » supprime d'un coup les réservations d'essai et leurs pièces jointes ; les réservations reprises de Teamup ne sont jamais proposées.",
       "Touche une case vide du planning pour réserver directement cette salle à cette heure.",
       "Une association vient chaque semaine ? Choisis « Chaque semaine » ou « Toutes les deux semaines » : une seule réservation pour toute la saison.",
       "Une séance annulée dans une série (vacances, Téléthon) ? Ouvre-la et touche « Retirer le … » : le reste de la série est gardé.",
