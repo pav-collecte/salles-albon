@@ -1,8 +1,9 @@
 {
   "name": "Réservation salles — Albon",
   "short_name": "Salles",
-  "start_url": "./",
-  "scope": "./",
+  "id": "./",
+  "start_url": "./index.html",
+  "scope": "./index.html",
   "display": "standalone",
   "background_color": "#E8EAE6",
   "theme_color": "#418cb5",
