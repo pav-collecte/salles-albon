@@ -128,6 +128,7 @@
       "L'onglet 💡 te gêne ? Fais-le glisser vers le haut ou le bas, ou vers la droite pour le réduire en petite ampoule."
     ],
     agenda: [
+      "Touche le titre de la période (📅 ▼) : un mini-calendrier s'ouvre. ‹ › change de mois et le planning suit tout de suite ; touche un jour pour y aller, ou le nom du mois pour le voir en entier.",
       "Administrateur : ⚙️ Paramètres → « 🧹 Ménage des essais » supprime d'un coup les événements créés pour essayer l'agenda, avec leurs pièces jointes (rien n'est coché par défaut).",
       "Ajoute l'agenda à ton Google Agenda ou à Outlook (menu → Abonnement) : les événements de la mairie apparaissent avec les tiens.",
       "Un événement peut être privé (cadenas) : seuls toi et les personnes invitées le voient.",
@@ -138,6 +139,7 @@
       "Une question sur l'agenda ? Touche l'onglet 💡 puis « Obtenir de l'aide »."
     ],
     salles: [
+      "Touche le titre de la période (📅 ▼) : un mini-calendrier s'ouvre. ‹ › change de mois et le planning suit tout de suite ; touche un jour pour y aller, ou le nom du mois pour le voir en entier.",
       "Administrateur : ⚙️ Paramètres → « 🧹 Ménage des essais » supprime d'un coup les réservations d'essai et leurs pièces jointes ; les réservations reprises de Teamup ne sont jamais proposées.",
       "Touche une case vide du planning pour réserver directement cette salle à cette heure.",
       "Une association vient chaque semaine ? Choisis « Chaque semaine » ou « Toutes les deux semaines » : une seule réservation pour toute la saison.",

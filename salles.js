@@ -2531,7 +2531,7 @@
   function miniCal() {
     const m = $("mcal"), a = MOIS.getFullYear(), mo = MOIS.getMonth(), aujI = iso(new Date()), sel = iso(REF);
     const debut = lundi(new Date(a, mo, 1, 12)), lun = iso(lundi(REF)), dim = iso(ajJ(lundi(REF), 6));
-    let h = `<div class="mcal-t"><button type="button" data-mm="-1" aria-label="Mois précédent">‹</button><b>${esc(maj(fr(new Date(a, mo, 1, 12), { month: "long", year: "numeric" })))}</b><button type="button" data-mm="1" aria-label="Mois suivant">›</button></div><div class="mcal-g">`
+    let h = `<div class="mcal-t"><button type="button" data-mm="-1" aria-label="Mois précédent">‹</button><button type="button" class="mcal-m" data-mvue="1" title="Voir tout le mois dans le planning">${esc(maj(fr(new Date(a, mo, 1, 12), { month: "long", year: "numeric" })))}</button><button type="button" data-mm="1" aria-label="Mois suivant">›</button></div><div class="mcal-g">`
       + ["L", "M", "M", "J", "V", "S", "D"].map(j => `<span class="js">${j}</span>`).join("");
     for (let i = 0; i < 42; i++) {
       const d = ajJ(debut, i), di = iso(d);
@@ -2540,7 +2540,7 @@
       const cl = [d.getMonth() !== mo ? "hors" : "", di === aujI ? "auj" : "", VUE === "jour" ? (di === sel ? "sel" : "") : (di >= lun && di <= dim ? "sem" : ""), occ ? "occ" : ""].filter(Boolean).join(" ");
       h += `<button type="button" class="${cl}" data-md="${di}" aria-label="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))}">${d.getDate()}</button>`;
     }
-    m.innerHTML = h + `</div><div class="mcal-p"><button type="button" data-md="${aujI}">Aujourd'hui</button></div>`;
+    m.innerHTML = h + `</div><div class="mcal-p"><button type="button" data-md="${aujI}">Aujourd'hui</button></div><p class="mcal-aide">‹ › change de mois · touche un jour pour y aller · touche le mois pour le voir en entier</p>`;
   }
   function ouvrirMini(ouvrir) {
     const m = $("mcal"), b = $("b-periode");
@@ -2556,7 +2556,16 @@
   $("mcal").addEventListener("click", e => {
     e.stopPropagation();
     const mm = e.target.closest("[data-mm]"), md = e.target.closest("[data-md]");
-    if (mm) { MOIS = new Date(MOIS.getFullYear(), MOIS.getMonth() + Number(mm.dataset.mm), 1, 12); miniCal(); return; }
+    /* ‹ › : le planning suit tout de suite (même jour du mois, ramené au dernier jour s'il n'existe pas) ; le mini-calendrier reste ouvert. */
+    if (mm) {
+      MOIS = new Date(MOIS.getFullYear(), MOIS.getMonth() + Number(mm.dataset.mm), 1, 12);
+      const dernier = new Date(MOIS.getFullYear(), MOIS.getMonth() + 1, 0).getDate();
+      REF = VUE === "mois" ? new Date(MOIS) : new Date(MOIS.getFullYear(), MOIS.getMonth(), Math.min(REF.getDate(), dernier), 12);
+      miniCal();
+      charger(false).then(() => { if (!$("mcal").hidden) miniCal(); });
+      return;
+    }
+    if (e.target.closest("[data-mvue]")) { VUE = "mois"; VUE_CHOISIE = true; REF = new Date(MOIS); ouvrirMini(false); charger(false); return; }
     if (md) { REF = deIso(md.dataset.md); ouvrirMini(false); charger(false); }
   });
   document.addEventListener("click", e => {

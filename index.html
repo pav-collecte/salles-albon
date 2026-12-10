@@ -85,7 +85,10 @@ button { cursor: pointer; }
 .mcal { position: absolute; z-index: 20; top: 100%; left: 14px; margin-top: 4px; width: 296px; max-width: calc(100vw - 28px); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.22); padding: 10px; }
 .mcal[hidden] { display: none; }
 .mcal-t { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.mcal-t b { flex: 1; text-align: center; font: 600 1rem var(--font-label); }
+.mcal-t b, .mcal-t .mcal-m { flex: 1; text-align: center; font: 600 1rem var(--font-label); }
+.mcal-t .mcal-m { width: auto; border: 0; background: none; color: var(--brand); text-decoration: underline dotted; text-underline-offset: 3px; }
+.mcal-t .mcal-m:hover { background: var(--soft); }
+.mcal-aide { margin: 6px 2px 0; font-size: .72rem; line-height: 1.3; color: var(--muted); text-align: center; }
 .mcal-t button { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; width: 34px; height: 32px; font-size: 1rem; cursor: pointer; }
 .mcal-g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
 .mcal-g .js { font-size: .7rem; color: var(--muted); padding: 2px 0; }
