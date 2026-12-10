@@ -149,7 +149,8 @@ a { color: var(--brand); font-weight: 600; }
       + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
       + `<span><b>${esc(x.nom)}</b><small>${[x.capacite ? x.capacite + (/\d$/.test(x.capacite) ? " personnes" : "") : "", x.lieu].filter(Boolean).map(esc).join(" · ")}</small>`
       + `${euros(x.tarif_journee) || euros(x.tarif_heure) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " / journée" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`).join("")}</div>`
-      + (s.id && (s.description || s.equipements) ? `<p class="desc">${esc([s.description, s.equipements ? "Équipements : " + s.equipements.replace(/;\s*/g, ", ") : ""].filter(Boolean).join("\n"))}</p>` : "") + `</div>`;
+      + (s.id && (s.description || s.equipements) ? `<p class="desc">${esc([s.description, s.equipements ? "Équipements : " + s.equipements.replace(/;\s*/g, ", ") : ""].filter(Boolean).join("\n"))}</p>` : "")
+      + (s.id && s.lieu ? `<p class="desc">📍 ${esc(s.lieu)} — <a href="https://www.openstreetmap.org/search?query=${encodeURIComponent(s.lieu + (I.commune && s.lieu.toLowerCase().indexOf(String(I.commune).toLowerCase()) < 0 ? ", " + I.commune : ""))}" target="_blank" rel="noopener">voir sur la carte</a></p>` : "") + `</div>`;
     // 2. Date et horaire
     if (s.id) {
       const prem = deIso(I.premier), der = deIso(I.dernier), y = mois.getFullYear(), m = mois.getMonth();

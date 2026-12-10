@@ -3,7 +3,7 @@
    Réseau d'abord, mais pas plus de 3 s : au-delà (réseau faible ou coupé), la copie
    gardée sur l'appareil répond aussitôt. Les appels au serveur (n8n, autre origine)
    ne passent pas ici : l'appli les met en attente elle-même. */
-const CACHE = "salles-v9";
+const CACHE = "salles-v10";
 const BASE = ["./", "./index.html", "./config.json", "./version.json", "./salles.js", "./mock.js", "./avis.js", "./qr.js", "./partage-qr.js", "./menage.js",
   "./icon-192.png", "./icon-512.png", "./favicon.png", "./apple-touch-icon.png", "./manifest.webmanifest"];
 self.addEventListener("install", e => {

@@ -2484,14 +2484,15 @@
   function ficheSalle(s, apres) {
     const st = s ? Object.assign({}, s) : { id: "", nom: "", lieu: "", capacite: "", equipements: "", description: "", louable: "non", couleur: COULEURS[DATA.salles.length % COULEURS.length], photo: "" };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
-    let confirmer = false;
+    let confirmer = false, apercuPhoto = "";   // aperçu local d'une photo importée (le site public la sert une minute plus tard)
     // Options proposées par la salle (ménage, vaisselle, sono…), avec un prix facultatif : cochées ensuite dans chaque réservation.
     const opts = optionsSalle(st.id).map(o => Object.assign({}, o)), opts0 = JSON.stringify(opts);
     const lireO = () => box.querySelectorAll("[data-on]").forEach(e => { const o = opts[+e.dataset.on]; o.nom = e.value.trim(); o.prix = box.querySelector(`[data-op="${e.dataset.on}"]`).value.trim().replace(",", "."); });
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>${s ? "Modifier la salle" : "Nouvelle salle"}</h2>`
         + `<label class="champ"><span>Nom</span><input type="text" id="s-nom" maxlength="60" value="${esc(st.nom)}" placeholder="ex. Salle des fêtes"></label>`
-        + `<label class="champ"><span>Lieu</span><input type="text" id="s-lieu" maxlength="160" value="${esc(st.lieu)}" placeholder="ex. Espace Pierre Mendès France"></label>`
+        + `<label class="champ"><span>Adresse ou lieu <small>(montrée sur la page de demande, avec un lien vers la carte)</small></span><input type="text" id="s-lieu" maxlength="160" value="${esc(st.lieu)}" placeholder="ex. Espace Pierre Mendès France, 12 rue du Dauphiné"></label>`
+          + (st.lieu ? `<p class="petit" style="margin-top:-6px"><a class="lien" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(st.lieu + (st.lieu.toLowerCase().indexOf(nomCommune().toLowerCase()) < 0 ? ", " + nomCommune() : ""))}" target="_blank" rel="noopener">🗺️ Vérifier sur la carte</a></p>` : "")
         + `<label class="case"><input type="checkbox" id="s-louable"${st.louable === "oui" ? " checked" : ""}> Louable (habitants, entreprises)</label>`
         + `<label class="champ"><span>Capacité</span><input type="text" id="s-cap" maxlength="120" value="${esc(st.capacite)}" placeholder="ex. 280 pers. debout, 200 assises"></label>`
         + `<label class="champ"><span>Équipements (séparés par ;)</span><input type="text" id="s-eq" maxlength="300" value="${esc(st.equipements)}" placeholder="Cuisine équipée; Parking; Sono"></label>`
@@ -2500,11 +2501,27 @@
         + `<div class="champ"><span>Options proposées (cochées ensuite dans chaque réservation, ajoutées à la valeur locative)</span>`
         + (opts.length ? `<div class="so-l">${opts.map((o, i) => `<div class="so-r"><input type="text" data-on="${i}" maxlength="80" value="${esc(o.nom)}" placeholder="ex. Ménage, Vaisselle, Sono" aria-label="Nom de l'option"><input type="text" inputmode="decimal" data-op="${i}" value="${esc(o.prix || "")}" placeholder="€" aria-label="Prix de l'option (facultatif)"><button type="button" class="btn ico" data-ox="${i}" aria-label="Retirer l'option">✕</button></div>`).join("")}</div>` : `<p class="petit" style="margin:2px 0 6px">Aucune option pour cette salle.</p>`)
         + `<button type="button" class="btn" data-a="opt">+ Ajouter une option</button></div>`
-        + `<label class="champ"><span>Photo (adresse https:// d'une image, facultatif)</span><input type="url" id="s-photo" maxlength="400" value="${esc(st.photo)}" placeholder="https://…"></label>`
+        + `<div class="champ"><span>Photo de la salle <small>(montrée sur la page de demande et dans la liste des salles)</small></span><div class="r-logo">${apercuPhoto || st.photo ? `<img src="${esc(apercuPhoto || st.photo)}" alt="Photo de la salle" style="max-height:110px;max-width:200px;border-radius:8px;object-fit:cover">` : `<span class="petit">Aucune photo.</span>`}`
+          + `<label class="btn">📷 ${st.photo ? "Changer la photo" : "Importer une photo"}<input type="file" id="s-fic" accept="image/*" hidden></label>${st.photo ? `<button type="button" class="lien" data-a="sansphoto">Retirer</button>` : ""}</div>`
+          + `<details style="margin-top:4px"><summary class="petit">ou adresse https:// d'une image déjà en ligne</summary><input type="url" id="s-photo" maxlength="400" value="${esc(st.photo)}" placeholder="https://…"></details></div>`
         + `<div class="champ"><span>Couleur au planning</span><div class="coul-l">${COULEURS.map(c => `<button type="button" data-c="${c}" class="${st.couleur === c ? "on" : ""}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join("")}</div></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button>${s ? `<button type="button" class="btn dang" data-a="sup">${confirmer ? "Oui, supprimer" : "Supprimer"}</button>` : ""}<button type="button" class="btn prim" data-a="ok">${s ? "Enregistrer" : "Ajouter la salle"}</button></div>`;
       box.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { lireS(); st.couleur = b.dataset.c; dessiner(); });
+      // Photo importée : réduite (1600 px, JPEG), publiée sur le site public de l'appli, puis son adresse est gardée dans la fiche
+      const fic = q("#s-fic"); if (fic) fic.onchange = async () => {
+        const fl = fic.files[0]; fic.value = ""; if (!fl) return; lireS();
+        try {
+          dessiner("Envoi de la photo…");
+          const d = await new Promise((ok, ko) => { const u = URL.createObjectURL(fl), im = new Image(); im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+            const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL("image/jpeg", .82)); }; im.onerror = () => { URL.revokeObjectURL(u); ko(new Error("Image illisible.")); }; im.src = u; });
+          const j = await api("photo-salle-deposer", { salle: st.nom || st.id, type: "image/jpeg", contenu64: d.split(",")[1] });
+          const p = j.pj || {}; if (!p.chemin) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          st.photo = p.url || new URL(p.chemin, location.href).href; apercuPhoto = d;
+          dessiner("✅ Photo importée : enregistrez la salle pour la garder (en ligne dans une minute environ).", "ok");
+        } catch (e) { dessiner(e.message, "err"); }
+      };
+      const sph = q('[data-a="sansphoto"]'); if (sph) sph.onclick = () => { lireS(); st.photo = ""; apercuPhoto = ""; dessiner("Photo retirée : enregistrez la salle pour confirmer."); };
       q('[data-a="opt"]').onclick = () => { lireS(); opts.push({ id: "", nom: "", prix: "" }); dessiner(); const l = box.querySelectorAll("[data-on]"); l[l.length - 1].focus(); };
       box.querySelectorAll("[data-ox]").forEach(b => b.onclick = () => { lireS(); opts.splice(+b.dataset.ox, 1); dessiner(); });
       q('[data-a="x"]').onclick = f.fermer;

@@ -92,6 +92,7 @@
       if (!r.id) { r.id = "d" + (n++); RES.push(r); } else RES = RES.map(x => x.id === r.id ? Object.assign({}, x, r) : x);
       return { ok: true, reservation: RES.find(x => x.id === r.id) };
     }
+    if (q.action === "photo-salle-deposer") { if (!gestion) return { ok: false, motif: "Réservé au gestionnaire." }; return { ok: true, stockage: "github", pj: { id: "photo", chemin: "photos/demo.jpg", url: "data:image/jpeg;base64," + q.contenu64 } }; }
     if (q.action === "reglement-deposer") {   // démo : pas de site public, le PDF reste dans ce navigateur
       if (!gestion) return { ok: false, motif: "Réservé au gestionnaire." };
       if (!/\.pdf$/i.test(q.nom || "")) return { ok: false, motif: "Le règlement doit être un fichier PDF." };
