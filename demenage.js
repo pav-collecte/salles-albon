@@ -11,12 +11,32 @@
   var lire = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
   var ecrire = function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} };
   if (/[?&#]demo\b/.test(location.href)) return;
+  /* Arrivée depuis le portail (lien « …#code=…&portail=1 », ou page d'origine = le portail) : on ne propose plus
+   * jamais le portail ici, ni l'installation de cette appli-ci (sinon on tourne en rond). Retenu sur l'appareil. */
+  var VIA = "pav-via-portail";
+  try {
+    var u = new URL(location.href), h = new URLSearchParams(u.hash.replace(/^#/, ""));
+    if (h.get("portail") === "1") {
+      ecrire(VIA, "1"); h.delete("portail");
+      var reste = h.toString(); history.replaceState(history.state, "", u.pathname + u.search + (reste ? "#" + reste : ""));
+    }
+  } catch (e) {}
+  var calmer = function () {
+    ecrire(VIA, "1");
+    /* Bandeaux d'installation automatiques de Collecte, Agenda et Salles : repoussés (le bouton manuel reste). */
+    var loin = String(Date.now() + 3650 * 864e5);
+    ["pav-install-plus-tard", "agenda-install-plus-tard", "salles-install-plus-tard"].forEach(function (k) { ecrire(k, loin); });
+  };
+  if (lire(VIA) === "1") { calmer(); return; }
   var t = +lire(CLE_PLUS_TARD) || 0; if (t && Date.now() - t < DELAI) return;
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
 
   fetch("portail.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (p) {
     if (!p || !/^https:\/\/[^\s"<>]+$/.test(p.adresse || "")) return;
-    try { if (new URL(p.adresse).origin === location.origin) return; } catch (e) { return; }
+    try {
+      var o = new URL(p.adresse).origin; if (o === location.origin) return;
+      if (document.referrer && new URL(document.referrer).origin === o) { calmer(); return; }
+    } catch (e) { return; }
     setTimeout(function () { montrer(p); }, 1200);
   }).catch(function () {});
 
