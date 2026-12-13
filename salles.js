@@ -2734,7 +2734,8 @@
     if (c) entrer(c); else ecranCode();
     surveillerVersion();
     if ("serviceWorker" in navigator && !DEMO) navigator.serviceWorker.register("sw.js").catch(() => {});
-    INSTALL.demarrer();
+    /* INSTALL est défini plus bas : on attend la fin du chargement du script (sinon « Cannot access INSTALL before initialization » quand la config arrive vite). */
+    Promise.resolve().then(() => INSTALL.demarrer());
   })();
 
   /* ── Installation (téléphone, ordinateur) ── */
