@@ -1783,7 +1783,7 @@
   const demConf = () => { const c = (DATA.reglages || {}).demandes || {}, df = c._defauts || DEM_DEFAUTS, m = c.mails || {};
     const mails = {}; Object.keys(df).forEach(k => { mails[k] = { objet: (m[k] || {}).objet || df[k].objet, texte: (m[k] || {}).texte || df[k].texte }; });
     return { actif: c.actif === true, calendrier: c.calendrier !== false, salles: Array.isArray(c.salles) ? c.salles : [], delai: c.delai == null ? 7 : +c.delai, horizon: +c.horizon || 12, association: c.association !== false, personnes: c.personnes !== false,
-      reglement: c.reglement || "", accueil: c.accueil || "", alerte: c.alerte || "", mails, defauts: df }; };
+      reglement: c.reglement || "", accueil: c.accueil || "", alerte: c.alerte || "", copie: (Array.isArray(c.copie) ? c.copie : []).join(", "), mails, defauts: df }; };
   const infoDem = r => { try { return (JSON.parse(r.dossier || "{}") || {}).demande || null; } catch { return null; } };
   const remplirDem = (t, v) => String(t || "").replace(/\{(\w+)\}/g, (m, k) => v[k] !== undefined ? String(v[k]) : m).replace(/\b([Mm]airie|[Cc]ommune) de ([AEIOUYÉÈÊÂÎÔH])/g, "$1 d'$2").replace(/\n{3,}/g, "\n\n").trim();
   const frLong = d => fr(deIso(d), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -1912,7 +1912,7 @@
     const CS = ((DATA.reglages || {}).demandes || {}).console || {};
     const ORIG = { commune: "réglage de la commune", commun: "réglage commun", defaut: "valeur par défaut" };
     const lireD = () => {
-      c.actif = q("#g-actif").checked; c.alerte = q("#g-al").value.trim().toLowerCase();
+      c.actif = q("#g-actif").checked; c.alerte = q("#g-al").value.trim().toLowerCase(); c.copie = q("#g-cp") ? q("#g-cp").value.trim().toLowerCase() : c.copie;
       const coch = [...box.querySelectorAll("[data-gs]")].filter(x => x.checked).map(x => x.dataset.gs); c.salles = coch.length === louables.length ? [] : coch;
       c.mails[mail] = { objet: q("#g-mo").value.trim(), texte: q("#g-mt").value.trim() };
     };
@@ -1929,7 +1929,8 @@
         + `<h3 class="sec">📣 Faire connaître la page</h3><p class="petit">${c.actif ? "" : "⚠️ Les demandes sont fermées : ouvrez-les avant de diffuser la page. "}QR code à afficher en mairie et dans les salles, lien à partager (message, e-mail, réseaux sociaux), image pour le bulletin municipal.</p><div id="g-diff"></div>`
         + `<h3 class="sec">Salles proposées</h3><p class="petit">Décochez une salle pour la retirer de la page (travaux, salle indisponible) sans fermer les autres. Seules les salles « louables » peuvent être proposées.</p>`
         + `<div class="champ">${louables.length ? louables.map(s => `<label class="coche-l"><input type="checkbox" data-gs="${esc(s.id)}"${!c.salles.length || c.salles.includes(s.id) ? " checked" : ""}> ${esc(s.nom)}</label>`).join("") : `<p class="petit">Aucune salle louable : cochez « louable » dans la fiche d'une salle.</p>`}</div>`
-        + `<h3 class="sec">Alerte</h3><label class="champ"><span>E-mail prévenu à chaque nouvelle demande</span><input type="email" id="g-al" maxlength="120" value="${esc(c.alerte)}" placeholder="${esc(((DATA.reglages || {}).alertes || {}).email || "ex. salles@mairie.fr")}"></label><p class="petit">Vide : l'adresse des alertes de l'appli, sinon les gestionnaires des salles qui ont un e-mail dans leur fiche agent (console). En répondant à ce message, vous écrivez directement au demandeur.</p>`
+        + `<h3 class="sec">Alerte</h3><label class="champ"><span>E-mail prévenu à chaque nouvelle demande</span><input type="email" id="g-al" maxlength="120" value="${esc(c.alerte)}" placeholder="${esc(((DATA.reglages || {}).alertes || {}).email || "ex. salles@mairie.fr")}"></label>`
+        + `<label class="champ"><span>En copie <small style="font-weight:400">(une ou plusieurs adresses séparées par une virgule, par exemple pour vérifier que les alertes partent)</small></span><input type="text" id="g-cp" maxlength="300" value="${esc(c.copie || "")}" placeholder="ex. verification@mairie.fr" autocomplete="off"></label><p class="petit">Vide : l'adresse des alertes de l'appli, sinon les gestionnaires des salles qui ont un e-mail dans leur fiche agent (console). En répondant à ce message, vous écrivez directement au demandeur.</p>`
         + (() => { const al = ((DATA.reglages || {}).demandes || {})._alertes; if (!Array.isArray(al)) return ""; return al.length ? `<p class="msg ok">✉️ Prévenu(s) aujourd'hui à chaque demande : <b>${al.map(esc).join(", ")}</b></p>` : `<p class="msg err">⚠️ Personne n'est prévenu par e-mail des nouvelles demandes : indiquez une adresse ci-dessus.</p>`; })()
         + `<h3 class="sec">E-mails envoyés au demandeur</h3><p class="petit">Le logo de la commune est ajouté en tête. Au moment de répondre à une demande, vous pouvez encore modifier l'e-mail.</p>`
         + `<div class="champ"><div class="theme-ch">${Object.keys(LIB).map(k => `<button type="button" class="btn${k === mail ? " on" : ""}" data-gm="${k}">${{ accuse: "Accusé", accepte: "Accepté", refuse: "Refusé" }[k]}</button>`).join("")}</div><p class="petit">${LIB[mail]}. Mots remplacés automatiquement : <b>{nom}</b> <b>{salle}</b> <b>{date}</b> <b>{debut}</b> <b>{fin}</b> <b>{motif}</b> <b>{commune}</b>${mail !== "accuse" ? " <b>{message}</b> (votre message ou votre motif)" : ""}.</p></div>`
@@ -1949,7 +1950,7 @@
       q('[data-a="ok"]').onclick = async () => {
         lireD();
         if (c.actif && !louables.length) return dessiner("Aucune salle louable : rendez au moins une salle louable avant d'ouvrir les demandes.", "err");
-        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, salles: c.salles, alerte: c.alerte, mails: c.mails }, pieces: piecesListe() });
+        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, salles: c.salles, alerte: c.alerte, copie: c.copie || "", mails: c.mails }, pieces: piecesListe() });
           if (!j.demandes) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
           DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts, console: CS }) }); f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées).");
         } catch (e) { dessiner(e.message, "err"); }
@@ -1962,8 +1963,8 @@
   function parametres() {
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large", "par");
     const R = () => DATA.reglages || {};
-    let vue = (R().defauts || {}).vue || "mois", statut = (R().defauts || {}).statut || "option", alerte = (R().alertes || {}).email || "";
-    const lireP = () => { vue = q("#p-vue").value; statut = q("#p-statut").value; alerte = q("#p-alerte").value.trim().toLowerCase(); };
+    let vue = (R().defauts || {}).vue || "mois", statut = (R().defauts || {}).statut || "option", alerte = (R().alertes || {}).email || "", copie = ((R().alertes || {}).copie || []).join(", ");
+    const lireP = () => { vue = q("#p-vue").value; statut = q("#p-statut").value; alerte = q("#p-alerte").value.trim().toLowerCase(); copie = q("#p-copie").value.trim().toLowerCase(); };
     const bloc = (ico, titre, corps) => `<section class="par-b"><h3>${ico} ${titre}</h3>${corps}</section>`;
     const ligneBtn = (cle, titre, detail) => `<button type="button" class="par-l" data-p="${cle}"><span><b>${titre}</b><small>${detail}</small></span><i>›</i></button>`;
     function dessiner(msg, cl) {
@@ -1991,7 +1992,8 @@
         + bloc("🌐", "Demandes en ligne", ligneBtn("demandes", "Page de demande de réservation", (demConf().actif ? "ouverte" : "fermée") + " · salles proposées, alerte, e-mails au demandeur"))
         + (SESSION && SESSION.id === "admin" ? bloc("🧹", "Ménage des essais", ligneBtn("menage", "Supprimer les réservations d'essai", "réservé à l'administrateur · avec leurs pièces jointes")) : "")
         + bloc("🔔", "Alertes",
-          `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document</span><input type="email" id="p-alerte" maxlength="120" value="${esc(alerte)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`)
+          `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document</span><input type="email" id="p-alerte" maxlength="120" value="${esc(alerte)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`
+          + `<label class="champ"><span>En copie <small style="font-weight:400">(une ou plusieurs adresses, séparées par une virgule)</small></span><input type="text" id="p-copie" maxlength="300" value="${esc(copie)}" placeholder="ex. verification@mairie.fr" autocomplete="off"></label>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
@@ -2014,7 +2016,7 @@
         try {
           const df = R().defauts || {};
           if (vue !== (df.vue || "mois") || statut !== (df.statut || "option")) { const k = await api("reglages-dossier", { defauts: { statut, vue }, pieces: piecesListe() }); if (!k.defauts) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard."); DATA.reglages = Object.assign({}, R(), { defauts: k.defauts }); }
-          if (alerte !== ((R().alertes || {}).email || "")) { const k = await api("reglages-dossier", { alertes: { email: alerte }, pieces: piecesListe() }); if (!k.alertes) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard."); DATA.reglages = Object.assign({}, R(), { alertes: k.alertes }); }
+          if (alerte !== ((R().alertes || {}).email || "") || copie !== ((R().alertes || {}).copie || []).join(", ")) { const k = await api("reglages-dossier", { alertes: { email: alerte, copie }, pieces: piecesListe() }); if (!k.alertes) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard."); DATA.reglages = Object.assign({}, R(), { alertes: k.alertes }); }
           f.fermer(); toast("Paramètres enregistrés.");
         } catch (e) { b.disabled = false; dessiner(e.message, "err"); }
       };
@@ -2484,6 +2486,8 @@
   function ficheSalle(s, apres) {
     const st = s ? Object.assign({}, s) : { id: "", nom: "", lieu: "", capacite: "", equipements: "", description: "", louable: "non", couleur: COULEURS[DATA.salles.length % COULEURS.length], photo: "" };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    // Aperçu des pastilles (pictos.js) mis à jour pendant la saisie de la capacité ou des équipements
+    box.addEventListener("input", e => { if (!window.PAV_PICTOS || !/^s-(eq|cap)$/.test(e.target.id || "")) return; const z = q("#s-pastilles"); if (z) z.innerHTML = PAV_PICTOS.pastilles(q("#s-cap").value.trim(), q("#s-eq").value.trim()); });
     let confirmer = false, apercuPhoto = "";   // aperçu local d'une photo importée (le site public la sert une minute plus tard)
     // Options proposées par la salle (ménage, vaisselle, sono…), avec un prix facultatif : cochées ensuite dans chaque réservation.
     const opts = optionsSalle(st.id).map(o => Object.assign({}, o)), opts0 = JSON.stringify(opts);
@@ -2495,8 +2499,9 @@
           + (st.lieu ? `<p class="petit" style="margin-top:-6px"><a class="lien" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(st.lieu + (st.lieu.toLowerCase().indexOf(nomCommune().toLowerCase()) < 0 ? ", " + nomCommune() : ""))}" target="_blank" rel="noopener">🗺️ Vérifier sur la carte</a></p>` : "")
         + `<label class="case"><input type="checkbox" id="s-louable"${st.louable === "oui" ? " checked" : ""}> Louable (habitants, entreprises)</label>`
         + `<label class="champ"><span>Capacité</span><input type="text" id="s-cap" maxlength="120" value="${esc(st.capacite)}" placeholder="ex. 280 pers. debout, 200 assises"></label>`
-        + `<label class="champ"><span>Équipements (séparés par ;)</span><input type="text" id="s-eq" maxlength="300" value="${esc(st.equipements)}" placeholder="Cuisine équipée; Parking; Sono"></label>`
-        + `<label class="champ"><span>Description</span><input type="text" id="s-desc" maxlength="300" value="${esc(st.description)}"></label>`
+        + `<label class="champ"><span>Équipements (séparés par ;)</span><textarea id="s-eq" maxlength="300" rows="3" placeholder="Cuisine équipée; Parking; Sono">${esc(st.equipements)}</textarea></label>`
+        + (window.PAV_PICTOS ? `<div class="champ" style="margin-top:-4px"><span class="petit">Aperçu sur la page de demande (le pictogramme est choisi d'après les mots : cuisine, tables, parking, sono, PMR…)</span><div id="s-pastilles">${PAV_PICTOS.pastilles(st.capacite, st.equipements)}</div></div>` : "")
+        + `<label class="champ"><span>Description <small style="font-weight:400">(montrée sur la page de demande, 300 caractères au plus)</small></span><textarea id="s-desc" maxlength="300" rows="4">${esc(st.description)}</textarea></label>`
         + `<div class="champ"><span>Valeur locative (pour facturer ou valoriser les prêts gratuits) — un changement ne touche pas les réservations déjà faites</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">€ par heure</span><input type="text" inputmode="decimal" id="s-th" value="${esc(st.tarif_heure || "")}" placeholder="ex. 25"></label><label class="champ" style="margin:0"><span class="petit">€ par journée</span><input type="text" inputmode="decimal" id="s-tj" value="${esc(st.tarif_journee || "")}" placeholder="ex. 180"></label></div></div>`
         + `<div class="champ"><span>Options proposées (cochées ensuite dans chaque réservation, ajoutées à la valeur locative)</span>`
         + (opts.length ? `<div class="so-l">${opts.map((o, i) => `<div class="so-r"><input type="text" data-on="${i}" maxlength="80" value="${esc(o.nom)}" placeholder="ex. Ménage, Vaisselle, Sono" aria-label="Nom de l'option"><input type="text" inputmode="decimal" data-op="${i}" value="${esc(o.prix || "")}" placeholder="€" aria-label="Prix de l'option (facultatif)"><button type="button" class="btn ico" data-ox="${i}" aria-label="Retirer l'option">✕</button></div>`).join("")}</div>` : `<p class="petit" style="margin:2px 0 6px">Aucune option pour cette salle.</p>`)
@@ -2734,7 +2739,8 @@
     if (c) entrer(c); else ecranCode();
     surveillerVersion();
     if ("serviceWorker" in navigator && !DEMO) navigator.serviceWorker.register("sw.js").catch(() => {});
-    INSTALL.demarrer();
+    /* INSTALL est défini plus bas : on attend la fin du chargement du script (sinon « Cannot access INSTALL before initialization » quand la config arrive vite). */
+    Promise.resolve().then(() => INSTALL.demarrer());
   })();
 
   /* ── Installation (téléphone, ordinateur) ── */

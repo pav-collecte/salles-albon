@@ -27,7 +27,11 @@ h2 { font-size: 1.08rem; margin: 0 0 10px; display: flex; align-items: center; g
 h2 i { font-style: normal; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; font-size: .9rem; flex: none; }
 .sous { color: var(--muted); margin: 0; }
 .accueil { white-space: pre-line; margin: 10px 0 0; }
-.salles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.salles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; grid-auto-flow: row dense; }
+/* Description de la salle choisie : juste sous sa ligne (toute la largeur ; les tuiles suivantes comblent la ligne au-dessus) */
+.sa-detail { grid-column: 1 / -1; position: relative; margin-top: 2px; }
+.sa-detail .desc { margin-top: 0; }
+.sa-detail::before { content: ""; position: absolute; top: -8px; left: var(--fleche, 40px); width: 14px; height: 14px; background: var(--soft); transform: rotate(45deg); }
 .sa { appearance: none; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 2px solid var(--line); border-radius: 12px; padding: 0; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
 .sa:hover { border-color: var(--brand); }
 .sa.on { border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 25%, transparent); }
@@ -74,6 +78,7 @@ a { color: var(--brand); font-weight: 600; }
 </head>
 <body>
 <main id="page"><div class="carte"><p class="sous">Chargement…</p></div></main>
+<script src="pictos.js"></script>
 <script>
 (async () => {
   "use strict";
@@ -102,6 +107,8 @@ a { color: var(--brand); font-weight: 600; }
   const couleur = a.couleur && /^#[0-9a-f]{6}$/i.test(a.couleur) ? a.couleur : "";
   if (couleur) document.documentElement.style.setProperty("--brand", couleur);
   if (!url) return erreur("Aucun serveur configuré pour cette commune.");
+  // Tarifs sur la page publique : masqués par défaut (demande de sixtine, 13/12) ; config.json de la commune : "salles": {"tarifs_publics": true} pour les afficher.
+  const PRIX = a.tarifs_publics === true;
   const api = async (action, donnees) => {
     let r;
     try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ action, commune }, donnees || {})) }); }
@@ -139,6 +146,19 @@ a { color: var(--brand); font-weight: 600; }
     const t = l.map(o => [minutes(o.debut), minutes(o.fin)]).sort((x, y) => x[0] - y[0]); let c = 8 * 60;
     for (const [d0, f0] of t) { if (d0 > c) return false; c = Math.max(c, f0); } return c >= 23 * 60 + 59; };
 
+  // Description, équipements et lieu de la salle choisie, affichés juste sous elle (dans la grille des salles)
+  // Description, équipements (pictogrammes) et lieu de la salle choisie, affichés juste sous elle (dans la grille des salles)
+  const detailSalle = s => {
+    const t = s.description ? `<span>${esc(s.description)}</span>` : "";
+    const e = window.PAV_PICTOS ? PAV_PICTOS.pastilles(s.capacite, s.equipements) : "";   // pictos.js (pastilles des équipements)
+    const l = s.lieu ? `📍 ${esc(s.lieu)} — <a href="https://www.openstreetmap.org/search?query=${encodeURIComponent(s.lieu + (I.commune && s.lieu.toLowerCase().indexOf(String(I.commune).toLowerCase()) < 0 ? ", " + I.commune : ""))}" target="_blank" rel="noopener">voir sur la carte</a>` : "";
+    return t || e || l ? `<div class="sa-detail" id="sa-detail"><div class="desc">${t}${e}${l}</div></div>` : "";
+  };
+  // Petite flèche du cadre de description, sous le milieu de la tuile choisie
+  const placerFleche = () => { const d = $("sa-detail"), b = page.querySelector(".sa.on"); if (!d || !b) return;
+    d.style.setProperty("--fleche", Math.max(12, b.offsetLeft - d.offsetLeft + b.offsetWidth / 2 - 7) + "px"); };
+  addEventListener("resize", placerFleche);
+
   function dessiner(msg, cl) {
     const s = S(choix.salle);
     let h = `<div class="carte"><div class="tete">${I.logo ? `<img src="${I.logo}" alt="">` : ""}<b>Mairie ${/^[aeiouyhéèêâîô]/i.test(I.commune || "") ? "d'" : "de "}${esc(I.commune)}</b></div>`
@@ -148,9 +168,8 @@ a { color: var(--brand); font-weight: 600; }
     h += `<div class="carte"><h2><i>1</i>La salle</h2><div class="salles">${I.salles.map(x => `<button type="button" class="sa${x.id === choix.salle ? " on" : ""}" data-salle="${esc(x.id)}" aria-pressed="${x.id === choix.salle}">`
       + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
       + `<span><b>${esc(x.nom)}</b><small>${[x.capacite ? x.capacite + (/\d$/.test(x.capacite) ? " personnes" : "") : "", x.lieu].filter(Boolean).map(esc).join(" · ")}</small>`
-      + `${euros(x.tarif_journee) || euros(x.tarif_heure) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " / journée" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`).join("")}</div>`
-      + (s.id && (s.description || s.equipements) ? `<p class="desc">${esc([s.description, s.equipements ? "Équipements : " + s.equipements.replace(/;\s*/g, ", ") : ""].filter(Boolean).join("\n"))}</p>` : "")
-      + (s.id && s.lieu ? `<p class="desc">📍 ${esc(s.lieu)} — <a href="https://www.openstreetmap.org/search?query=${encodeURIComponent(s.lieu + (I.commune && s.lieu.toLowerCase().indexOf(String(I.commune).toLowerCase()) < 0 ? ", " + I.commune : ""))}" target="_blank" rel="noopener">voir sur la carte</a></p>` : "") + `</div>`;
+      + `${PRIX && (euros(x.tarif_journee) || euros(x.tarif_heure)) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " / journée" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`
+      + (x.id === choix.salle ? detailSalle(x) : "")).join("")}</div></div>`;
     // 2. Date et horaire
     if (s.id) {
       const prem = deIso(I.premier), der = deIso(I.dernier), y = mois.getFullYear(), m = mois.getMonth();
@@ -191,6 +210,7 @@ a { color: var(--brand); font-weight: 600; }
         + `<div class="actions"><button type="submit" class="btn" id="envoyer">📨 Envoyer ma demande</button></div></form>`;
     }
     page.innerHTML = h;
+    placerFleche();
     brancher();
   }
 
