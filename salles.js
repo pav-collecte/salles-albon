@@ -2484,8 +2484,6 @@
   function ficheSalle(s, apres) {
     const st = s ? Object.assign({}, s) : { id: "", nom: "", lieu: "", capacite: "", equipements: "", description: "", louable: "non", couleur: COULEURS[DATA.salles.length % COULEURS.length], photo: "" };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
-    // Aperçu des pastilles (pictos.js) mis à jour pendant la saisie de la capacité ou des équipements
-    box.addEventListener("input", e => { if (!window.PAV_PICTOS || !/^s-(eq|cap)$/.test(e.target.id || "")) return; const z = q("#s-pastilles"); if (z) z.innerHTML = PAV_PICTOS.pastilles(q("#s-cap").value.trim(), q("#s-eq").value.trim()); });
     let confirmer = false, apercuPhoto = "";   // aperçu local d'une photo importée (le site public la sert une minute plus tard)
     // Options proposées par la salle (ménage, vaisselle, sono…), avec un prix facultatif : cochées ensuite dans chaque réservation.
     const opts = optionsSalle(st.id).map(o => Object.assign({}, o)), opts0 = JSON.stringify(opts);
@@ -2497,9 +2495,8 @@
           + (st.lieu ? `<p class="petit" style="margin-top:-6px"><a class="lien" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(st.lieu + (st.lieu.toLowerCase().indexOf(nomCommune().toLowerCase()) < 0 ? ", " + nomCommune() : ""))}" target="_blank" rel="noopener">🗺️ Vérifier sur la carte</a></p>` : "")
         + `<label class="case"><input type="checkbox" id="s-louable"${st.louable === "oui" ? " checked" : ""}> Louable (habitants, entreprises)</label>`
         + `<label class="champ"><span>Capacité</span><input type="text" id="s-cap" maxlength="120" value="${esc(st.capacite)}" placeholder="ex. 280 pers. debout, 200 assises"></label>`
-        + `<label class="champ"><span>Équipements (séparés par ;)</span><textarea id="s-eq" maxlength="300" rows="3" placeholder="Cuisine équipée; Parking; Sono">${esc(st.equipements)}</textarea></label>`
-        + (window.PAV_PICTOS ? `<div class="champ" style="margin-top:-4px"><span class="petit">Aperçu sur la page de demande (le pictogramme est choisi d'après les mots : cuisine, tables, parking, sono, PMR…)</span><div id="s-pastilles">${PAV_PICTOS.pastilles(st.capacite, st.equipements)}</div></div>` : "")
-        + `<label class="champ"><span>Description <small style="font-weight:400">(montrée sur la page de demande, 300 caractères au plus)</small></span><textarea id="s-desc" maxlength="300" rows="4">${esc(st.description)}</textarea></label>`
+        + `<label class="champ"><span>Équipements (séparés par ;)</span><input type="text" id="s-eq" maxlength="300" value="${esc(st.equipements)}" placeholder="Cuisine équipée; Parking; Sono"></label>`
+        + `<label class="champ"><span>Description</span><input type="text" id="s-desc" maxlength="300" value="${esc(st.description)}"></label>`
         + `<div class="champ"><span>Valeur locative (pour facturer ou valoriser les prêts gratuits) — un changement ne touche pas les réservations déjà faites</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">€ par heure</span><input type="text" inputmode="decimal" id="s-th" value="${esc(st.tarif_heure || "")}" placeholder="ex. 25"></label><label class="champ" style="margin:0"><span class="petit">€ par journée</span><input type="text" inputmode="decimal" id="s-tj" value="${esc(st.tarif_journee || "")}" placeholder="ex. 180"></label></div></div>`
         + `<div class="champ"><span>Options proposées (cochées ensuite dans chaque réservation, ajoutées à la valeur locative)</span>`
         + (opts.length ? `<div class="so-l">${opts.map((o, i) => `<div class="so-r"><input type="text" data-on="${i}" maxlength="80" value="${esc(o.nom)}" placeholder="ex. Ménage, Vaisselle, Sono" aria-label="Nom de l'option"><input type="text" inputmode="decimal" data-op="${i}" value="${esc(o.prix || "")}" placeholder="€" aria-label="Prix de l'option (facultatif)"><button type="button" class="btn ico" data-ox="${i}" aria-label="Retirer l'option">✕</button></div>`).join("")}</div>` : `<p class="petit" style="margin:2px 0 6px">Aucune option pour cette salle.</p>`)
@@ -2737,8 +2734,7 @@
     if (c) entrer(c); else ecranCode();
     surveillerVersion();
     if ("serviceWorker" in navigator && !DEMO) navigator.serviceWorker.register("sw.js").catch(() => {});
-    /* INSTALL est défini plus bas : on attend la fin du chargement du script (sinon « Cannot access INSTALL before initialization » quand la config arrive vite). */
-    Promise.resolve().then(() => INSTALL.demarrer());
+    INSTALL.demarrer();
   })();
 
   /* ── Installation (téléphone, ordinateur) ── */
