@@ -4,7 +4,7 @@
    gardée sur l'appareil répond aussitôt. Les appels au serveur (n8n, autre origine)
    ne passent pas ici : l'appli les met en attente elle-même. */
 const CACHE = "salles-v14";
-const BASE = ["./", "./index.html", "./config.json", "./version.json", "./salles.js", "./mock.js", "./avis.js", "./qr.js", "./partage-qr.js", "./menage.js", "./demenage.js",
+const BASE = ["./", "./index.html", "./config.json", "./version.json", "./salles.js", "./mock.js", "./avis.js", "./qr.js", "./partage-qr.js", "./menage.js", "./demenage.js", "./pictos.js",
   "./icon-192.png", "./icon-512.png", "./favicon.png", "./apple-touch-icon.png", "./manifest.webmanifest"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(BASE.map(u => c.add(new Request(u, { cache: "no-cache" })).catch(() => {})))).then(() => self.skipWaiting()));
