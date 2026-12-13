@@ -106,6 +106,8 @@ a { color: var(--brand); font-weight: 600; }
   const couleur = a.couleur && /^#[0-9a-f]{6}$/i.test(a.couleur) ? a.couleur : "";
   if (couleur) document.documentElement.style.setProperty("--brand", couleur);
   if (!url) return erreur("Aucun serveur configuré pour cette commune.");
+  // Tarifs sur la page publique : masqués par défaut (demande de sixtine, 13/12) ; config.json de la commune : "salles": {"tarifs_publics": true} pour les afficher.
+  const PRIX = a.tarifs_publics === true;
   const api = async (action, donnees) => {
     let r;
     try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ action, commune }, donnees || {})) }); }
@@ -163,7 +165,7 @@ a { color: var(--brand); font-weight: 600; }
     h += `<div class="carte"><h2><i>1</i>La salle</h2><div class="salles">${I.salles.map(x => `<button type="button" class="sa${x.id === choix.salle ? " on" : ""}" data-salle="${esc(x.id)}" aria-pressed="${x.id === choix.salle}">`
       + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
       + `<span><b>${esc(x.nom)}</b><small>${[x.capacite ? x.capacite + (/\d$/.test(x.capacite) ? " personnes" : "") : "", x.lieu].filter(Boolean).map(esc).join(" · ")}</small>`
-      + `${euros(x.tarif_journee) || euros(x.tarif_heure) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " / journée" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`
+      + `${PRIX && (euros(x.tarif_journee) || euros(x.tarif_heure)) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " / journée" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`
       + (x.id === choix.salle ? detailSalle(x) : "")).join("")}</div></div>`;
     // 2. Date et horaire
     if (s.id) {
