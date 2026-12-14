@@ -133,8 +133,14 @@ a { color: var(--brand); font-weight: 600; }
   const fr = (s, o) => deIso(s).toLocaleDateString("fr-FR", o || { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const euros = v => { const n = Number(String(v).replace(",", ".")); return isFinite(n) && n > 0 ? n.toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: n % 1 ? 2 : 0 }) : ""; };
   const ouvert = Date.now();
-  let I;
-  try { I = await api("demande-infos"); } catch (e) { return erreur(e.message); }
+  // Ouverture rapide : la copie publiée avec la page (demande-infos.json, sans les créneaux pris) s'affiche tout de suite ;
+  // la réponse du serveur (1 à 3 s) la remplace dès qu'elle arrive, avec le calendrier.
+  const vivant = api("demande-infos").then(j => ({ j }), e => ({ e }));
+  const copie = fetch("demande-infos.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(j => j && j.copie && j.ok && Array.isArray(j.salles) ? { j, copie: true } : null, () => null);
+  let p0 = await Promise.race([vivant, copie]);
+  if (!p0) p0 = await vivant;
+  if (p0.e) return erreur(p0.e.message);
+  let I = p0.j, ATTENTE = !!p0.copie;
   // Logo de la commune : celui du serveur, sinon celui du site (logo.png) ; réduit pour l'en-tête des e-mails
   const LOGO_SITE = a.logo ? a.logo : "";
   if (!I.logo && LOGO_SITE) I.logo = LOGO_SITE;
@@ -193,7 +199,8 @@ a { color: var(--brand); font-weight: 600; }
         + `<em class="nr">${x.motif === "indisponible" ? "Indisponible pour le moment" : "Non réservable en ligne"}</em></span></button>`
         + (x.id === vueAutre ? detailSalle(x, true) : "")).join("") + `</div></div>`;
     // 2. Date et horaire
-    if (s.id) {
+    if (s.id && ATTENTE) h += `<div class="carte" id="etape2"><h2><i>2</i>La date et l'horaire</h2><p class="petit">⏳ Chargement du calendrier…</p></div>`;
+    else if (s.id) {
       const prem = deIso(I.premier), der = deIso(I.dernier), y = mois.getFullYear(), m = mois.getMonth();
       const decal = (new Date(y, m, 1).getDay() + 6) % 7, nb = new Date(y, m + 1, 0).getDate();
       let cases = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"].map(x => `<div class="jn">${x}</div>`).join("") + "<div></div>".repeat(decal);
@@ -305,6 +312,19 @@ a { color: var(--brand); font-weight: 600; }
   }
   async function reload() { try { I = await api("demande-infos"); } catch (e) { return erreur(e.message); } dessiner(); }
   dessiner();
+  // Réponse du serveur arrivée après la copie : on la prend, sans perdre ce qui est déjà saisi ni le champ en cours
+  if (ATTENTE) vivant.then(p => {
+    if (p.e && p.e.j && p.e.j.ferme) return erreur(p.e.message);
+    if (p.e) { ATTENTE = false; const c = page.querySelector("#etape2 .petit"); if (c) c.textContent = "Calendrier indisponible pour le moment : " + p.e.message; return; }
+    if (!p.j.ok) return erreur(p.j.motif || "Demandes fermées.");
+    const act = document.activeElement && document.activeElement.id;
+    lireForm(); lireHoraire();
+    if (!p.j.logo && I.logo) p.j.logo = I.logo;
+    I = p.j; ATTENTE = false;
+    if (choix.salle && !I.salles.some(x => x.id === choix.salle)) choix.salle = "";
+    dessiner();
+    if (act && $(act)) try { $(act).focus({ preventScroll: true }); } catch {}
+  });
 })();
 </script>
 
