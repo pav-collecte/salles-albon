@@ -9,6 +9,8 @@
      (la commune et le serveur viennent de config.json). À mettre en lien ou à intégrer sur le site de la commune :
      demande.html            page complète
      demande.html?integre    sans marges ni fond, pour une intégration dans une page (iframe, hauteur ajustée)
+                             la page hôte écoute postMessage : pavSallesHauteur (hauteur de l'iframe) et pavSallesDefiler
+                             (position à montrer quand l'écran suit la saisie : faire défiler jusqu'au haut de l'iframe + cette valeur)
      demande.html#salle=<id> salle choisie d'avance
      La demande arrive dans l'appli Salles (bouton « 📨 Demandes ») ; la mairie l'accepte ou la refuse. -->
 <style>
@@ -180,7 +182,7 @@ a { color: var(--brand); font-weight: 600; }
         cases += `<button type="button" class="j${di === choix.date ? " on" : ""}${plein(l) ? " plein" : ""}" data-date="${di}"${hors ? " disabled" : ""} aria-label="${esc(fr(di))}${l.length ? " : " + l.length + " créneau" + (l.length > 1 ? "x" : "") + " occupé" + (l.length > 1 ? "s" : "") : ""}">${j}<span class="pts">${l.slice(0, 4).map(o => `<i${o.attente ? ' class="at"' : ""}></i>`).join("")}</span></button>`;
       }
       const avant = new Date(y, m, 1) > new Date(prem.getFullYear(), prem.getMonth(), 1), apres = new Date(y, m + 1, 1) <= der;
-      h += `<div class="carte"><h2><i>2</i>La date et l'horaire</h2>`
+      h += `<div class="carte" id="etape2"><h2><i>2</i>La date et l'horaire</h2>`
         + (CAL ? `<div class="cal-t"><button type="button" class="btn sec" data-mois="-1"${avant ? "" : " disabled"} aria-label="Mois précédent">‹</button><b>${esc(mois.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}</b><button type="button" class="btn sec" data-mois="1"${apres ? "" : " disabled"} aria-label="Mois suivant">›</button></div>`
         + `<div class="cal">${cases}</div><div class="leg">${CAL ? `<span><i></i>déjà réservé</span><span><i class="at"></i>demande en cours</span>` : ""}${I.delai ? `<span>Demandes au moins ${I.delai} jour${I.delai > 1 ? "s" : ""} à l'avance</span>` : ""}</div>` : `<label class="champ"><span>Date souhaitée <em>*</em></span><input type="date" id="date-simple" min="${I.premier}" max="${I.dernier}" value="${esc(choix.date)}"></label>`
           + `<p class="petit">${I.delai ? `Demandes au moins ${I.delai} jour${I.delai > 1 ? "s" : ""} à l'avance, ` : ""}jusqu'au ${esc(fr(I.dernier, { day: "numeric", month: "long", year: "numeric" }))}. Le calendrier des réservations n'est pas public : la mairie vous dira si la salle est libre.</p>`);
@@ -216,6 +218,20 @@ a { color: var(--brand); font-weight: 600; }
 
   const FORM = {};
   const lireForm = () => { ["nom", "organisme", "email", "telephone", "motif", "personnes", "message"].forEach(k => { const e = $(k); if (e) FORM[k] = e.value; }); const ac = $("accepte"); if (ac) FORM.accepte = ac.checked; };
+  // L'écran suit la saisie : après un choix, défiler jusqu'à l'étape suivante et placer le curseur sur le premier champ à remplir.
+  // Dans une page hôte (iframe ajustée à sa hauteur), la page hôte reçoit aussi la position à montrer (pavSallesDefiler).
+  const allerA = (bloc, champ) => {
+    if (!bloc) return;
+    const rm = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    bloc.scrollIntoView({ block: "start", behavior: rm });
+    if (window.parent !== window) try { window.parent.postMessage({ pavSallesDefiler: Math.max(0, bloc.getBoundingClientRect().top + scrollY - 12) }, "*"); } catch {}
+    if (champ) setTimeout(() => { try { champ.focus({ preventScroll: true }); } catch {} }, rm === "smooth" ? 350 : 0);
+  };
+  const suivant = () => {
+    if (!choix.journee) for (const k of ["debut", "fin"]) { const e = $(k); if (e && !e.value) return allerA(page.querySelector(".occ") || $("etape2"), e); }
+    const f = $("form"); if (!f) return;
+    allerA(f, [...f.querySelectorAll('input[type="text"],input[type="email"],input[type="tel"],input[type="number"],textarea')].find(x => x.id !== "site_web" && !x.value.trim()) || $("envoyer"));
+  };
   const lireHoraire = () => { const j = $("journee"); if (j) choix.journee = j.checked; const d0 = $("debut"), f0 = $("fin"); if (d0) choix.debut = d0.value; if (f0) choix.fin = f0.value; };
   const horaire = () => choix.journee ? ["08:00", "24:00"] : [choix.debut, choix.fin];
   function recap() {
@@ -224,12 +240,15 @@ a { color: var(--brand); font-weight: 600; }
     r.innerHTML = `<b>${esc(S(choix.salle).nom)}</b><br>${esc(fr(choix.date))}${d0 && f0 ? ", " + (choix.journee ? "toute la journée" : "de " + esc(d0) + " à " + esc(f0)) : " — <span style=\"color:var(--alert)\">horaire à choisir</span>"}`;
   }
   function brancher() {
-    page.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.salle = b.dataset.salle; dessiner(); });
+    page.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); const avant = choix.salle; choix.salle = b.dataset.salle; dessiner();
+      if (avant !== choix.salle && !choix.date) setTimeout(() => allerA($("etape2")), 250); });
     page.querySelectorAll("[data-mois]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); mois = new Date(mois.getFullYear(), mois.getMonth() + +b.dataset.mois, 1); dessiner(); });
-    const ds = $("date-simple"); if (ds) ds.onchange = () => { lireForm(); lireHoraire(); const v = ds.value; if (v && v >= I.premier && v <= I.dernier) { choix.date = v; dessiner(); const e = $("debut"); if (e && !choix.debut) e.focus(); } else if (v) { ds.setCustomValidity("Date hors de la période ouverte"); ds.reportValidity(); } };
-    page.querySelectorAll("[data-date]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.date = b.dataset.date; dessiner(); const e = $("debut"); if (e && !choix.debut) e.focus(); });
-    const j = $("journee"); if (j) j.onchange = () => { lireForm(); lireHoraire(); dessiner(); };
+    const ds = $("date-simple"); if (ds) ds.onchange = () => { lireForm(); lireHoraire(); const v = ds.value; if (v && v >= I.premier && v <= I.dernier) { choix.date = v; dessiner(); suivant(); } else if (v) { ds.setCustomValidity("Date hors de la période ouverte"); ds.reportValidity(); } };
+    page.querySelectorAll("[data-date]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.date = b.dataset.date; dessiner(); suivant(); });
+    const j = $("journee"); if (j) j.onchange = () => { lireForm(); lireHoraire(); dessiner(); if (choix.journee) suivant(); };
     ["debut", "fin"].forEach(k => { const e = $(k); if (e) e.oninput = () => { lireHoraire(); recap(); }; });
+    const db = $("debut"); if (db) db.onchange = () => { lireHoraire(); const f1 = $("fin"); if (choix.debut && f1 && !f1.value) f1.focus(); };
+    const fn = $("fin"); if (fn) fn.onchange = () => { lireHoraire(); if (choix.debut && choix.fin) suivant(); };
     recap();
     const f = $("form"); if (!f) return;
     f.onsubmit = async ev => {
