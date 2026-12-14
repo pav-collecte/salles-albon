@@ -1824,7 +1824,8 @@
     if (x.tel) fait.push("Appel téléphonique noté sur la réservation.");
     if (x.note) fait.push("Note interne enregistrée : « " + esc(x.note) + " ».");
     if (x.fiche === "creee") fait.push("Fiche contact <b>créée</b> pour " + esc(x.r.qui) + " (onglet Contacts).");
-    if (x.fiche === "existante") fait.push("Rattachée à la fiche contact existante de " + esc(x.r.qui) + ".");
+    if (x.fiche === "existante") fait.push("Rattachée à la fiche contact de " + esc(x.r.qui) + " (créée à la demande, ou déjà connue).");
+    if (x.fiche === "supprimee") fait.push("Fiche contact créée à la demande : <b>supprimée</b> (demande refusée).");
     const suite = x.accepter ? [
       x.depot ? "Vérifier les pièces quand elles arrivent (bandeau jaune « document déposé »)." : "Envoyer au demandeur le <b>lien de dépôt des pièces</b> (attestation d'assurance…) : bouton « 🔗 Lien de dépôt des pièces » dans la réservation.",
       x.conv ? "Relire la convention ouverte et l'envoyer à signer." : "Préparer et envoyer la <b>convention</b> à signer, depuis la réservation.",
@@ -1899,7 +1900,7 @@
         DATA.demandes = (DATA.demandes || []).filter(x => x.id !== r.id);
         if (j.reservation) { const i = DATA.reservations.findIndex(x => x.id === r.id); if (i >= 0) DATA.reservations[i] = j.reservation; else DATA.reservations.push(j.reservation); }
         const avant = new Set((DATA.demandeurs || []).map(x => x.id)), res = j.reservation || r;
-        DEM_FAIT.unshift({ r: res, d, accepter, statut: res.statut, prevenu: j.prevenu || "", depot: j.depot || "", conv, tel, note, mot, fiche: accepter && res.demandeur ? (avant.has(res.demandeur) ? "existante" : "creee") : "" });
+        DEM_FAIT.unshift({ r: res, d, accepter, statut: res.statut, prevenu: j.prevenu || "", depot: j.depot || "", conv, tel, note, mot, fiche: j.ficheSupprimee ? "supprimee" : accepter && res.demandeur ? (avant.has(res.demandeur) ? "existante" : "creee") : "" });
         f.fermer(); majDemandes(); rendre();
         if (conv) { fiche(DATA.reservations.find(y => y.id === res.id) || res, { date: res.date, convention: true }); return; }
         if (apres) apres(); else listeDemandes();
