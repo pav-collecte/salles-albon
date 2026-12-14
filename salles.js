@@ -1909,10 +1909,11 @@
     const c0 = demConf(), f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     let c = JSON.parse(JSON.stringify(c0)), mail = "accuse";
     const louables = DATA.salles.filter(s => s.louable === "oui");
-    const CS = ((DATA.reglages || {}).demandes || {}).console || {};
+    let CS = ((DATA.reglages || {}).demandes || {}).console || {};
+    c.calendrier = !CS.calendrier || CS.calendrier.valeur !== "non";   // même réglage que la console (onglet Salles → Réglages)
     const ORIG = { commune: "réglage de la commune", commun: "réglage commun", defaut: "valeur par défaut" };
     const lireD = () => {
-      c.actif = q("#g-actif").checked; c.alerte = q("#g-al").value.trim().toLowerCase(); c.copie = q("#g-cp") ? q("#g-cp").value.trim().toLowerCase() : c.copie;
+      c.actif = q("#g-actif").checked; if (q("#g-cal")) c.calendrier = q("#g-cal").checked; c.alerte = q("#g-al").value.trim().toLowerCase(); c.copie = q("#g-cp") ? q("#g-cp").value.trim().toLowerCase() : c.copie;
       const coch = [...box.querySelectorAll("[data-gs]")].filter(x => x.checked).map(x => x.dataset.gs); c.salles = coch.length === louables.length ? [] : coch;
       c.mails[mail] = { objet: q("#g-mo").value.trim(), texte: q("#g-mt").value.trim() };
     };
@@ -1927,6 +1928,7 @@
         + `<label class="coche-l"><input type="checkbox" id="g-actif"${c.actif ? " checked" : ""}> <b>Demandes en ligne ouvertes</b></label>`
         + `<div class="champ"><span>Adresse de la page</span><div class="combo-l"><input type="text" readonly value="${esc(lien)}"><button type="button" class="btn" data-cp="lien">Copier</button><a class="btn" style="text-decoration:none" href="${esc(lien)}" target="_blank" rel="noopener">Ouvrir</a></div></div>`
         + `<h3 class="sec">📣 Faire connaître la page</h3><p class="petit">${c.actif ? "" : "⚠️ Les demandes sont fermées : ouvrez-les avant de diffuser la page. "}QR code à afficher en mairie et dans les salles, lien à partager (message, e-mail, réseaux sociaux), image pour le bulletin municipal.</p><div id="g-diff"></div>`
+        + `<h3 class="sec">Calendrier</h3><label class="coche-l"><input type="checkbox" id="g-cal"${c.calendrier ? " checked" : ""}> <b>Montrer au public les créneaux déjà pris</b> (sans les noms)</label><p class="petit">Même réglage que dans la console (onglet Salles → Réglages) : le changer ici le change aussi là-bas, et sur la page publique dès son prochain chargement. Décoché, la page indique que la mairie dira si la salle est libre.</p>`
         + `<h3 class="sec">Salles proposées</h3><p class="petit">Décochez une salle pour la retirer de la page (travaux, salle indisponible) sans fermer les autres. Seules les salles « louables » peuvent être proposées.</p>`
         + `<div class="champ">${louables.length ? louables.map(s => `<label class="coche-l"><input type="checkbox" data-gs="${esc(s.id)}"${!c.salles.length || c.salles.includes(s.id) ? " checked" : ""}> ${esc(s.nom)}</label>`).join("") : `<p class="petit">Aucune salle louable : cochez « louable » dans la fiche d'une salle.</p>`}</div>`
         + `<h3 class="sec">Alerte</h3><label class="champ"><span>E-mail prévenu à chaque nouvelle demande</span><input type="email" id="g-al" maxlength="120" value="${esc(c.alerte)}" placeholder="${esc(((DATA.reglages || {}).alertes || {}).email || "ex. salles@mairie.fr")}"></label>`
@@ -1937,7 +1939,7 @@
         + `<label class="champ"><span>Objet</span><input type="text" id="g-mo" maxlength="150" value="${esc(c.mails[mail].objet)}"></label><label class="champ"><span>Message</span><textarea id="g-mt" rows="9" maxlength="3000">${esc(c.mails[mail].texte)}</textarea></label>`
         + `<div class="actions" style="justify-content:flex-start"><button type="button" class="btn" data-a="defmail">Revenir au modèle de départ</button></div>`
         + `<h3 class="sec">Réglés par la mairie dans la console</h3><div class="explic"><p>Ces réglages engagent la commune vis-à-vis du public : ils se modifient dans la console d'installation, onglet Salles → Réglages. Ils sont rappelés ici pour information.</p>`
-        + `<ul class="lec">${ligneC("Calendrier des créneaux pris montré au public :", "calendrier", ouiNon)}${ligneC("Vérifier la disponibilité à l'envoi :", "verifier", ouiNon)}${ligneC("Délai minimum (jours) :", "delai")}${ligneC("Demandes possibles jusqu'à (mois) :", "horizon")}${ligneC("Association demandée :", "association", ouiNon)}${ligneC("Nombre de personnes demandé :", "personnes", ouiNon)}${(reglementConf().chemin ? `<li>Règlement : <b>PDF déposé dans l'appli</b> (version du ${esc(frJour(reglementConf().le))}) — ⚙️ Paramètres → Documents</li>` : ligneC("Règlement :", "reglement", v => v || "aucun (pas de case à cocher)"))}${ligneC("Message d'accueil :", "accueil", v => v ? (v.length > 80 ? v.slice(0, 80) + "…" : v) : "aucun")}</ul>`
+        + `<ul class="lec">${ligneC("Vérifier la disponibilité à l'envoi :", "verifier", ouiNon)}${ligneC("Délai minimum (jours) :", "delai")}${ligneC("Demandes possibles jusqu'à (mois) :", "horizon")}${ligneC("Association demandée :", "association", ouiNon)}${ligneC("Nombre de personnes demandé :", "personnes", ouiNon)}${(reglementConf().chemin ? `<li>Règlement : <b>PDF déposé dans l'appli</b> (version du ${esc(frJour(reglementConf().le))}) — ⚙️ Paramètres → Documents</li>` : ligneC("Règlement :", "reglement", v => v || "aucun (pas de case à cocher)"))}${ligneC("Message d'accueil :", "accueil", v => v ? (v.length > 80 ? v.slice(0, 80) + "…" : v) : "aucun")}</ul>`
         + `${Object.keys(CS).length ? "" : `<p class="petit">Le serveur n'est pas encore à jour : réglages non disponibles.</p>`}<p class="petit">Le code à coller sur le site de la commune est dans la console.</p></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-cp]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(lien); toast("Copié."); } catch { toast("Copie impossible : sélectionnez le texte."); } });
@@ -1950,8 +1952,9 @@
       q('[data-a="ok"]').onclick = async () => {
         lireD();
         if (c.actif && !louables.length) return dessiner("Aucune salle louable : rendez au moins une salle louable avant d'ouvrir les demandes.", "err");
-        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, salles: c.salles, alerte: c.alerte, copie: c.copie || "", mails: c.mails }, pieces: piecesListe() });
+        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, calendrier: c.calendrier, salles: c.salles, alerte: c.alerte, copie: c.copie || "", mails: c.mails }, pieces: piecesListe() });
           if (!j.demandes) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
+          if (j.console) CS = j.console;
           DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts, console: CS }) }); f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées).");
         } catch (e) { dessiner(e.message, "err"); }
       };
