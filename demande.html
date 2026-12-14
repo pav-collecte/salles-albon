@@ -98,9 +98,11 @@ a { color: var(--brand); font-weight: 600; }
   // Ouverte dans la fenêtre de l'appli Salles installée (même site) : bandeau de retour vers l'appli,
   // sinon le téléphone rouvrirait l'appli sur cette page publique.
   const dansAppli = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
-  if (dansAppli && !integre) {
+  // Ouverte depuis les réglages de l'appli (« Voir la page des habitants ») : bandeau de retour vers ces réglages.
+  const depuisAppli = /[?&]depuis=appli\b/.test(location.search);
+  if ((dansAppli || depuisAppli) && !integre) {
     const b = document.createElement("a"); b.href = "./"; b.className = "retour-appli";
-    b.textContent = "← Revenir à l'application Salles (ceci est la page publique de demande)";
+    b.textContent = depuisAppli ? "← Revenir aux réglages de l'appli Salles (vous voyez la page comme un habitant)" : "← Revenir à l'application Salles (ceci est la page publique de demande)";
     document.body.prepend(b);
   }
   // Intégration : la page dit sa hauteur à la page qui l'accueille (iframe ajustée sans barre de défilement)

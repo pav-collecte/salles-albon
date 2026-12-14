@@ -305,6 +305,8 @@
 
   /* Lien direct (console) : réservation ouverte au bon jour, ou contact ouvert dans l'onglet Contacts. */
   async function ouvrirVoir() {
+    // Retour depuis la page publique ouverte par « Voir la page des habitants » : on rouvre les réglages des demandes
+    try { if (sessionStorage.getItem("pav-salles-retour") === "demandes") { sessionStorage.removeItem("pav-salles-retour"); if (gestion()) { reglagesDemandes(); return; } } } catch {}
     const v = VOIR; VOIR = null; if (!v || !SESSION) return;
     try {
       if (v.t === "dem") {
@@ -1925,6 +1927,7 @@
       const lien = PAGE_DEMANDE();
       const LIB = { accuse: "Accusé de réception, envoyé automatiquement à chaque demande", accepte: "Envoyé quand vous acceptez une demande", refuse: "Envoyé quand vous refusez une demande" };
       box.innerHTML = `<h2>🌐 Demandes en ligne</h2>`
+        + `<div class="voir-pub"><button type="button" class="btn" data-a="voirpage">👁️ Enregistrer et voir la page des habitants</button><span class="petit">Pour voir tout de suite l'effet de ces réglages ; un bandeau en haut de la page ramène ici.</span></div>`
         + `<div class="explic"><b>Comment ça marche</b><p>Les habitants et associations demandent une salle sur une page publique, sans code. La demande arrive ici (bouton « 📨 » en haut) : vous l'acceptez ou la refusez, et le demandeur reçoit la réponse par e-mail.</p><p>Tant que la case ci-dessous n'est pas cochée, la page indique que les demandes en ligne ne sont pas ouvertes.</p></div>`
         + `<label class="coche-l"><input type="checkbox" id="g-actif"${c.actif ? " checked" : ""}> <b>Demandes en ligne ouvertes</b></label>`
         + `<div class="champ"><span>Adresse de la page</span><div class="combo-l"><input type="text" readonly value="${esc(lien)}"><button type="button" class="btn" data-cp="lien">Copier</button><a class="btn" style="text-decoration:none" href="${esc(lien)}" target="_blank" rel="noopener">Ouvrir</a></div></div>`
@@ -1953,14 +1956,21 @@
       box.querySelectorAll("[data-gs]").forEach(b => b.onchange = () => { lireD(); dessiner(); });   // la liste des salles grisables suit
       q('[data-a="defmail"]').onclick = () => { q("#g-mo").value = c.defauts[mail].objet; q("#g-mt").value = c.defauts[mail].texte; };
       q('[data-a="x"]').onclick = f.fermer;
-      q('[data-a="ok"]').onclick = async () => {
+      const enregistrer = async () => {
         lireD();
         if (c.actif && !louables.length) return dessiner("Aucune salle louable : rendez au moins une salle louable avant d'ouvrir les demandes.", "err");
         try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, calendrier: c.calendrier, salles: c.salles, grisees: c.grisees, alerte: c.alerte, copie: c.copie || "", mails: c.mails }, pieces: piecesListe() });
           if (!j.demandes) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
           if (j.console) CS = j.console;
-          DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts, console: CS }) }); f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées).");
-        } catch (e) { dessiner(e.message, "err"); }
+          DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts, console: CS }) }); return true;
+        } catch (e) { dessiner(e.message, "err"); return false; }
+      };
+      q('[data-a="ok"]').onclick = async () => { if (await enregistrer()) { f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées)."); } };
+      q('[data-a="voirpage"]').onclick = async () => {
+        const b = q('[data-a="voirpage"]'); b.disabled = true; b.textContent = "⏳ Enregistrement…";
+        if (!(await enregistrer())) return;
+        try { sessionStorage.setItem("pav-salles-retour", "demandes"); } catch {}
+        location.href = PAGE_DEMANDE() + "?depuis=appli";
       };
     }
     dessiner();
