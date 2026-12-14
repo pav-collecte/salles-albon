@@ -1782,7 +1782,7 @@
     refuse: { objet: "Votre demande de réservation — {salle} le {date}", texte: "" } };
   const demConf = () => { const c = (DATA.reglages || {}).demandes || {}, df = c._defauts || DEM_DEFAUTS, m = c.mails || {};
     const mails = {}; Object.keys(df).forEach(k => { mails[k] = { objet: (m[k] || {}).objet || df[k].objet, texte: (m[k] || {}).texte || df[k].texte }; });
-    return { actif: c.actif === true, calendrier: c.calendrier !== false, salles: Array.isArray(c.salles) ? c.salles : [], delai: c.delai == null ? 7 : +c.delai, horizon: +c.horizon || 12, association: c.association !== false, personnes: c.personnes !== false,
+    return { actif: c.actif === true, calendrier: c.calendrier !== false, salles: Array.isArray(c.salles) ? c.salles : [], grisees: Array.isArray(c.grisees) ? c.grisees : [], delai: c.delai == null ? 7 : +c.delai, horizon: +c.horizon || 12, association: c.association !== false, personnes: c.personnes !== false,
       reglement: c.reglement || "", accueil: c.accueil || "", alerte: c.alerte || "", copie: (Array.isArray(c.copie) ? c.copie : []).join(", "), mails, defauts: df }; };
   const infoDem = r => { try { return (JSON.parse(r.dossier || "{}") || {}).demande || null; } catch { return null; } };
   const remplirDem = (t, v) => String(t || "").replace(/\{(\w+)\}/g, (m, k) => v[k] !== undefined ? String(v[k]) : m).replace(/\b([Mm]airie|[Cc]ommune) de ([AEIOUYÉÈÊÂÎÔH])/g, "$1 d'$2").replace(/\n{3,}/g, "\n\n").trim();
@@ -1915,6 +1915,7 @@
     const lireD = () => {
       c.actif = q("#g-actif").checked; if (q("#g-cal")) c.calendrier = q("#g-cal").checked; c.alerte = q("#g-al").value.trim().toLowerCase(); c.copie = q("#g-cp") ? q("#g-cp").value.trim().toLowerCase() : c.copie;
       const coch = [...box.querySelectorAll("[data-gs]")].filter(x => x.checked).map(x => x.dataset.gs); c.salles = coch.length === louables.length ? [] : coch;
+      if (box.querySelector("[data-gg]")) c.grisees = [...box.querySelectorAll("[data-gg]")].filter(x => x.checked).map(x => x.dataset.gg);
       c.mails[mail] = { objet: q("#g-mo").value.trim(), texte: q("#g-mt").value.trim() };
     };
     const ligneC = (lib, k, aff) => { const x = CS[k]; if (!x) return ""; const v = aff ? aff(x.valeur) : x.valeur;
@@ -1931,6 +1932,8 @@
         + `<h3 class="sec">Calendrier</h3><label class="coche-l"><input type="checkbox" id="g-cal"${c.calendrier ? " checked" : ""}> <b>Montrer au public les créneaux déjà pris</b> (sans les noms)</label><p class="petit">Même réglage que dans la console (onglet Salles → Réglages) : le changer ici le change aussi là-bas, et sur la page publique dès son prochain chargement. Décoché, la page indique que la mairie dira si la salle est libre.</p>`
         + `<h3 class="sec">Salles proposées</h3><p class="petit">Décochez une salle pour la retirer de la page (travaux, salle indisponible) sans fermer les autres. Seules les salles « louables » peuvent être proposées.</p>`
         + `<div class="champ">${louables.length ? louables.map(s => `<label class="coche-l"><input type="checkbox" data-gs="${esc(s.id)}"${!c.salles.length || c.salles.includes(s.id) ? " checked" : ""}> ${esc(s.nom)}</label>`).join("") : `<p class="petit">Aucune salle louable : cochez « louable » dans la fiche d'une salle.</p>`}</div>`
+        + (() => { const hors = DATA.salles.filter(s => s.louable !== "oui" || (c.salles.length && !c.salles.includes(s.id))); return hors.length ? `<h3 class="sec">Salles montrées grisées</h3><p class="petit">Pour information : la salle apparaît grisée sur la page publique (« Non réservable en ligne », ou « Indisponible pour le moment » si elle est louable mais décochée ci-dessus), avec sa description, sans tarif. On ne peut pas la demander. Laissez décochés les locaux internes.</p>`
+          + `<div class="champ">${hors.map(s => `<label class="coche-l"><input type="checkbox" data-gg="${esc(s.id)}"${(c.grisees || []).includes(s.id) ? " checked" : ""}> ${esc(s.nom)} <small>(${s.louable === "oui" ? "louable, décochée" : "non louable"})</small></label>`).join("")}</div>` : ""; })()
         + `<h3 class="sec">Alerte</h3><label class="champ"><span>E-mail prévenu à chaque nouvelle demande</span><input type="email" id="g-al" maxlength="120" value="${esc(c.alerte)}" placeholder="${esc(((DATA.reglages || {}).alertes || {}).email || "ex. salles@mairie.fr")}"></label>`
         + `<label class="champ"><span>En copie <small style="font-weight:400">(une ou plusieurs adresses séparées par une virgule, par exemple pour vérifier que les alertes partent)</small></span><input type="text" id="g-cp" maxlength="300" value="${esc(c.copie || "")}" placeholder="ex. verification@mairie.fr" autocomplete="off"></label><p class="petit">Vide : l'adresse des alertes de l'appli, sinon les gestionnaires des salles qui ont un e-mail dans leur fiche agent (console). En répondant à ce message, vous écrivez directement au demandeur.</p>`
         + (() => { const al = ((DATA.reglages || {}).demandes || {})._alertes; if (!Array.isArray(al)) return ""; return al.length ? `<p class="msg ok">✉️ Prévenu(s) aujourd'hui à chaque demande : <b>${al.map(esc).join(", ")}</b></p>` : `<p class="msg err">⚠️ Personne n'est prévenu par e-mail des nouvelles demandes : indiquez une adresse ci-dessus.</p>`; })()
@@ -1947,12 +1950,13 @@
       import("./partage-qr.js").then(m => m.barre(q("#g-diff"), { url: lien, commune: (CONF.commune && CONF.commune.nom) || "", logo: MODELES().logo || edlConf().logo || "", msg: (t, g) => toast(t),
         couleur: getComputedStyle(document.documentElement).getPropertyValue("--brand").trim() })).catch(() => { const d = q("#g-diff"); if (d) d.innerHTML = '<p class="petit">QR code indisponible pour le moment.</p>'; });
       box.querySelectorAll("[data-gm]").forEach(b => b.onclick = () => { lireD(); mail = b.dataset.gm; dessiner(); });
+      box.querySelectorAll("[data-gs]").forEach(b => b.onchange = () => { lireD(); dessiner(); });   // la liste des salles grisables suit
       q('[data-a="defmail"]').onclick = () => { q("#g-mo").value = c.defauts[mail].objet; q("#g-mt").value = c.defauts[mail].texte; };
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
         lireD();
         if (c.actif && !louables.length) return dessiner("Aucune salle louable : rendez au moins une salle louable avant d'ouvrir les demandes.", "err");
-        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, calendrier: c.calendrier, salles: c.salles, alerte: c.alerte, copie: c.copie || "", mails: c.mails }, pieces: piecesListe() });
+        try { const j = await api("reglages-dossier", { demandes: { actif: c.actif, calendrier: c.calendrier, salles: c.salles, grisees: c.grisees, alerte: c.alerte, copie: c.copie || "", mails: c.mails }, pieces: piecesListe() });
           if (!j.demandes) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
           if (j.console) CS = j.console;
           DATA.reglages = Object.assign({}, DATA.reglages, { demandes: Object.assign({}, j.demandes, { _defauts: c.defauts, console: CS }) }); f.fermer(); toast(c.actif ? "Demandes en ligne ouvertes." : "Réglages enregistrés (demandes en ligne fermées).");

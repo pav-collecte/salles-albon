@@ -41,6 +41,12 @@ h2 i { font-style: normal; display: inline-grid; place-items: center; width: 26p
 .sa .pas-photo { height: 70px; display: grid; place-items: center; font-size: 2rem; background: var(--soft); }
 .sa span { padding: 10px 12px; display: block; }
 .sa b { display: block; } .sa small { color: var(--muted); display: block; }
+.sa.off { border-style: dashed; background: var(--soft); }
+.sa.off img, .sa.off .pas-photo { filter: grayscale(1); opacity: .45; }
+.sa.off b, .sa.off small { opacity: .6; }
+.sa.off .nr { display: inline-block; margin-top: 4px; font-size: .78rem; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; opacity: 1; }
+.sa.off.on { border-color: var(--muted); box-shadow: none; }
+.sa-detail .nr-msg { display: block; margin-bottom: 6px; font-weight: 600; }
 .desc { margin: 10px 0 0; padding: 10px 12px; background: var(--soft); border-radius: 10px; font-size: .93rem; white-space: pre-line; }
 .cal-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .cal-t b { text-transform: capitalize; }
@@ -139,8 +145,14 @@ a { color: var(--brand); font-weight: 600; }
   const pre = /[#&]salle=([^&]+)/.exec(location.hash);
   if (pre && I.salles.some(s => s.id === decodeURIComponent(pre[1]))) choix.salle = decodeURIComponent(pre[1]);
   if (I.salles.length === 1) choix.salle = I.salles[0].id;
+  // Par défaut (demande de sixtine) : la salle de plus grande capacité est choisie et dépliée (description, calendrier)
+  if (!choix.salle && I.salles.length) { const cap = x => parseInt(String(x.capacite || "").replace(/\s/g, ""), 10) || 0;
+    choix.salle = I.salles.reduce((m, x) => cap(x) > cap(m) ? x : m, I.salles[0]).id; }
   let mois = deIso(I.premier); mois.setDate(1);
   const S = id => I.salles.find(s => s.id === id) || {};
+  // Salles de la commune non réservables en ligne (non louables, ou retirées de la page) : montrées grisées, pour information
+  const AUTRES = Array.isArray(I.autres) ? I.autres : [];
+  let vueAutre = "";
   const CAL = I.calendrier !== false;   // calendrier public des créneaux pris (option de la commune)
   const occ = (sid, date) => I.occupe.filter(o => o.salle === sid && o.date === date);
   const minutes = h => { const m = /^(\d{1,2}):(\d{2})$/.exec(h || ""); return m ? +m[1] * 60 + +m[2] : -1; };
@@ -150,14 +162,15 @@ a { color: var(--brand); font-weight: 600; }
 
   // Description, équipements et lieu de la salle choisie, affichés juste sous elle (dans la grille des salles)
   // Description, équipements (pictogrammes) et lieu de la salle choisie, affichés juste sous elle (dans la grille des salles)
-  const detailSalle = s => {
+  const detailSalle = (s, autre) => {
+    const nr = autre ? `<b class="nr-msg">${s.motif === "indisponible" ? "Cette salle n'est pas proposée en ce moment." : "Cette salle ne se réserve pas en ligne."} Pour toute question, contactez la mairie.</b>` : "";
     const t = s.description ? `<span>${esc(s.description)}</span>` : "";
     const e = window.PAV_PICTOS ? PAV_PICTOS.pastilles(s.capacite, s.equipements) : "";   // pictos.js (pastilles des équipements)
     const l = s.lieu ? `📍 ${esc(s.lieu)} — <a href="https://www.openstreetmap.org/search?query=${encodeURIComponent(s.lieu + (I.commune && s.lieu.toLowerCase().indexOf(String(I.commune).toLowerCase()) < 0 ? ", " + I.commune : ""))}" target="_blank" rel="noopener">voir sur la carte</a>` : "";
-    return t || e || l ? `<div class="sa-detail" id="sa-detail"><div class="desc">${t}${e}${l}</div></div>` : "";
+    return nr || t || e || l ? `<div class="sa-detail" id="sa-detail"><div class="desc">${nr}${t}${e}${l}</div></div>` : "";
   };
   // Petite flèche du cadre de description, sous le milieu de la tuile choisie
-  const placerFleche = () => { const d = $("sa-detail"), b = page.querySelector(".sa.on"); if (!d || !b) return;
+  const placerFleche = () => { const d = $("sa-detail"), b = page.querySelector(vueAutre ? ".sa.off.on" : ".sa.on"); if (!d || !b) return;
     d.style.setProperty("--fleche", Math.max(12, b.offsetLeft - d.offsetLeft + b.offsetWidth / 2 - 7) + "px"); };
   addEventListener("resize", placerFleche);
 
@@ -171,7 +184,12 @@ a { color: var(--brand); font-weight: 600; }
       + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
       + `<span><b>${esc(x.nom)}</b><small>${[x.capacite ? x.capacite + (/\d$/.test(x.capacite) ? " personnes" : "") : "", x.lieu].filter(Boolean).map(esc).join(" · ")}</small>`
       + `${PRIX && (euros(x.tarif_journee) || euros(x.tarif_heure)) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " / journée" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`
-      + (x.id === choix.salle ? detailSalle(x) : "")).join("")}</div></div>`;
+      + (x.id === choix.salle && !vueAutre ? detailSalle(x) : "")).join("")}`
+      + AUTRES.map(x => `<button type="button" class="sa off${x.id === vueAutre ? " on" : ""}" data-autre="${esc(x.id)}" aria-disabled="true">`
+        + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
+        + `<span><b>${esc(x.nom)}</b><small>${[x.capacite ? x.capacite + (/\d$/.test(x.capacite) ? " personnes" : "") : "", x.lieu].filter(Boolean).map(esc).join(" · ")}</small>`
+        + `<em class="nr">${x.motif === "indisponible" ? "Indisponible pour le moment" : "Non réservable en ligne"}</em></span></button>`
+        + (x.id === vueAutre ? detailSalle(x, true) : "")).join("") + `</div></div>`;
     // 2. Date et horaire
     if (s.id) {
       const prem = deIso(I.premier), der = deIso(I.dernier), y = mois.getFullYear(), m = mois.getMonth();
@@ -240,8 +258,9 @@ a { color: var(--brand); font-weight: 600; }
     r.innerHTML = `<b>${esc(S(choix.salle).nom)}</b><br>${esc(fr(choix.date))}${d0 && f0 ? ", " + (choix.journee ? "toute la journée" : "de " + esc(d0) + " à " + esc(f0)) : " — <span style=\"color:var(--alert)\">horaire à choisir</span>"}`;
   }
   function brancher() {
-    page.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); const avant = choix.salle; choix.salle = b.dataset.salle; dessiner();
+    page.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); vueAutre = ""; const avant = choix.salle; choix.salle = b.dataset.salle; dessiner();
       if (avant !== choix.salle && !choix.date) setTimeout(() => allerA($("etape2")), 250); });
+    page.querySelectorAll("[data-autre]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); vueAutre = vueAutre === b.dataset.autre ? "" : b.dataset.autre; dessiner(); });
     page.querySelectorAll("[data-mois]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); mois = new Date(mois.getFullYear(), mois.getMonth() + +b.dataset.mois, 1); dessiner(); });
     const ds = $("date-simple"); if (ds) ds.onchange = () => { lireForm(); lireHoraire(); const v = ds.value; if (v && v >= I.premier && v <= I.dernier) { choix.date = v; dessiner(); suivant(); } else if (v) { ds.setCustomValidity("Date hors de la période ouverte"); ds.reportValidity(); } };
     page.querySelectorAll("[data-date]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.date = b.dataset.date; dessiner(); suivant(); });
