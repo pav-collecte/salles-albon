@@ -294,9 +294,12 @@ a { color: var(--brand); font-weight: 600; }
       if (I.reglement && !FORM.accepte) return dire("Cochez la case pour indiquer que vous avez lu le règlement.");
       const b = $("envoyer"); b.disabled = true; b.textContent = "Envoi…";
       try {
-        await api("demande-envoyer", { site: location.origin + location.pathname.replace(/[^/]*$/, ""), couleur, logo: LOGO_MAIL, demande: {
+        const rep = await api("demande-envoyer", { site: location.origin + location.pathname.replace(/[^/]*$/, ""), couleur, logo: LOGO_MAIL, demande: {
           salle: choix.salle, date: choix.date, debut: d0, fin: f0, nom: FORM.nom.trim(), organisme: (FORM.organisme || "").trim(), email: FORM.email.trim(), telephone: FORM.telephone.trim(),
           motif: FORM.motif.trim(), personnes: (FORM.personnes || "").trim(), message: (FORM.message || "").trim(), accepte: !!FORM.accepte, site_web: ($("site_web") || {}).value || "", ouvert } });
+        // Ouverte dans l'appli de la mairie (portail) : on lui donne le numéro de la demande, pour que la tuile « Réserver une salle »
+        // montre au demandeur où elle en est (17/12, sixtine). Rien de personnel : numéro, salle, date, horaire.
+        if (rep && rep.id && window.parent !== window) try { window.parent.postMessage({ pavSallesDemande: { id: rep.id, salle: S(choix.salle).nom, date: choix.date, debut: d0, fin: f0 } }, "*"); } catch {}
         page.innerHTML = `<div class="carte"><div class="tete">${I.logo ? `<img src="${I.logo}" alt="">` : ""}<b>Mairie ${/^[aeiouyhéèêâîô]/i.test(I.commune || "") ? "d'" : "de "}${esc(I.commune)}</b></div>`
           + `<h1>✅ Demande envoyée</h1><div class="recap"><b>${esc(S(choix.salle).nom)}</b><br>${esc(fr(choix.date))}, ${choix.journee ? "toute la journée" : "de " + esc(d0) + " à " + esc(f0)}<br>${esc(FORM.motif.trim())}</div>`
           + `<p>Un e-mail de confirmation de réception vient d'être envoyé à <b>${esc(FORM.email.trim())}</b> (pensez à regarder dans les indésirables).</p>`
