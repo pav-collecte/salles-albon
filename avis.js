@@ -53,6 +53,9 @@
     + ".pav-avis .etoiles.coeurs button{font-size:32px}.pav-avis .etoiles.coeurs button.on{color:#D6334A}"
     + ".pav-avis textarea,.pav-avis input{width:100%;box-sizing:border-box;border:1px solid #D8DCD7;border-radius:9px;padding:9px 10px;font:inherit;font-size:16px}"
     + ".pav-avis textarea{min-height:84px;resize:vertical}"
+    + ".pav-bug-cap{border:1px dashed #D8DCD7;border-radius:10px;min-height:60px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#F4F7F4}"
+    + ".pav-bug-cap img{display:block;max-width:100%;max-height:30vh;object-fit:contain}.pav-bug-att{color:#5d6a66;font-size:.84rem;padding:10px}"
+    + ".pav-bug-act{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}.pav-bug-act button{border:1px solid #D8DCD7;background:#fff;border-radius:9px;padding:6px 10px;font:600 13px system-ui,sans-serif;cursor:pointer;color:#1A1F1C}"
     + ".pav-avis .piege{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}"
     + ".pav-avis .act{display:flex;gap:8px;margin-top:12px}.pav-avis .act button{flex:1;border-radius:10px;padding:10px;font:600 15px system-ui,sans-serif;cursor:pointer}"
     + ".pav-avis .ok{background:#1F3A2E;color:#fff;border:0}.pav-avis .non{background:#fff;color:#1A1F1C;border:1px solid #D8DCD7}"
@@ -310,16 +313,18 @@
   }
   /* Tournée : un appui ouvre l'aide ; une fois l'agent rodé, un choix « Aide » / « Donner mon avis ». */
   tab.addEventListener("click", function () {
-    if (!AVEC_AIDE) return ouvrir();
-    if (CACHE && !LISTE_ASTUCES) return ouvrirAide();
+    if (VIA_ENCART) return ouvrir();
+    prendreCapture();   // l'écran tel qu'il est, avant que le menu ne le couvre (🐞 Signaler un bug, 18/12)
     var fond = document.createElement("div"); fond.className = "pav-avis-fond";
     fond.innerHTML = '<div class="pav-avis" role="dialog" aria-modal="true"><h3>Que voulez-vous faire ?</h3>'
-      + '<div class="act" style="flex-direction:column"><button type="button" class="ok" data-c="aide">❓ Obtenir de l\'aide sur ' + (PAGE === "agenda" ? "l\'agenda" : PAGE === "salles" ? "les salles" : "l\'appli") + '</button>'
+      + '<div class="act" style="flex-direction:column">' + (AVEC_AIDE ? '<button type="button" class="ok" data-c="aide">❓ Obtenir de l\'aide sur ' + (PAGE === "agenda" ? "l\'agenda" : PAGE === "salles" ? "les salles" : "l\'appli") + '</button>' : '')
       + (LISTE_ASTUCES ? '<button type="button" class="ok" data-c="astuces" style="background:#1F6B3A">✨ Toutes les astuces</button>' : '')
-      + (CACHE ? '' : '<button type="button" class="ok" data-c="avis" style="background:#E08A00">💡 Donner mon avis</button>') + '<button type="button" class="non">Fermer</button></div></div>';
+      + (CACHE && AVEC_AIDE ? '' : '<button type="button" class="ok" data-c="avis" style="background:#E08A00">💡 Donner mon avis</button>')
+      + '<button type="button" class="ok" data-c="bug" style="background:#B3261E">🐞 Signaler un bug</button>'
+      + '<button type="button" class="non">Fermer</button></div></div>';
     document.body.appendChild(fond);
     fond.addEventListener("click", function (e) { var b = e.target.closest("button"); if (e.target === fond || (b && b.classList.contains("non"))) { fond.remove(); return; }
-      if (b && b.dataset.c) { fond.remove(); if (b.dataset.c === "aide") ouvrirAide(); else if (b.dataset.c === "astuces") toutesAstuces(); else ouvrir(); } });
+      if (b && b.dataset.c) { fond.remove(); if (b.dataset.c === "aide") ouvrirAide(); else if (b.dataset.c === "astuces") toutesAstuces(); else if (b.dataset.c === "bug") ouvrirBug(); else ouvrir(); } });
   });
 
   /* ── Aide : chatbot limité à l'utilisation de l'appli (n8n → Claude). ── */
@@ -366,6 +371,88 @@
         .then(function () { ok.disabled = false; q.focus(); });
     });
     setTimeout(function () { q.focus(); }, 50);
+  }
+
+  /* ── 🐞 Signaler un bug (portail le 16/12, toutes les applis le 18/12) : texte + capture de l'écran prise toute seule à l'ouverture du menu
+     (html2canvas, chargé seulement à ce moment-là), qu'on peut retirer ou remplacer par une image de la galerie.
+     Envoyé à pav-avis avec type « bug » ; n8n range la capture sur Drive et met son lien dans l'onglet Avis. ── */
+  var CAPTURE = null, CAPTURE_EN_COURS = null;
+  function chargerH2C() {
+    if (window.html2canvas) return Promise.resolve(window.html2canvas);
+    return new Promise(function (ok, ko) { var s = document.createElement("script"); s.src = BASE + "html2canvas.min.js"; s.onload = function () { ok(window.html2canvas); }; s.onerror = ko; document.head.appendChild(s); });
+  }
+  function reduireImage(canvas, max) {
+    var r = Math.min(1, max / Math.max(canvas.width, canvas.height)), c = document.createElement("canvas");
+    c.width = Math.round(canvas.width * r); c.height = Math.round(canvas.height * r);
+    c.getContext("2d").drawImage(canvas, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", .72);
+  }
+  /* html2canvas ne lit pas les couleurs « color(srgb …) » (color-mix des feuilles de style) : dans la copie
+     de la page, on les réécrit en rgba avant la capture (sinon pas de capture dans Collecte, 18/12). */
+  function couleursSimples(doc) {
+    var vue = doc.defaultView, props = ["color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "outline-color", "text-decoration-color", "fill", "stroke", "box-shadow", "background-image"];
+    var conv = function (v) { return v.replace(/color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)/g, function (m, r, g, b, a) { var k = function (x) { return Math.round(Math.max(0, Math.min(1, +x)) * 255); }; return "rgba(" + k(r) + "," + k(g) + "," + k(b) + "," + (a === undefined ? 1 : +a) + ")"; })
+      .replace(/(?:oklch|oklab|lab|lch|color)\([^)]*\)/g, "rgba(0,0,0,0)"); };
+    Array.prototype.forEach.call(doc.querySelectorAll("*"), function (el) {
+      var cs = vue.getComputedStyle(el);
+      props.forEach(function (p) { var v = cs.getPropertyValue(p); if (v && /(color|oklch|oklab|lab|lch)\(/.test(v)) el.style.setProperty(p, p === "background-image" ? "none" : conv(v), "important"); });
+    });
+  }
+  function prendreCapture() {
+    CAPTURE = null;
+    CAPTURE_EN_COURS = chargerH2C().then(function (h2c) {
+      return h2c(document.body, { x: window.scrollX, y: window.scrollY, width: window.innerWidth, height: window.innerHeight, scale: Math.min(2, window.devicePixelRatio || 1),
+        useCORS: true, logging: false, onclone: couleursSimples, backgroundColor: getComputedStyle(document.body).backgroundColor || "#fff",
+        ignoreElements: function (el) { return el.classList && (el.classList.contains("pav-avis-tab") || el.classList.contains("pav-avis-fond") || el.classList.contains("pav-astuce") || el.classList.contains("pav-avis-bulle")); } });
+    }).then(function (c) { CAPTURE = reduireImage(c, 1280); return CAPTURE; }).catch(function () { return null; });
+  }
+  function ouvrirBug() {
+    var fond = document.createElement("div"); fond.className = "pav-avis-fond";
+    fond.innerHTML = '<form class="pav-avis" role="dialog" aria-modal="true" aria-labelledby="pav-bug-t">'
+      + '<h3 id="pav-bug-t">🐞 Signaler un bug</h3><p>Qu\'est-ce qui ne marche pas ? La capture de l\'écran part avec votre message.</p>'
+      + '<textarea id="pav-bug-txt" maxlength="1500" placeholder="Ex. : le bouton Enregistrer ne fait rien"></textarea>'
+      + '<label>Capture de l\'écran</label><div class="pav-bug-cap"><span class="pav-bug-att">Capture en cours…</span></div>'
+      + '<div class="pav-bug-act"><button type="button" class="pav-bug-gal">🖼️ Choisir une autre image</button><button type="button" class="pav-bug-ret">Retirer la capture</button></div>'
+      + '<input type="file" accept="image/*" hidden class="pav-bug-fich">'
+      + '<label for="pav-bug-contact">Pour une réponse <span style="font-weight:400;color:#5d6a66">(facultatif)</span></label>'
+      + '<input id="pav-bug-contact" maxlength="120" placeholder="E-mail ou téléphone" autocomplete="email">'
+      + '<input class="piege" name="site_web" tabindex="-1" autocomplete="off" aria-hidden="true">'
+      + '<div class="msg" aria-live="polite"></div>'
+      + '<div class="act"><button type="button" class="non">Fermer</button><button type="submit" class="ok">Envoyer</button></div></form>';
+    document.body.appendChild(fond);
+    var f = fond.querySelector("form"), m = fond.querySelector(".msg"), zone = fond.querySelector(".pav-bug-cap"), fich = fond.querySelector(".pav-bug-fich");
+    var image = null;
+    function montrer(u) { image = u || null; zone.innerHTML = u ? '<img alt="Capture de l\'écran" src="' + u + '">' : '<span class="pav-bug-att">Pas de capture</span>'; fond.querySelector(".pav-bug-ret").hidden = !u; }
+    (CAPTURE_EN_COURS || Promise.resolve(null)).then(function () { if (document.body.contains(fond) && image === null) montrer(CAPTURE); });
+    fond.querySelector(".pav-bug-ret").addEventListener("click", function () { montrer(null); image = ""; });
+    fond.querySelector(".pav-bug-gal").addEventListener("click", function () { fich.click(); });
+    fich.addEventListener("change", function () {
+      var fi = fich.files && fich.files[0]; if (!fi) return;
+      var img = new Image(); img.onload = function () { var c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0); montrer(reduireImage(c, 1280)); URL.revokeObjectURL(img.src); };
+      img.src = URL.createObjectURL(fi);
+    });
+    function fermer() { fond.remove(); tab.focus(); }
+    fond.addEventListener("click", function (e) { if (e.target === fond) fermer(); });
+    fond.querySelector(".non").addEventListener("click", fermer);
+    f.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var t = fond.querySelector("#pav-bug-txt").value.trim();
+      if (!t && !image) { m.style.color = "#B3261E"; m.textContent = "Décrivez le problème en quelques mots."; return; }
+      var ok = f.querySelector(".ok"); ok.disabled = true; m.style.color = "#5d6a66"; m.textContent = "Envoi…";
+      var ver = ((document.querySelector(".pied") || {}).textContent || "").match(/version ([\w.-]+)/);
+      fetch(URL_AVIS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        type: "bug", page: PAGE, commune: commune, idee: t, contact: fond.querySelector("#pav-bug-contact").value.trim(), site_web: f.querySelector(".piege").value,
+        equipe: "", version: ver ? ver[1] : ((document.getElementById("ver") || {}).textContent || "").trim().slice(0, 40), ecran: window.innerWidth + "x" + window.innerHeight,
+        adresse: location.pathname, capture: image || "", appareil: (navigator.userAgent || "").slice(0, 120) }) })
+        .then(function (r) { return r.json().catch(function () { return { ok: r.ok }; }); })
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.motif || "Envoi impossible pour le moment.");
+          f.innerHTML = '<h3>Merci !</h3><p>Le bug a bien été transmis à l\'équipe du projet' + (j.capture === false ? " (sans la capture)" : "") + '.</p><div class="act"><button type="button" class="ok">Fermer</button></div>';
+          f.querySelector(".ok").addEventListener("click", fermer);
+        })
+        .catch(function (er) { ok.disabled = false; m.style.color = "#B3261E"; m.textContent = er.message || "Envoi impossible pour le moment."; });
+    });
+    setTimeout(function () { fond.querySelector("#pav-bug-txt").focus(); }, 50);
   }
 
   /* Nouvelle version de l'application (version.json, écrit à chaque diffusion) :
