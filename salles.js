@@ -922,6 +922,8 @@
   });
   const logoEdl = () => { const l = [MODELES().logo || edlConf().logo || P("logo") || (CONF.commune || {}).logo].filter(Boolean).concat(logoCollecte()), cle = l.join("|");
     return LOGOS[cle] || (LOGOS[cle] = (async () => { for (const u of l) { const i = await chargerLogo(u); if (i) return i; } return null; })()); };
+  // Cachet de la mairie (21/12) : cachet.png posé sur le site de la commune ; laissé de côté s'il n'existe pas.
+  let CACHET = null; const cachetMairie = () => CACHET || (CACHET = chargerLogo(new URL("cachet.png", location.href.split("#")[0].split("?")[0]).href));
   // Logo en petite image intégrée (pour l'en-tête du courriel quand aucun logo n'est réglé côté serveur).
   let LOGO_DATA = null;
   const logoData = () => LOGO_DATA || (LOGO_DATA = logoEdl().then(i => { if (!i) return ""; try {
@@ -1576,31 +1578,40 @@
       pieces: pieces.filter(p => !p.ok && !/convention/i.test(p.id + " " + p.nom)).map(p => p.nom + (p.du ? " — avant le " + fr(deIso(p.du), { day: "numeric", month: "long" }) : "")) };
   }
   // Pages A4 de la convention (même rendu que l'état des lieux : logo, paraphes sur chaque page sauf la dernière, signatures à la fin).
+  /* Pages A4 de la convention. Une seule page si le texte peut y tenir en réduisant un peu les caractères (21/12 : comme le papier),
+     sinon plusieurs pages au format normal. Cachet de la mairie (cachet.png du site de la commune) en bas, sur le bloc de la commune. */
   function pagesConv(d) {
+    for (const K of [1, .94, .88, .82]) { const p = pagesConvK(d, K); if (p.length === 1) return p; }
+    return pagesConvK(d, 1);
+  }
+  function pagesConvK(d, K) {
+    const S = n => Math.round(n * K);
     const W = 1240, H = 1754, M = 100, pages = []; let c, g, y;
-    const page = () => { c = document.createElement("canvas"); c.width = W; c.height = H; g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = pages.length > 1 ? 110 : M; };
+    const page = () => { c = document.createElement("canvas"); c.width = W; c.height = H; g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = pages.length > 1 ? 110 : M - S(10); };
     const police = (t, gras) => { g.font = (gras ? "600 " : "") + t + "px Helvetica, Arial, sans-serif"; };
     const lignes = (txt, larg) => { const out = []; String(txt || "").split("\n").forEach(par => { let l = ""; par.split(/\s+/).forEach(m => { const t = l ? l + " " + m : m; if (g.measureText(t).width > larg && l) { out.push(l); l = m; } else l = t; }); out.push(l); }); return out; };
     const bas = H - M - 40, place = h => { if (y + h > bas) page(); };
     // Texte coupé ligne à ligne : un long article passe sur la page suivante sans déborder.
-    const texte = (t, taille, gras, coul, x, larg) => { x = x || M; larg = larg || W - 2 * M; police(taille, gras); const lh = taille * 1.38;
+    const texte = (t, taille, gras, coul, x, larg) => { x = x || M; larg = larg || W - 2 * M; police(taille, gras); const lh = taille * 1.36;
       lignes(t, larg).forEach(l => { place(lh); police(taille, gras); g.fillStyle = coul || "#111"; g.fillText(l, x, y); y += lh; }); };
     page();
     let lw = 0;
-    if (d.logo) { const k = Math.min(220 / d.logo.width, 150 / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, M, lw, d.logo.height * k); lw += 20; }
-    texte(d.commune, 26, false, "#555", M, W - 2 * M - lw); y += 4;
-    texte(d.titre, 40, true, "#111", M, W - 2 * M - lw); y += 14;
-    [["Salle", d.salle], ["Date", d.date], ["Horaires", d.horaires], ["Utilisateur", d.demandeur], ["Options", d.options]].filter(x => x[1]).forEach(([k, v]) => { police(23, true); g.fillStyle = "#111"; g.fillText(k, M, y); const y0 = y; texte(v, 23, false, "#111", M + 190, W - 2 * M - 190 - (y0 < M + 160 ? lw : 0)); y = Math.max(y, y0 + 32); });
-    y += 16; g.strokeStyle = "#ccc"; g.lineWidth = 1; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke(); y += 18;
-    texte(d.parties, 21, false, "#222"); y += 16;
+    if (d.logo) { const k = Math.min(S(200) / d.logo.width, S(130) / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, y, lw, d.logo.height * k); lw += 20; }
+    texte(d.commune, S(25), false, "#555", M, W - 2 * M - lw); y += 2;
+    texte(d.titre, S(36), true, "#111", M, W - 2 * M - lw); y += S(10);
+    [["Salle", d.salle], ["Date", d.date], ["Horaires", d.horaires], ["Utilisateur", d.demandeur], ["Options", d.options]].filter(x => x[1]).forEach(([k, v]) => { police(S(22), true); g.fillStyle = "#111"; g.fillText(k, M, y); const y0 = y; texte(v, S(22), false, "#111", M + S(180), W - 2 * M - S(180) - (y0 < M + 150 ? lw : 0)); y = Math.max(y, y0 + S(30)); });
+    y += S(12); g.strokeStyle = "#ccc"; g.lineWidth = 1; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke(); y += S(14);
+    texte(d.parties, S(21), false, "#222"); y += S(12);
     const arts = d.articles.concat(saisi(d.part) ? [{ titre: "Conditions particulières", texte: d.part }] : []);
-    arts.forEach((a, i) => { place(90); texte("Article " + (i + 1) + (a.titre ? " — " + a.titre : ""), 23, true); y += 4; texte(a.texte, 21, false, "#222"); y += 16; });
-    // Signatures, en fin de document
-    y += 8; place(320);
-    texte(d.final, 22, false, "#111"); y += 14;
-    const bloc = (x, titre, s) => { police(22, true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(19); g.fillStyle = "#555"; g.fillText("« Lu et approuvé »", x, y + 30); police(20); g.fillStyle = "#111"; g.fillText(s.nom || "Nom : ____________________", x, y + 58);
-      g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + 88, 440, 151); if (s.img) g.drawImage(s.img, x + 4, y + 92, 432, 143); };
-    bloc(M, "Pour la commune", d.gest); bloc(W / 2 + 10, "L'utilisateur", d.dem);
+    arts.forEach((a, i) => { place(S(80)); texte("Article " + (i + 1) + (a.titre ? " — " + a.titre : ""), S(22), true); y += 3; texte(a.texte, S(21), false, "#222"); y += S(12); });
+    // Signatures et cachet, en fin de document
+    y += 4; place(S(300));
+    texte(d.final, S(22), false, "#111"); y += S(12);
+    const hb = S(150), bloc = (x, titre, s, cachet) => { police(S(22), true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(S(19)); g.fillStyle = "#555"; g.fillText(cachet ? "Signature et cachet de la mairie" : "« Lu et approuvé »", x, y + S(28)); police(S(20)); g.fillStyle = "#111"; g.fillText(s.nom || "Nom : ____________________", x, y + S(54));
+      g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + S(84), 440, hb); if (s.img) g.drawImage(s.img, x + 4, y + S(84) + 4, 432, hb - 8);
+      // Cachet de la mairie posé en bas à droite du cadre de la commune, un peu en débord comme un vrai tampon
+      if (cachet && d.cachet) { const t = S(190), k = t / Math.max(d.cachet.width, d.cachet.height); g.save(); g.globalAlpha = .92; g.translate(x + 440 - t * .55, y + S(84) + hb - t * .45); g.rotate(-0.12); g.drawImage(d.cachet, -d.cachet.width * k / 2, -d.cachet.height * k / 2, d.cachet.width * k, d.cachet.height * k); g.restore(); } };
+    bloc(M, "Pour la commune", d.gest, true); bloc(W / 2 + 10, "L'utilisateur", d.dem);
     pages.forEach((p, i) => {
       const k = p.getContext("2d"); k.textBaseline = "top";
       k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText(d.court + " · " + d.salle + " · " + d.date + " · page " + (i + 1) + "/" + pages.length, M, H - 62);
@@ -1629,7 +1640,7 @@
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     box.innerHTML = `<h2>${esc(titreDoc("conv"))}</h2><p class="sous">⏳ Préparation…</p>`;
-    const logo = await logoEdl();
+    const logo = await logoEdl(), cachet = await cachetMairie();
     let sigG = null, sigD = null, apOuvert = false;
     const court = "Convention";
     function lire() {
@@ -1639,7 +1650,7 @@
     }
     const donnees = (papier, imgs) => { const v = Object.assign({}, ctx.vars(), { aujourdhui: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) });
       v.cas = (CAS_CONV.find(x => x[0] === cas) || [])[2] || "";
-      return { papier, logo, court, commune: "Commune de " + nomCommune(), titre: remplirConv(conf.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
+      return { papier, logo, cachet, court, commune: "Commune de " + nomCommune(), titre: remplirConv(conf.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
         // Options retenues : toujours visibles en tête, sauf si le modèle de la commune les cite déjà ({options}).
         options: v.options && v.options !== "aucune" && !JSON.stringify(conf).includes("{options}") ? v.options : "",
         parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: remplirConv(conf.final, v),
@@ -1783,7 +1794,7 @@
       const v = { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: "samedi 14 mars 2027", debut: "18:00", fin: "23:59", horaires: "18:00 – 23:59", objet: "Anniversaire",
         demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "", telephone: "", email: "", tarif: "250,00 €", acompte: "75,00 €", solde: "175,00 €", options: "aucune", caution: "", reglement: texteReglement(),
         cas: (CAS_CONV.find(x => x[0] === cas) || [])[2] || "", aujourdhui: "____ / ____ / ________" };
-      const pages = pagesConv({ papier: true, logo: await logoEdl(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv(t.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "",
+      const pages = pagesConv({ papier: true, logo: await logoEdl(), cachet: await cachetMairie(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv(t.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "",
         parties: remplirConv(t.parties, v), articles: l.filter(a => pourCas(a, cas, sa.id)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: "", final: remplirConv(t.final, v), gest: {}, dem: {} });
       const g = fenetre(`<h2>👁️ ${esc(sa.nom)} · ${esc((CAS_CONV.find(x => x[0] === cas) || [])[1] || "")}</h2><p class="sous">Exemple avec une réservation fictive (enregistrez d'abord pour garder vos modifications).</p><div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join("")}</div><div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
       g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer;
