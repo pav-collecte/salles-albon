@@ -1279,7 +1279,10 @@
       box.querySelectorAll("[data-epx]").forEach(b => b.onclick = () => { lire(); const [id, pid] = b.dataset.epx.split("|"); items[id].ph = (items[id].ph || []).filter(x => x !== pid); const k = st.pj.findIndex(x => x.id === pid); if (k >= 0) st.pj.splice(k, 1); garder(false); dessiner(); });
       box.querySelectorAll("[data-cau]").forEach(b => b.onclick = () => { lire(); caution.decision = b.dataset.cau; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
-      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…"); imprimerPages(pagesEdl(donnees(true, { photos: await photos(), logo: await logoEdl() }))); dire2(""); });
+      // Imprimer (21/12) : sur papier, le document pré-rempli à signer ; signé sur l'écran, ce qui est à l'écran, signatures comprises.
+      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…");
+        const ecran = mode === "ecran", sig = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
+        imprimerPages(pagesEdl(donnees(!ecran, { photos: await photos(), logo: await logoEdl(), g: ecran ? await sig(sigG, "#e-sg") : null, d: ecran ? await sig(sigD, "#e-sd") : null }))); dire2(""); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
@@ -1669,7 +1672,10 @@
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-cas]").forEach(b => b.onclick = () => { lire(); cas = b.dataset.cas; C.cas = cas; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
-      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = () => { lire(); imprimerPages(pagesConv(donnees(true))); });
+      box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire();
+        if (mode === "papier") return imprimerPages(pagesConv(donnees(true)));
+        const sig = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
+        imprimerPages(pagesConv(donnees(false, { g: await sig(sigG, "#c-sg"), d: await sig(sigD, "#c-sd") }))); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
