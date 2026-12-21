@@ -556,6 +556,12 @@ body.hors-ligne .titre::after { content: "Hors ligne"; display: inline-block; ma
 .ligne .h { font-size: .8rem; line-height: 1.25; }
 .ligne .c small.sal { display: flex; align-items: center; gap: 5px; color: var(--ink); }
 .ligne .c small.sal i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.ferme-l { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 12px; } .ferme-b { border-color: #B3261E; color: #B3261E; font-weight: 600; } .ferme-l small { color: var(--muted, #5d6a66); font-size: 13px; }
+.postits { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 8px; } .postits:empty { display: none; }
+.postit { text-align: left; border: 0; border-left: 5px solid #E8B000; background: #FFF3B0; color: #3d3300; border-radius: 6px; padding: 8px 12px; font: inherit; font-size: 14px; box-shadow: 0 2px 4px rgba(0,0,0,.08); cursor: pointer; max-width: 100%; }
+.postit:disabled { cursor: default; opacity: 1; } .postit b { margin-right: 4px; }
+.postit-aj { border: 1.5px dashed #C9A400; background: transparent; color: #7a6200; border-radius: 6px; padding: 7px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+.jpost { font-size: 11px; margin-left: 2px; }
 </style>
 </head>
 <body>

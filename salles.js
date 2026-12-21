@@ -56,6 +56,10 @@
   const statutDe = r => r.statut || (r.option === "oui" ? "option" : "confirmee");
   const provisoire = r => ["demande", "option"].includes(statutDe(r));
   const annulee = r => statutDe(r) === "annulee";
+  // Journée fermée par le gestionnaire (21/12 : ménage, préparation entre deux locations) : une réservation « ⛔ Salle fermée »
+  // sur toute la journée, confirmée, sans valeur. Le serveur refuse donc tout autre créneau ce jour-là, et la page de demande la montre prise.
+  const FERMEE = "⛔ Salle fermée";
+  const bloque = r => String((r && r.qui) || "").indexOf(FERMEE) === 0;
   const nomCle = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const ficheDe = r => (DATA.demandeurs || []).find(d => d.id === r.demandeur) || (DATA.demandeurs || []).find(d => nomCle(d.nom) === nomCle(r.qui)) || null;
   const euros = n => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" });
@@ -69,6 +73,7 @@
   const libOption = o => o.nom + (num(o.prix) ? " (" + euros(o.prix) + ")" : "");
   // Valeur locative d'une séance : tarif de la salle × durée (journée entière : tarif journée), plafonnée au tarif journée, plus les options retenues.
   function valeurAuto(r) {
+    if (bloque(r)) return 0;
     const sa = salle(r.salle), th = num(sa.tarif_heure), tj = num(sa.tarif_journee);
     const h = journee(r) ? 0 : Math.max(0, (minutes(r.fin) - minutes(r.debut)) / 60);
     const base = journee(r) ? (tj || th * 8) : th ? (tj ? Math.min(th * h, tj) : th * h) : tj;
@@ -406,6 +411,44 @@
         + ((c.auj || c.maint) && nowTop > 0 && nowTop < H1 - H0 ? `<div class="maint" style="top:calc(${nowTop} * var(--heure))"></div>` : "") + `</div>`).join("")
       + `</div></div>`;
   }
+  /* ── 📌 Post-it de rappel sur un jour (21/12, sixtine : « poser très simplement un post-it de rappel sur un jour ») ──
+   * Un post-it par jour (texte court, salle facultative), visible de tous ; posé, modifié ou retiré par la gestionnaire.
+   * Barre jaune au-dessus du planning : post-its du jour, de la semaine ou du mois affiché ; 📌 dans les cases du mois. */
+  const POSTITS = () => ((DATA.reglages || {}).postits) || {};
+  function barrePostits(lun) {
+    let el = $("postits"); if (!el) { el = document.createElement("div"); el.id = "postits"; $("vue").before(el); }
+    const p = POSTITS(), d0 = VUE === "jour" ? iso(REF) : VUE === "semaine" ? iso(lun) : iso(new Date(REF.getFullYear(), REF.getMonth(), 1, 12));
+    const d1 = VUE === "jour" ? d0 : VUE === "semaine" ? iso(ajJ(lun, 6)) : iso(new Date(REF.getFullYear(), REF.getMonth() + 1, 0, 12));
+    const l = Object.keys(p).filter(k => k >= d0 && k <= d1).sort();
+    el.className = "postits" + (l.length ? " plein" : "");
+    el.innerHTML = l.map(k => `<button type="button" class="postit" data-post="${k}"${gestion() ? "" : " disabled"}><b>📌 ${VUE === "jour" ? "" : esc(maj(fr(deIso(k), { weekday: "short", day: "numeric" }))) + " · "}${p[k].salle ? esc(salle(p[k].salle).nom || "") + " · " : ""}</b>${esc(p[k].texte)}</button>`).join("")
+      + (gestion() && !(VUE === "jour" && p[d0]) ? `<button type="button" class="postit-aj" data-post="${VUE === "jour" ? d0 : ""}">📌 ${VUE === "jour" ? "Post-it pour ce jour" : "Post-it"}</button>` : "");
+    el.querySelectorAll("[data-post]").forEach(b => b.onclick = () => editerPostit(b.dataset.post || (VUE === "jour" ? d0 : iso(new Date()) >= d0 && iso(new Date()) <= d1 ? iso(new Date()) : d0)));
+  }
+  function editerPostit(date) {
+    if (!gestion()) return;
+    const p0 = POSTITS()[date] || {};
+    const f = fenetre(`<h2>📌 Post-it de rappel</h2><p class="sous">Un petit mot sur un jour : ménage, clés à préparer, livraison… Visible par tous dans le planning.</p>`
+      + `<div class="deux"><label class="champ"><span>Jour</span><input type="date" id="pi-d" value="${esc(date)}"></label><label class="champ"><span>Salle (facultatif)</span><select id="pi-s"><option value="">Toutes</option>${DATA.salles.map(s => `<option value="${esc(s.id)}"${s.id === p0.salle ? " selected" : ""}>${esc(s.nom)}</option>`).join("")}</select></label></div>`
+      + `<label class="champ"><span>Rappel</span><textarea id="pi-t" rows="3" maxlength="300" placeholder="Ex. : faire le ménage après le loto, préparer 20 tables">${esc(p0.texte || "")}</textarea></label>`
+      + (p0.par ? `<p class="petit">Posé par ${esc(p0.par)} le ${esc(fr(deIso(p0.le), { day: "numeric", month: "long" }))}.</p>` : "")
+      + `<div class="msg"></div><div class="actions"><button type="button" class="btn" data-a="x">Annuler</button>${p0.texte ? `<button type="button" class="btn" data-a="sup">Retirer</button>` : ""}<button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`);
+    const q = x => f.querySelector(x), m = q(".msg");
+    setTimeout(() => q("#pi-t").focus(), 50);
+    const envoyer = async texte => {
+      const d = q("#pi-d").value; if (!d) { m.textContent = "Choisissez le jour."; m.className = "msg err"; return; }
+      f.querySelectorAll(".actions button").forEach(b => b.disabled = true); m.className = "msg"; m.textContent = "Enregistrement…";
+      try {
+        if (d !== date && POSTITS()[date]) await api("reglages-dossier", { postit: { date, texte: "" } });   // jour changé : l'ancien est retiré
+        const j = await api("reglages-dossier", { postit: { date: d, texte, salle: q("#pi-s").value } });
+        DATA.reglages = Object.assign({}, DATA.reglages, { postits: j.postits || {} }); f.fermer(); rendre();
+        toast(texte ? "📌 Post-it posé." : "Post-it retiré.");
+      } catch (e) { f.querySelectorAll(".actions button").forEach(b => b.disabled = false); m.className = "msg err"; m.textContent = e.reseau ? "Pas de réseau : réessayez dans un instant." : e.message; }
+    };
+    q('[data-a="x"]').onclick = f.fermer;
+    q('[data-a="ok"]').onclick = () => { const t = q("#pi-t").value.trim(); if (!t) { m.textContent = "Écrivez le rappel (ou « Retirer »)."; m.className = "msg err"; return; } envoyer(t); };
+    const sp = q('[data-a="sup"]'); if (sp) sp.onclick = () => envoyer("");
+  }
   function rendre() {
     document.querySelectorAll("[data-ong]").forEach(b => b.classList.toggle("on", b.dataset.ong === ONG));
     document.querySelectorAll("[data-ong-g]").forEach(b => { b.hidden = !gestion(); });
@@ -422,6 +465,7 @@
     document.querySelectorAll("[data-vue]").forEach(b => b.classList.toggle("on", b.dataset.vue === VUE));
     const l = lundi(REF), aujIso = iso(new Date());
     $("periode").textContent = VUE === "jour" ? maj(fr(REF, { weekday: "long", day: "numeric", month: "long" })) : VUE === "mois" ? maj(fr(REF, { month: "long", year: "numeric" })) : "Semaine du " + fr(l, { day: "numeric", month: "long" });
+    barrePostits(l);
     const vis = DATA.salles.filter(s => !MASQUE.has(s.id));
     $("puces").innerHTML = DATA.salles.length > 1 ? DATA.salles.map(s => `<button type="button" class="puce${MASQUE.has(s.id) ? " off" : ""}" data-masque="${esc(s.id)}" aria-pressed="${!MASQUE.has(s.id)}">${pic(s)}${esc(s.nom)}</button>`).join("") : "";
     if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans ⚙️ Paramètres › Salles." : ""}</p>`; return; }
@@ -434,7 +478,7 @@
       for (let i = 0; i < 42; i++) {
         const d = ajJ(debut, i); if (i === 35 && d.getMonth() !== m0.getMonth()) break;
         const di = iso(d), l2 = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure);
-        h += `<div class="j${d.getMonth() !== m0.getMonth() ? " hors" : ""}${di === aujIso ? " auj" : ""}" data-mj="${di}" title="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} : ${l2.length} réservation${l2.length > 1 ? "s" : ""}"><span class="n">${d.getDate()}</span>${l2.some(r => pjListe(r).length) ? '<span class="jpj" title="Pièce jointe">📎</span>' : ""}`
+        h += `<div class="j${d.getMonth() !== m0.getMonth() ? " hors" : ""}${di === aujIso ? " auj" : ""}" data-mj="${di}" title="${esc(fr(d, { weekday: "long", day: "numeric", month: "long" }))} : ${l2.length} réservation${l2.length > 1 ? "s" : ""}"><span class="n">${d.getDate()}</span>${l2.some(r => pjListe(r).length) ? '<span class="jpj" title="Pièce jointe">📎</span>' : ""}${POSTITS()[di] ? `<span class="jpost" title="📌 ${esc(POSTITS()[di].texte)}">📌</span>` : ""}`
           + l2.slice(0, max).map(r => { const sa = salle(r.salle); return `<button type="button" class="ev${provisoire(r) ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${di}" style="--c:${couleur(sa)}" title="${esc(r.qui + " — " + sa.nom + (journee(r) ? " (journée entière)" : " " + r.debut + "–" + r.fin))}">${pjListe(r).length ? '<span class="pj-ind">📎</span>' : ""}<b>${journee(r) ? "Jour" : esc(r.debut)}</b>${qOpt(r)}${esc(r.qui)}</button>`; }).join("")
           + (l2.length > max ? `<span class="plus">+${l2.length - max}</span>` : "") + `</div>`;
       }
@@ -722,7 +766,7 @@
   function dossiersEnCours(l) {
     const auj = iso(new Date()), loin = iso(ajJ(new Date(), 120)), avant = iso(ajJ(new Date(), -45));
     return l.filter(r => {
-      if (annulee(r) || statutDe(r) === "soldee") return false;
+      if (annulee(r) || bloque(r) || statutDe(r) === "soldee") return false;
       const fin = r.repetition && r.repetition !== "aucune" ? (r.repetition_fin || r.date) : r.date;
       if (fin < avant || r.date > loin) return false;
       const dos = lireDossier(r), suivi = (r.auteur || "") !== "teamup" || Object.keys(dos).some(k => k !== "retirees" && dos[k] && Object.keys(dos[k]).length);
@@ -2159,6 +2203,7 @@
     function dessiner() {
       box.innerHTML = `<h2>${nv ? "Nouvelle réservation" : "Réservation"}</h2>`
         + `<div class="champ"><span>Salle</span><div class="sch-l">${DATA.salles.map(s => `<button type="button" class="sch${s.id === st.salle ? " on" : ""}" data-cs="${esc(s.id)}" style="--c:${couleur(s)}">${pic(s)}<span>${esc(s.nom)}</span></button>`).join("")}</div></div>`
+        + (nv ? `<div class="ferme-l"><button type="button" class="btn ferme-b" data-a="fermer-jour">⛔ Fermer cette salle toute la journée</button><small>Ménage, préparation… : plus personne ne peut la réserver ce jour-là. Pour rouvrir, supprimez la réservation « ${FERMEE} ».</small></div>` : "")
         + `<div class="champ combo"><span>Pour qui — tapez quelques lettres pour retrouver le contact</span><div class="combo-l"><input type="text" id="f-qui" maxlength="80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="f-sugg" aria-expanded="false" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><button type="button" class="combo-plus" data-a="nouv-client" title="Créer un contact" aria-label="Créer un contact">＋</button></div><div class="sugg" id="f-sugg" role="listbox" hidden></div></div>`
         + `<div class="lien-fiche" id="f-fiche"></div>`
         + `<label class="champ"><span>Objet</span><input type="text" id="f-obj" maxlength="120" value="${esc(st.objet)}" placeholder="Cours, assemblée générale, repas…"></label>`
@@ -2191,6 +2236,7 @@
         if (!on && journee(st)) { q("#f-deb").value = "08:00"; q("#f-fin").value = "18:00"; }
         lireF(); verifier(); majDossier(); };
       q("#f-rep").onchange = () => { q("#l-frep").style.visibility = q("#f-rep").value === "aucune" ? "hidden" : "visible"; verifier(); };
+      const bf = q('[data-a="fermer-jour"]'); if (bf) bf.onclick = () => fermerJour();
       box.querySelectorAll("[data-cs]").forEach(b => b.onclick = () => { lireF(); st.salle = b.dataset.cs;
         if (st.dos && Array.isArray(st.dos.options)) { const ids = optionsSalle(st.salle).map(o => o.id); st.dos.options = st.dos.options.filter(o => ids.includes(o.id)); }
         dessiner(); });
@@ -2482,6 +2528,23 @@
           return false;
         }
       dernierConflit = ""; dire(""); return true;
+    }
+    /* ⛔ Journée fermée (ménage, préparation) : en deux appuis, la salle et la date choisies dans le formulaire. */
+    let confFerme = false;
+    async function fermerJour() {
+      lireF();
+      const b = q('[data-a="fermer-jour"]');
+      if (!st.date) { dire(`<div class="conflit">Choisissez d'abord la date.</div>`); return; }
+      if (!confFerme) { confFerme = true; b.textContent = `⛔ Confirmer : fermer ${salle(st.salle).nom} le ${fr(deIso(st.date), { weekday: "long", day: "numeric", month: "long" })}`; return; }
+      b.disabled = true; dire("Fermeture…");
+      const blk = { id: "", salle: st.salle, date: st.date, debut: "00:00", fin: "23:59", qui: FERMEE, objet: (q("#f-obj") && q("#f-obj").value.trim()) || "Ménage / préparation",
+        repetition: "aucune", repetition_fin: "", option: "non", note: "", demandeur: "", statut: "confirmee", valeur: "0", facture: "0", dossier: {} };
+      try {
+        const j = await api("reserver", { reservation: blk });
+        DATA.reservations.push(j.reservation); majTout(j.reservation); f.fermer(); REF = deIso(st.date); rendre();
+        toast(salle(st.salle).nom + " fermée le " + fr(deIso(st.date), { day: "numeric", month: "long" }) + ".");
+      } catch (e) { b.disabled = false; confFerme = false; b.textContent = "⛔ Fermer cette salle toute la journée"; if (e.conflit) alerteSon();
+        dire(`<div class="conflit">${esc(e.reseau ? "Pas de réseau : réessayez dans un instant." : e.message)}</div>`); }
     }
     async function enregistrer(envoi, rester) {
       lireF();
