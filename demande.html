@@ -40,7 +40,8 @@ h2 i { font-style: normal; display: inline-grid; place-items: center; width: 26p
 .sa img { width: 100%; height: 120px; object-fit: cover; display: block; background: var(--soft); }
 .sa .pas-photo { height: 70px; display: grid; place-items: center; font-size: 2rem; background: var(--soft); }
 .sa span { padding: 10px 12px; display: block; }
-.sa b { display: block; } .sa small { color: var(--muted); display: block; }
+.sa b { display: block; } .sa small { color: var(--muted); display: block; } .sa small.asso { color: #8a5a00; font-weight: 600; }
+.petit-note { font-size: 13px; color: var(--muted); margin: 4px 0 0; } .champ.jours input { max-width: 120px; }
 .sa.off { border-style: dashed; background: var(--soft); }
 .sa.off img, .sa.off .pas-photo { filter: grayscale(1); opacity: .45; }
 .sa.off b, .sa.off small { opacity: .6; }
@@ -149,7 +150,7 @@ a { color: var(--brand); font-weight: 600; }
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); const d = c.toDataURL("image/jpeg", .85); if (d.length <= 60000) LOGO_MAIL = d; } catch {} }; im.src = I.logo; }
 
   // État du formulaire, gardé quand on change d'étape
-  const choix = { salle: "", date: "", debut: "", fin: "", journee: false };
+  const choix = { salle: "", date: "", debut: "", fin: "", journee: false, jours: "1" };
   const pre = /[#&]salle=([^&]+)/.exec(location.hash);
   if (pre && I.salles.some(s => s.id === decodeURIComponent(pre[1]))) choix.salle = decodeURIComponent(pre[1]);
   if (I.salles.length === 1) choix.salle = I.salles[0].id;
@@ -191,6 +192,7 @@ a { color: var(--brand); font-weight: 600; }
     h += `<div class="carte"><h2><i>1</i>La salle</h2><div class="salles">${I.salles.map(x => `<button type="button" class="sa${x.id === choix.salle ? " on" : ""}" data-salle="${esc(x.id)}" aria-pressed="${x.id === choix.salle}">`
       + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
       + `<span><b>${esc(x.nom)}</b><small>${[x.capacite ? x.capacite + (/\d$/.test(x.capacite) ? " personnes" : "") : "", x.lieu].filter(Boolean).map(esc).join(" · ")}</small>`
+      + (x.public === "associations" ? `<small class="asso">👥 Réservée aux associations (réunions)</small>` : "")
       + `${PRIX && (euros(x.tarif_journee) || euros(x.tarif_heure)) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " (forfait)" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`
       + (x.id === choix.salle && !vueAutre ? detailSalle(x) : "")).join("")}`
       + AUTRES.map(x => `<button type="button" class="sa off${x.id === vueAutre ? " on" : ""}" data-autre="${esc(x.id)}" aria-disabled="true">`
@@ -217,7 +219,9 @@ a { color: var(--brand); font-weight: 600; }
         const l = occ(s.id, choix.date);
         h += `<div class="occ"><b>${esc(fr(choix.date))}</b>${!CAL ? " — indiquez l'horaire souhaité." : l.length ? ` — déjà pris :<ul>${l.map(o => `<li>${esc(o.debut)} – ${esc(o.fin)}${o.attente ? " (demande en cours)" : ""}</li>`).join("")}</ul>` : " — la salle est libre toute la journée."}</div>`
           + `<label class="coche"><input type="checkbox" id="journee"${choix.journee ? " checked" : ""}><span>Toute la journée</span></label>`
-          + `<div class="deux"${choix.journee ? " hidden" : ""}><label class="champ"><span>Début <em>*</em></span><input type="time" id="debut" step="900" value="${esc(choix.debut)}"></label><label class="champ"><span>Fin <em>*</em></span><input type="time" id="fin" step="900" value="${esc(choix.fin)}"></label></div>`;
+          + `<div class="deux"${choix.journee ? " hidden" : ""}><label class="champ"><span>Heure de début souhaitée <em>*</em></span><input type="time" id="debut" step="900" value="${esc(choix.debut)}"></label><label class="champ"><span>Heure de fin souhaitée <em>*</em></span><input type="time" id="fin" step="900" value="${esc(choix.fin)}"></label></div>`
+          + `<label class="champ jours"><span>Nombre de jours souhaités</span><input type="number" id="jours" min="1" max="30" inputmode="numeric" value="${esc(choix.jours || "1")}"></label>`
+          + `<p class="petit-note">Ce sont vos souhaits : la mairie confirme les jours et les horaires dans sa réponse.</p>`;
       }
       h += `</div>`;
     }
@@ -226,7 +230,8 @@ a { color: var(--brand); font-weight: 600; }
       const v = id => esc((FORM[id] || ""));
       h += `<form class="carte" id="form" novalidate><h2><i>3</i>Vos coordonnées</h2>`
         + `<div class="deux"><label class="champ"><span>Nom et prénom <em>*</em></span><input type="text" id="nom" maxlength="80" autocomplete="name" value="${v("nom")}" required></label>`
-        + (I.champs.association ? `<label class="champ"><span>Association ou organisme</span><input type="text" id="organisme" maxlength="80" autocomplete="organization" value="${v("organisme")}" placeholder="Laisser vide pour un particulier"></label>` : "<div></div>") + `</div>`
+        + (s.public === "associations" ? `<label class="champ"><span>Nom de l'association <em>*</em></span><input type="text" id="organisme" maxlength="80" autocomplete="organization" value="${v("organisme")}" required></label>`
+          : I.champs.association ? `<label class="champ"><span>Association ou organisme</span><input type="text" id="organisme" maxlength="80" autocomplete="organization" value="${v("organisme")}" placeholder="Laisser vide pour un particulier"></label>` : "<div></div>") + `</div>`
         + `<div class="deux"><label class="champ"><span>E-mail <em>*</em></span><input type="email" id="email" maxlength="120" autocomplete="email" value="${v("email")}" required></label>`
         + `<label class="champ"><span>Téléphone <em>*</em></span><input type="tel" id="telephone" maxlength="25" autocomplete="tel" value="${v("telephone")}" required></label></div>`
         + `<div class="deux"><label class="champ"><span>Objet de la réservation <em>*</em></span><input type="text" id="motif" maxlength="120" value="${v("motif")}" placeholder="Réunion, assemblée générale, fête familiale…" required></label>`
@@ -259,7 +264,7 @@ a { color: var(--brand); font-weight: 600; }
     const f = $("form"); if (!f) return;
     allerA(f, [...f.querySelectorAll('input[type="text"],input[type="email"],input[type="tel"],input[type="number"],textarea')].find(x => x.id !== "site_web" && !x.value.trim()) || $("envoyer"));
   };
-  const lireHoraire = () => { const j = $("journee"); if (j) choix.journee = j.checked; const d0 = $("debut"), f0 = $("fin"); if (d0) choix.debut = d0.value; if (f0) choix.fin = f0.value; };
+  const lireHoraire = () => { const nj = $("jours"); if (nj) choix.jours = String(Math.max(1, Math.min(30, Math.round(Number(nj.value) || 1)))); const j = $("journee"); if (j) choix.journee = j.checked; const d0 = $("debut"), f0 = $("fin"); if (d0) choix.debut = d0.value; if (f0) choix.fin = f0.value; };
   const horaire = () => choix.journee ? ["08:00", "24:00"] : [choix.debut, choix.fin];
   function recap() {
     const r = $("recap"); if (!r) return;
@@ -275,6 +280,7 @@ a { color: var(--brand); font-weight: 600; }
     page.querySelectorAll("[data-date]").forEach(b => b.onclick = () => { lireForm(); lireHoraire(); choix.date = b.dataset.date; dessiner(); suivant(); });
     const j = $("journee"); if (j) j.onchange = () => { lireForm(); lireHoraire(); dessiner(); if (choix.journee) suivant(); };
     ["debut", "fin"].forEach(k => { const e = $(k); if (e) e.oninput = () => { lireHoraire(); recap(); }; });
+    { const nj = $("jours"); if (nj) nj.oninput = () => lireHoraire(); }
     const db = $("debut"); if (db) db.onchange = () => { lireHoraire(); const f1 = $("fin"); if (choix.debut && f1 && !f1.value) f1.focus(); };
     const fn = $("fin"); if (fn) fn.onchange = () => { lireHoraire(); if (choix.debut && choix.fin) suivant(); };
     recap();
@@ -291,12 +297,13 @@ a { color: var(--brand); font-weight: 600; }
       if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i.test((FORM.email || "").trim())) return dire("Adresse e-mail invalide : la réponse de la mairie y sera envoyée.");
       if (!/^[0-9 +().\-]{6,25}$/.test((FORM.telephone || "").trim())) return dire("Numéro de téléphone invalide.");
       if ((FORM.motif || "").trim().length < 3) return dire("Indiquez l'objet de la réservation.");
+      if (S(choix.salle).public === "associations" && (FORM.organisme || "").trim().length < 2) return dire("Cette salle est réservée aux associations : indiquez le nom de l'association.");
       if (I.reglement && !FORM.accepte) return dire("Cochez la case pour indiquer que vous avez lu le règlement.");
       const b = $("envoyer"); b.disabled = true; b.textContent = "Envoi…";
       try {
         const rep = await api("demande-envoyer", { site: location.origin + location.pathname.replace(/[^/]*$/, ""), couleur, logo: LOGO_MAIL, demande: {
           salle: choix.salle, date: choix.date, debut: d0, fin: f0, nom: FORM.nom.trim(), organisme: (FORM.organisme || "").trim(), email: FORM.email.trim(), telephone: FORM.telephone.trim(),
-          motif: FORM.motif.trim(), personnes: (FORM.personnes || "").trim(), message: (FORM.message || "").trim(), accepte: !!FORM.accepte, site_web: ($("site_web") || {}).value || "", ouvert } });
+          motif: FORM.motif.trim(), personnes: (FORM.personnes || "").trim(), message: ((Number(choix.jours) > 1 ? "Nombre de jours souhaités : " + choix.jours + "\n" : "") + (FORM.message || "").trim()).slice(0, 1500), accepte: !!FORM.accepte, site_web: ($("site_web") || {}).value || "", ouvert } });
         // Ouverte dans l'appli de la mairie (portail) : on lui donne le numéro de la demande, pour que la tuile « Réserver une salle »
         // montre au demandeur où elle en est (17/12, sixtine). Rien de personnel : numéro, salle, date, horaire.
         if (rep && rep.id && window.parent !== window) try { window.parent.postMessage({ pavSallesDemande: { id: rep.id, salle: S(choix.salle).nom, date: choix.date, debut: d0, fin: f0 } }, "*"); } catch {}

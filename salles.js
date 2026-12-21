@@ -483,7 +483,7 @@
   function rendreSalles() {
     $("liste-salles").innerHTML = `<div class="cartes">${DATA.salles.map(s => `<article class="carte" style="--c:${couleur(s)}"><div class="ban">${pic(s)}</div><div class="in">
       <h3>${esc(s.nom)}</h3>${s.lieu ? `<div class="sous" style="margin:0">${esc(s.lieu)}</div>` : ""}
-      <span class="badge ${s.louable === "oui" ? "oui" : "non"}">${s.louable === "oui" ? "Louable" : "Non louable"}</span>
+      <span class="badge ${s.louable === "oui" || s.louable === "asso" ? "oui" : "non"}">${s.louable === "oui" ? "Louable" : s.louable === "asso" ? "Associations seulement" : "Non louable"}</span>
       ${s.capacite ? `<div>${esc(s.capacite)}</div>` : ""}${num(s.tarif_heure) || num(s.tarif_journee) ? `<div class="sous" style="margin:0">💶 ${[num(s.tarif_heure) ? euros(s.tarif_heure) + "/h" : "", num(s.tarif_journee) ? euros(s.tarif_journee) + " forfait" : ""].filter(Boolean).join(" · ")}</div>` : ""}${s.description ? `<div class="sous" style="margin:0">${esc(s.description)}</div>` : ""}
       ${s.equipements ? `<div class="tags">${s.equipements.split(/[;,]/).map(x => x.trim()).filter(Boolean).map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>` : ""}
       ${gestion() ? `<div class="actions" style="margin-top:auto"><button type="button" class="btn" data-sedit="${esc(s.id)}">Modifier</button></div>` : ""}</div></article>`).join("")}
@@ -1923,7 +1923,7 @@
   function reglagesDemandes() {
     const c0 = demConf(), f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     let c = JSON.parse(JSON.stringify(c0)), mail = "accuse";
-    const louables = DATA.salles.filter(s => s.louable === "oui");
+    const louables = DATA.salles.filter(s => s.louable === "oui" || s.louable === "asso");
     let CS = ((DATA.reglages || {}).demandes || {}).console || {};
     c.calendrier = !CS.calendrier || CS.calendrier.valeur !== "non";   // même réglage que la console (onglet Salles → Réglages)
     const ORIG = { commune: "réglage de la commune", commun: "réglage commun", defaut: "valeur par défaut" };
@@ -1948,8 +1948,8 @@
         + `<h3 class="sec">Calendrier</h3><label class="coche-l"><input type="checkbox" id="g-cal"${c.calendrier ? " checked" : ""}> <b>Montrer au public les créneaux déjà pris</b> (sans les noms)</label><p class="petit">Même réglage que dans la console (onglet Salles → Réglages) : le changer ici le change aussi là-bas, et sur la page publique dès son prochain chargement. Décoché, la page indique que la mairie dira si la salle est libre.</p>`
         + `<h3 class="sec">Salles proposées</h3><p class="petit">Décochez une salle pour la retirer de la page (travaux, salle indisponible) sans fermer les autres. Seules les salles « louables » peuvent être proposées.</p>`
         + `<div class="champ">${louables.length ? louables.map(s => `<label class="coche-l"><input type="checkbox" data-gs="${esc(s.id)}"${!c.salles.length || c.salles.includes(s.id) ? " checked" : ""}> ${esc(s.nom)}</label>`).join("") : `<p class="petit">Aucune salle louable : cochez « louable » dans la fiche d'une salle.</p>`}</div>`
-        + (() => { const hors = DATA.salles.filter(s => s.louable !== "oui" || (c.salles.length && !c.salles.includes(s.id))); return hors.length ? `<h3 class="sec">Salles montrées grisées</h3><p class="petit">Pour information : la salle apparaît grisée sur la page publique (« Non réservable en ligne », ou « Indisponible pour le moment » si elle est louable mais décochée ci-dessus), avec sa description, sans tarif. On ne peut pas la demander. Laissez décochés les locaux internes.</p>`
-          + `<div class="champ">${hors.map(s => `<label class="coche-l"><input type="checkbox" data-gg="${esc(s.id)}"${(c.grisees || []).includes(s.id) ? " checked" : ""}> ${esc(s.nom)} <small>(${s.louable === "oui" ? "louable, décochée" : "non louable"})</small></label>`).join("")}</div>` : ""; })()
+        + (() => { const hors = DATA.salles.filter(s => (s.louable !== "oui" && s.louable !== "asso") || (c.salles.length && !c.salles.includes(s.id))); return hors.length ? `<h3 class="sec">Salles montrées grisées</h3><p class="petit">Pour information : la salle apparaît grisée sur la page publique (« Non réservable en ligne », ou « Indisponible pour le moment » si elle est louable mais décochée ci-dessus), avec sa description, sans tarif. On ne peut pas la demander. Laissez décochés les locaux internes.</p>`
+          + `<div class="champ">${hors.map(s => `<label class="coche-l"><input type="checkbox" data-gg="${esc(s.id)}"${(c.grisees || []).includes(s.id) ? " checked" : ""}> ${esc(s.nom)} <small>(${s.louable === "oui" || s.louable === "asso" ? "louable, décochée" : "non louable"})</small></label>`).join("")}</div>` : ""; })()
         + `<h3 class="sec">Alerte</h3><label class="champ"><span>E-mail prévenu à chaque nouvelle demande</span><input type="email" id="g-al" maxlength="120" value="${esc(c.alerte)}" placeholder="${esc(((DATA.reglages || {}).alertes || {}).email || "ex. salles@mairie.fr")}"></label>`
         + `<label class="champ"><span>En copie <small style="font-weight:400">(une ou plusieurs adresses séparées par une virgule, par exemple pour vérifier que les alertes partent)</small></span><input type="text" id="g-cp" maxlength="300" value="${esc(c.copie || "")}" placeholder="ex. verification@mairie.fr" autocomplete="off"></label><p class="petit">Vide : l'adresse des alertes de l'appli, sinon les gestionnaires des salles qui ont un e-mail dans leur fiche agent (console). En répondant à ce message, vous écrivez directement au demandeur.</p>`
         + (() => { const al = ((DATA.reglages || {}).demandes || {})._alertes; if (!Array.isArray(al)) return ""; return al.length ? `<p class="msg ok">✉️ Prévenu(s) aujourd'hui à chaque demande : <b>${al.map(esc).join(", ")}</b></p>` : `<p class="msg err">⚠️ Personne n'est prévenu par e-mail des nouvelles demandes : indiquez une adresse ci-dessus.</p>`; })()
@@ -2005,7 +2005,7 @@
           + `<label class="champ"><span>Étape d'une nouvelle réservation</span><select id="p-statut">${STATUTS.filter(x => ["demande", "option", "confirmee"].includes(x[0])).map(x => `<option value="${x[0]}"${x[0] === statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label></div>`
           + `<div class="champ"><span>Affichage sur cet appareil</span><div class="theme-ch">${[["colonnes", "Une colonne par salle"], ["chevauchement", "Salles ensemble"]].map(x => `<button type="button" class="btn${MODE === x[0] ? " on" : ""}" data-mode="${x[0]}">${x[1]}</button>`).join("")}</div></div>`)
         + bloc("🏛️", "Salles",
-          `<div class="par-salles">${DATA.salles.map(sa => `<button type="button" class="par-l" data-salle="${esc(sa.id)}"><span class="par-s">${pic(sa)}<span><b>${esc(sa.nom)}</b><small>${[sa.louable === "oui" ? "louable" : "non louable", num(sa.tarif_heure) ? euros(sa.tarif_heure) + "/h" : "", num(sa.tarif_journee) ? euros(sa.tarif_journee) + " forfait" : "", sa.capacite || ""].filter(Boolean).map(esc).join(" · ")}</small></span></span><i>›</i></button>`).join("")}</div>`
+          `<div class="par-salles">${DATA.salles.map(sa => `<button type="button" class="par-l" data-salle="${esc(sa.id)}"><span class="par-s">${pic(sa)}<span><b>${esc(sa.nom)}</b><small>${[sa.louable === "oui" ? "louable" : sa.louable === "asso" ? "associations seulement" : "non louable", num(sa.tarif_heure) ? euros(sa.tarif_heure) + "/h" : "", num(sa.tarif_journee) ? euros(sa.tarif_journee) + " forfait" : "", sa.capacite || ""].filter(Boolean).map(esc).join(" · ")}</small></span></span><i>›</i></button>`).join("")}</div>`
           + `<button type="button" class="btn" data-salle="">+ Ajouter une salle</button>`)
         + bloc("📋", "Dossier",
           ligneBtn("pieces", "Pièces à fournir", np + " pièce" + (np > 1 ? "s" : "") + ", délais et types de demandeurs"))
@@ -2543,7 +2543,7 @@
         + `<label class="champ"><span>Nom</span><input type="text" id="s-nom" maxlength="60" value="${esc(st.nom)}" placeholder="ex. Salle des fêtes"></label>`
         + `<label class="champ"><span>Adresse ou lieu <small>(montrée sur la page de demande, avec un lien vers la carte)</small></span><input type="text" id="s-lieu" maxlength="160" value="${esc(st.lieu)}" placeholder="ex. Espace Pierre Mendès France, 12 rue du Dauphiné"></label>`
           + (st.lieu ? `<p class="petit" style="margin-top:-6px"><a class="lien" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(st.lieu + (st.lieu.toLowerCase().indexOf(nomCommune().toLowerCase()) < 0 ? ", " + nomCommune() : ""))}" target="_blank" rel="noopener">🗺️ Vérifier sur la carte</a></p>` : "")
-        + `<label class="case"><input type="checkbox" id="s-louable"${st.louable === "oui" ? " checked" : ""}> Louable (habitants, entreprises)</label>`
+        + `<label class="champ"><span>Qui peut la louer ?</span><select id="s-louable"><option value="oui"${st.louable === "oui" ? " selected" : ""}>Tout le monde (habitants, associations, entreprises)</option><option value="asso"${st.louable === "asso" ? " selected" : ""}>Associations seulement (réunions)</option><option value="non"${st.louable !== "oui" && st.louable !== "asso" ? " selected" : ""}>Personne (salle non louable)</option></select></label>`
         + `<label class="champ"><span>Capacité</span><input type="text" id="s-cap" maxlength="120" value="${esc(st.capacite)}" placeholder="ex. 280 pers. debout, 200 assises"></label>`
         + `<label class="champ"><span>Équipements (séparés par ;)</span><textarea id="s-eq" maxlength="300" rows="3" placeholder="Cuisine équipée; Parking; Sono">${esc(st.equipements)}</textarea></label>`
         + (window.PAV_PICTOS ? `<div class="champ" style="margin-top:-4px"><span class="petit">Aperçu sur la page de demande (le pictogramme est choisi d'après les mots : cuisine, tables, parking, sono, PMR…)</span><div id="s-pastilles">${PAV_PICTOS.pastilles(st.capacite, st.equipements)}</div></div>` : "")
@@ -2598,7 +2598,7 @@
         catch (e) { confirmer = false; dessiner(e.message, "err"); }
       };
     }
-    function lireS() { lireO(); st.tarif_heure = q("#s-th").value.trim().replace(",", "."); st.tarif_journee = q("#s-tj").value.trim().replace(",", "."); st.nom = q("#s-nom").value.trim(); st.lieu = q("#s-lieu").value.trim(); st.louable = q("#s-louable").checked ? "oui" : "non"; st.capacite = q("#s-cap").value.trim(); st.equipements = q("#s-eq").value.trim(); st.description = q("#s-desc").value.trim(); st.photo = q("#s-photo").value.trim(); }
+    function lireS() { lireO(); st.tarif_heure = q("#s-th").value.trim().replace(",", "."); st.tarif_journee = q("#s-tj").value.trim().replace(",", "."); st.nom = q("#s-nom").value.trim(); st.lieu = q("#s-lieu").value.trim(); st.louable = q("#s-louable").value || "non"; st.capacite = q("#s-cap").value.trim(); st.equipements = q("#s-eq").value.trim(); st.description = q("#s-desc").value.trim(); st.photo = q("#s-photo").value.trim(); }
     dessiner();
   }
 
