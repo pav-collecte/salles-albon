@@ -104,7 +104,7 @@
     const suivi = !r.id || (r.auteur || "") !== "teamup" || (r.cree_le || "") >= "2026-12-04T16" || Object.keys(dos).some(k => k !== "retirees" && dos[k] && Object.keys(dos[k]).length);
     // Réservation faite tardivement : une pièce ne peut pas être attendue avant l'ouverture du dossier.
     const cree = (r.cree_le || "").slice(0, 10), ouv = /^\d{4}-\d{2}-\d{2}$/.test(cree) && cree <= j ? cree : "";
-    const dues = piecesListe().filter(p => !retirees.has(p.id) && (!p.types || !p.types.length || p.types.includes(type))).concat((dos.extra || []).map(x => Object.assign({ extra: true }, x)));
+    const dues = piecesListe().filter(p => !retirees.has(p.id) && (!p.types || !p.types.length || p.types.includes(type)) && (!Array.isArray(p.salles) || !p.salles.length || p.salles.includes(r.salle))).concat((dos.extra || []).map(x => Object.assign({ extra: true }, x)));
     const pieces = dues.map(p => {
       const rc = (recus[p.id] || {}).recu || "", parFiche = p.id === "assurance" && fi && fi.assurance_fin && fi.assurance_fin >= j;
       const du0 = iso(ajJ(deIso(j), -(Number(p.delai) || 0))), du = ouv && du0 < ouv ? ouv : du0, ok = !!rc || !!parFiche;
@@ -895,12 +895,15 @@
     mention_sortie: "Les deux parties reconnaissent l'état de la salle au retour des clés tel que décrit ci-dessus.",
   };
   // Réglage de la commune (ancienne forme : simple liste de points), sinon la liste de départ.
-  function edlConf() {
+  // Liste propre à la salle si elle existe (21/12 : états des lieux papier par salle, rangés par pièce), sinon celle de la commune.
+  function edlConf(salleId) {
     const e = (DATA.reglages || {}).edl, o = Array.isArray(e) ? { points: e } : (e && typeof e === "object" ? e : {});
-    return { points: Array.isArray(o.points) && o.points.length ? o.points : EDL_DEFAUT, intro: saisi(o.intro) ? o.intro : EDL_TEXTES.intro,
+    const ps = salleId && o.salles && o.salles[salleId] && Array.isArray(o.salles[salleId].points) && o.salles[salleId].points.some(p => !p.rub) ? o.salles[salleId].points : null;
+    return { points: ps || (Array.isArray(o.points) && o.points.length ? o.points : EDL_DEFAUT), propre: !!ps, salles: o.salles || {}, intro: saisi(o.intro) ? o.intro : EDL_TEXTES.intro,
       mention: saisi(o.mention) ? o.mention : EDL_TEXTES.mention, mention_sortie: saisi(o.mention_sortie) ? o.mention_sortie : EDL_TEXTES.mention_sortie, logo: o.logo || "" };
   }
-  const edlListe = () => edlConf().points;
+  const edlListe = salleId => edlConf(salleId).points.filter(p => !p.rub);
+  const tousPointsEdl = () => { const c = edlConf(); return c.points.concat(...Object.values(c.salles || {}).map(x => (x && x.points) || [])); };
   const ETATS_EDL = [["bon", "Bon"], ["moyen", "Moyen"], ["mauvais", "À revoir"]];
   const SENS_EDL = { entree: "État des lieux d'entrée", sortie: "État des lieux de sortie" };
 
@@ -944,7 +947,7 @@
   const marquerEnvoi = (dos, sn, a) => { const e = { a, le: iso(new Date()) };
     if (sn === "conv" || sn === "conv-a") dos.conv = Object.assign({}, dos.conv, sn === "conv" ? { envoi: e } : { aSigner: e });
     else { dos.edl = dos.edl || {}; dos.edl[sn] = Object.assign({}, dos.edl[sn], { envoi: e }); } };
-  const phraseDoc = sn => sn === "conv" ? (/^convention/i.test(convConf().titre) ? "la " + convConf().titre.charAt(0).toLowerCase() + convConf().titre.slice(1) : "le document « " + convConf().titre + " »")
+  const phraseDoc = sn => sn === "conv" ? (/^convention/i.test(titreDoc("conv")) ? "la " + titreDoc("conv").charAt(0).toLowerCase() + titreDoc("conv").slice(1) : "le document « " + titreDoc("conv") + " »")
     : "l'" + SENS_EDL[sn].charAt(0).toLowerCase() + SENS_EDL[sn].slice(1);
   const varsCourriel = (res, pj, sn) => ({ titre: sn ? titreDoc(sn) : (pj.nom || "Document"), document: sn ? phraseDoc(sn) : "le document « " + pj.nom + " »",
     salle: salle(res.salle).nom, demandeur: res.qui || "", date: res.date ? fr(deIso(res.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "" });
@@ -993,6 +996,7 @@
     const ajout = (id, nom, sn) => { const p = pj.find(x => x.id === id); if (!p || vus.has(id)) return; vus.add(id); out.push({ pj: p, nom, sn, deja: envoiDe(dos, sn) }); };
     const cv = dos.conv || {}; if (cv.pj) ajout(cv.pj, titreDoc("conv"), "conv");
     etatDossier(r, dos).pieces.forEach(p => { if (p.pj) ajout(p.pj, p.nom, ""); });
+    if ((dos.bord || {}).pj) ajout(dos.bord.pj, "Bordereau d'envoi et attestation", "");
     ["entree", "sortie"].forEach(sn => { const x = (dos.edl || {})[sn] || {}; if (x.pj) ajout(x.pj, SENS_EDL[sn], sn); });
     return out;
   }
@@ -1056,13 +1060,18 @@
     const entete = () => { g.fillStyle = "#eee"; g.fillRect(M, y, W - 2 * M, 40); police(21, true); g.fillStyle = "#111"; g.fillText("Point vérifié", M + 10, y + 10); if (d.sens === "sortie") g.fillText("À l'entrée", 470, y + 10); ETATS_EDL.forEach((e, i) => g.fillText(e[1], cols[i] + 30, y + 10)); g.fillText("Observations", xE + 400, y + 10); y += 44; };
     entete();
     d.items.forEach(it => {
-      police(20); const obs = lignes(it.o || "", W - M - (xE + 400) - 10), haut = Math.max(46, obs.length * 26 + 16) + (it.compte ? 26 : 0) + (it.nph ? 26 : 0);
+      if (it.rub) { if (y + 44 + 46 > H - M - 40) { page(); entete(); } g.fillStyle = "#dfe8f3"; g.fillRect(M, y + 4, W - 2 * M, 36); police(22, true); g.fillStyle = "#13325b"; g.fillText(it.nom, M + 10, y + 11); y += 44; return; }
+      police(20); const obs = lignes(it.o || "", W - M - (xE + 400) - 10); let haut = Math.max(d.rub ? 38 : 46, obs.length * 26 + (d.rub ? 10 : 16)) + (it.compte ? 26 : 0) + (it.nph ? 26 : 0);
+      if (it.compte && d.rub) haut -= 26;
       if (y + haut > H - M - 40) { page(); entete(); }
-      police(22, true); g.fillStyle = "#111"; g.fillText(it.nom, M + 10, y + 10);
-      if (it.compte) { police(20); g.fillStyle = "#333"; g.fillText("Nombre : " + (it.n !== "" && it.n != null ? it.n : "______"), M + 10, y + 40); }
+      if (d.rub) {   // rangé par pièce : nom et nombre sur une ligne, police réduite si la colonne est étroite
+        const lb = it.nom + (it.compte ? " · " + (it.n !== "" && it.n != null ? it.n : "____") : ""), larg = (d.sens === "sortie" ? 470 : xE) - M - 24; let t = 20;
+        do { police(t, true); } while (g.measureText(lb).width > larg && --t > 13); g.fillStyle = "#111"; g.fillText(lb, M + 10, y + 8);
+      } else { police(22, true); g.fillStyle = "#111"; g.fillText(it.nom, M + 10, y + 10); }
+      if (it.compte && !d.rub) { police(20); g.fillStyle = "#333"; g.fillText("Nombre : " + (it.n !== "" && it.n != null ? it.n : "______"), M + 10, y + 40); }
       if (it.nph) { police(18); g.fillStyle = "#555"; g.fillText(it.nph + " photo" + (it.nph > 1 ? "s" : "") + " (en annexe)", M + 10, y + (it.compte ? 66 : 40)); }
       if (d.sens === "sortie" && it.entree) { police(19); g.fillStyle = "#555"; g.fillText(it.entree, 470, y + 12); }
-      ETATS_EDL.forEach((e, i) => caseC(cols[i], y + 10, it.e === e[0]));
+      ETATS_EDL.forEach((e, i) => caseC(cols[i], y + (d.rub ? 7 : 10), it.e === e[0]));
       police(20); g.fillStyle = "#111"; obs.forEach((l, i) => g.fillText(l, xE + 400, y + 10 + i * 26));
       y += haut; g.strokeStyle = "#ccc"; g.lineWidth = 1; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke();
     });
@@ -1088,6 +1097,18 @@
     y += texte("Fait le " + d.faitLe + (d.papier ? "" : ", signé sur l'écran") + ".", M, W - 2 * M, 22) + 16;
     const bloc = (x, titre, s) => { police(22, true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(20); g.fillText(s.nom || "Nom : ____________________", x, y + 32); g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + 60, 440, 151); if (s.img) g.drawImage(s.img, x + 4, y + 64, 432, 143); };
     bloc(M, "Pour la commune", d.gest); bloc(W / 2 + 10, "Le demandeur", d.dem);
+    // Constat de détérioration de matériel (document papier « annexe 3 B ») : dégâts, coût retenu sur la caution, signatures.
+    if (d.constat) {
+      const k0 = d.constat; page(); y += texte(d.commune, M, W - 2 * M, 24, false, "#555");
+      y += texte("Constat de détérioration de matériel", M, W - 2 * M, 40, true) + 16;
+      [["Salle", d.salle], ["Location du", k0.location], ["Preneur", d.demandeur], ["Date du constat", k0.le], ["Constat effectué par", k0.par || "________________________"]].forEach(([a, b]) => { police(23, true); g.fillStyle = "#111"; g.fillText(a, M, y); const h = texte(b, M + 280, W - 2 * M - 280, 23); y += Math.max(h, 34); });
+      y += 12; police(24, true); g.fillStyle = "#111"; g.fillText("Détail des dégâts", M, y); y += 38;
+      if (k0.degats.length) k0.degats.forEach(t => { place(40); y += texte("• " + t, M + 10, W - 2 * M - 10, 22) + 6; });
+      else { g.strokeStyle = "#bbb"; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(M, y + 34); g.lineTo(W - M, y + 34); g.stroke(); y += 42; } }
+      y += 14; police(24, true); g.fillText("Coût des réparations : " + (k0.cout || "______________ €"), M, y); y += 46;
+      y += texte("Nota : la commune se réserve un délai de huit jours pour constater d'éventuels dégâts non visibles le jour de l'état des lieux. Le coût des réparations est déduit de la caution ; s'il la dépasse, le reste est réglé par chèque à l'ordre du Trésor public.", M, W - 2 * M, 20, false, "#333") + 24;
+      place(260); bloc(M, "Le responsable des salles", d.gest); bloc(W / 2 + 10, "Le preneur", d.dem);
+    }
     // Sur chaque page : pied (document, page n/N) et paraphes des deux parties (signatures en petit, ou cases à parapher sur papier) ;
     // à partir de la 2e page, rappel en tête avec le logo de la commune.
     pages.forEach((p, i) => {
@@ -1158,9 +1179,19 @@
     const { st, sens } = ctx, D = st.dos, E = Object.assign({ items: {} }, (D.edl || {})[sens]), ent = (D.edl || {}).entree || { items: {} };
     const c = D.caution || {}, fi = ctx.fiche, auj = iso(new Date());
     let mode = E.mode || "ecran", caution = { decision: c.retenue ? "retenir" : "rendre", retenue: c.retenue || "", motif: c.motif || "" };
-    const it0 = edlListe();
+    const conf = edlConf(st.salle), tous = conf.points, it0 = tous.filter(p => !p.rub);
+    // Rangé par pièce (rubriques) : tout est « Bon » d'office, avec le nombre prévu et les défauts déjà connus ; on ne touche qu'aux lignes à signaler.
+    const RUB = tous.some(p => p.rub), neuf = !E.fait && !Object.keys(E.items || {}).length;
     // À la sortie, les points repartent de l'entrée (état et nombre) : on ne change que ce qui a bougé.
-    const conf = edlConf(), items = {}; it0.forEach(p => { items[p.id] = Object.assign({ e: "", n: "", o: "", ph: [] }, sens === "sortie" && !E.fait ? { e: ((ent.items || {})[p.id] || {}).e || "", n: ((ent.items || {})[p.id] || {}).n || "" } : {}, (E.items || {})[p.id]); });
+    const items = {}; it0.forEach(p => { const en = (ent.items || {})[p.id] || {};
+      items[p.id] = Object.assign({ e: "", n: "", o: "", ph: [] }, RUB && neuf ? { e: "bon", n: p.prevu || "", o: p.avant || "" } : {},
+        sens === "sortie" && !E.fait ? Object.assign({ e: en.e || (RUB ? "bon" : ""), n: en.n || (RUB ? p.prevu || "" : "") }, RUB && neuf && en.o ? { o: en.o } : {}) : {}, (E.items || {})[p.id]); });
+    const ouvertes = new Set();
+    // Ligne à signaler : état autre que « Bon », remarque nouvelle, nombre différent du prévu, ou photo.
+    const aSignaler = p => { const v = items[p.id]; return (v.e && v.e !== "bon") || (v.o && v.o !== (p.avant || "")) || (p.prevu && v.n !== "" && v.n !== p.prevu) || (v.ph || []).length; };
+    const groupes = () => { const g = []; tous.forEach(p => { if (p.rub) g.push({ r: p, l: [] }); else { if (!g.length) g.push({ r: { id: "_", nom: "Général" }, l: [] }); g[g.length - 1].l.push(p); } }); return g.filter(x => x.l.length); };
+    const resume = l => { const n = l.filter(aSignaler).length, vides = l.filter(p => !items[p.id].e).length; return n ? `⚠️ ${n} à signaler` : vides ? `${vides} à vérifier` : `✓ RAS · ${l.length}`; };
+    let constat = !!(D.edl && D.edl.sortie && D.edl.sortie.constat);
     let obs = E.obs || "", nomG = E.gest || "", nomD = E.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, E.sign);   // signatures reprises pour « refaire »
     let envA = (E.envoi || {}).a || (fi && fi.email) || "", envOn = !!envA;
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
@@ -1182,29 +1213,37 @@
       const ea = q("#e-mail"); if (ea) envA = ea.value.trim(); const ec = q("#e-envc"); if (ec) envOn = ec.checked;
       const r = q("#e-ret"); if (r) caution.retenue = r.value.trim().replace(",", "."); const m = q("#e-mot"); if (m) caution.motif = m.value.trim().slice(0, 200);
     }
+    const degats = () => it0.filter(p => items[p.id].e === "mauvais" || ((items[p.id].o || "") && items[p.id].o !== (p.avant || "") && items[p.id].e && items[p.id].e !== "bon")).map(p => p.nom + (items[p.id].o ? " : " + items[p.id].o : ""));
+    const avecConstat = () => sens === "sortie" && (q("#e-constat") ? q("#e-constat").checked : (constat || degats().length > 0 || (caution.decision === "retenir" && num(caution.retenue))));
     const donnees = (papier, imgs) => ({
+      constat: avecConstat() ? { location: jourTxt, degats: degats().concat(caution.motif ? ["Motif de la retenue : " + caution.motif] : []), cout: caution.decision === "retenir" && num(caution.retenue) ? euros(caution.retenue) : "", par: papier ? "" : nomG,
+        le: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) } : null,
+      rub: RUB,
       sens, papier, commune: "Commune de " + nomCommune(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin,
       demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "", intro: conf.intro, mention: sens === "entree" ? conf.mention : conf.mention_sortie, photos: imgs && imgs.photos, logo: imgs && imgs.logo,
-      items: it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, nph: (v.ph || []).filter(id => st.pj.some(x => x.id === id)).length, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
+      items: tous.map(p => { if (p.rub) return { rub: true, nom: p.nom }; const v = items[p.id], en = (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, nph: (v.ph || []).filter(id => st.pj.some(x => x.id === id)).length, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
       obs, faitLe: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
       caution: sens === "sortie" && num(c.montant) ? (caution.decision === "retenir" && num(caution.retenue) ? "Caution de " + euros(c.montant) + " : " + euros(caution.retenue) + " retenus" + (caution.motif ? " (" + caution.motif + ")" : "") + ", le reste rendu." : "Caution de " + euros(c.montant) + " : rendue en totalité.") : "",
       gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d },
     });
     function dessiner(msg, cl) {
       const doc = E.pj && st.pj.find(x => x.id === E.pj);
-      box.innerHTML = `<h2>${SENS_EDL[sens]}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${E.fait ? ` · <b>fait le ${esc(fr(deIso(E.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
+      const ligne = p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}, phs = (v.ph || []).map(id => st.pj.find(x => x.id === id)).filter(Boolean);
+            return `<div class="e-i"><div class="e-n"><b>${esc(p.nom)}</b>${sens === "sortie" && (en.e || en.n) ? `<small>entrée : ${esc([en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · "))}</small>` : ""}</div>`
+              + `<div class="e-c">${ETATS_EDL.map(e => `<button type="button" class="e-b e-${e[0]}${v.e === e[0] ? " on" : ""}" data-ei="${esc(p.id)}" data-e="${e[0]}">${e[1]}</button>`).join("")}${p.compte ? `<input type="text" inputmode="numeric" data-en="${esc(p.id)}" value="${esc(v.n)}" placeholder="Nb" aria-label="Nombre de ${esc(p.nom)}">` : ""}</div>`
+              + `<input type="text" class="e-o" data-eo="${esc(p.id)}" value="${esc(v.o)}" maxlength="200" placeholder="${p.avant ? "Déjà noté : " + esc(p.avant) : "Observation"}">`
+              + (p.photo || RUB ? `<div class="e-phs"><label class="lien e-ph">📷 Photo<input type="file" accept="image/*" capture="environment" multiple data-ep="${esc(p.id)}" hidden></label>${phs.map(x => `<button type="button" class="e-mini" data-epv="${esc(x.id)}" title="${esc(x.nom)}">${(st.minis || {})[x.id] ? `<img src="${st.minis[x.id]}" alt="" loading="lazy">` : "🖼️"}</button><button type="button" class="pj-x" data-epx="${esc(p.id)}|${esc(x.id)}" aria-label="Retirer la photo">✕</button>`).join("")}</div>` : "")
+              + `</div>`; };
+      const haut = `<h2>${SENS_EDL[sens]}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${E.fait ? ` · <b>fait le ${esc(fr(deIso(E.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signé sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
         + (mode === "papier" ? `<p class="petit">Imprimez l'état des lieux pré-rempli (vous pouvez d'abord cocher ci-dessous ce que vous savez déjà), faites-le signer, puis joignez la photo ou le scan : il est rangé dans le dossier.</p>` : "")
         + `<div class="e-mode"><button type="button" class="btn" data-a="toutbon" title="Met « Bon » sur tous les points pas encore remplis">✓ Tout en bon</button><button type="button" class="btn" data-a="toutrien" title="Enlève l'état choisi sur tous les points (nombres, observations et photos restent)">✕ Tout décocher</button>${sens === "sortie" ? `<span class="petit" style="align-self:center">Les états et nombres repartent de l'entrée.</span>` : ""}</div>`
-        + `<div class="e-l">${it0.map(p => { const v = items[p.id], en = (ent.items || {})[p.id] || {}, phs = (v.ph || []).map(id => st.pj.find(x => x.id === id)).filter(Boolean);
-            return `<div class="e-i"><div class="e-n"><b>${esc(p.nom)}</b>${sens === "sortie" && (en.e || en.n) ? `<small>entrée : ${esc([en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · "))}</small>` : ""}</div>`
-              + `<div class="e-c">${ETATS_EDL.map(e => `<button type="button" class="e-b e-${e[0]}${v.e === e[0] ? " on" : ""}" data-ei="${esc(p.id)}" data-e="${e[0]}">${e[1]}</button>`).join("")}${p.compte ? `<input type="text" inputmode="numeric" data-en="${esc(p.id)}" value="${esc(v.n)}" placeholder="Nb" aria-label="Nombre de ${esc(p.nom)}">` : ""}</div>`
-              + `<input type="text" class="e-o" data-eo="${esc(p.id)}" value="${esc(v.o)}" maxlength="200" placeholder="Observation">`
-              + (p.photo ? `<div class="e-phs"><label class="lien e-ph">📷 Photo<input type="file" accept="image/*" capture="environment" multiple data-ep="${esc(p.id)}" hidden></label>${phs.map(x => `<button type="button" class="e-mini" data-epv="${esc(x.id)}" title="${esc(x.nom)}">${(st.minis || {})[x.id] ? `<img src="${st.minis[x.id]}" alt="" loading="lazy">` : "🖼️"}</button><button type="button" class="pj-x" data-epx="${esc(p.id)}|${esc(x.id)}" aria-label="Retirer la photo">✕</button>`).join("")}</div>` : "")
-              + `</div>`; }).join("")}</div>`
-        + `<label class="champ"><span>Observations générales</span><textarea id="e-obs" maxlength="1000" rows="2">${esc(obs)}</textarea></label>`
+        + (RUB ? `<p class="petit">Tout est noté « Bon » (RAS) avec le matériel prévu et les défauts déjà connus. Ouvrez une pièce seulement pour signaler un problème : état, nombre, remarque ou photo.</p>` : "")
+        + `<div class="e-l">${RUB ? groupes().map((gr, gi) => `<details class="e-rub" data-rub="${gi}"${ouvertes.has(gi) ? " open" : ""}><summary><b>${esc(gr.r.nom)}</b><span class="e-rs${gr.l.some(aSignaler) ? " ko" : ""}">${esc(resume(gr.l))}</span></summary>${gr.l.map(ligne).join("")}</details>`).join("") : it0.map(ligne).join("")}</div>`;
+      box.innerHTML = haut + `<label class="champ"><span>Observations générales</span><textarea id="e-obs" maxlength="1000" rows="2">${esc(obs)}</textarea></label>`
         + (sens === "sortie" && num(c.montant) ? `<div class="champ"><span>Caution de ${esc(euros(c.montant))}</span><div class="e-mode"><button type="button" class="chip-t${caution.decision === "rendre" ? " on" : ""}" data-cau="rendre">Rendre en totalité</button><button type="button" class="chip-t${caution.decision === "retenir" ? " on" : ""}" data-cau="retenir">Retenir une partie</button></div>`
             + (caution.decision === "retenir" ? `<div class="deux"><label class="champ" style="margin:0"><span class="petit">Montant retenu (€)</span><input type="text" inputmode="decimal" id="e-ret" value="${esc(caution.retenue)}"></label><label class="champ" style="margin:0"><span class="petit">Motif</span><input type="text" id="e-mot" maxlength="200" value="${esc(caution.motif)}"></label></div>` : "") + `</div>` : "")
+        + (sens === "sortie" ? `<label class="rg-d e-cst"><input type="checkbox" id="e-constat"${constat || degats().length || (caution.decision === "retenir" && num(caution.retenue)) ? " checked" : ""}> 📝 Joindre un constat de détérioration (points « À revoir », coût retenu, signatures)</label>` : "")
         + (mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="e-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom de l'agent"></label><canvas class="sig" id="e-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>Le demandeur</span><input type="text" id="e-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom de la personne présente"></label><canvas class="sig" id="e-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
             : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-rempli</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
@@ -1213,7 +1252,12 @@
       if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); // anciennes signatures lourdes : recompactées au passage
         if (sigs.g) sigG.charger(sigs.g).then(() => { if (sigs.g.length > 4000) sigs.g = sigG.compacte(); }); if (sigs.d) sigD.charger(sigs.d).then(() => { if (sigs.d.length > 4000) sigs.d = sigD.compacte(); }); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
-      box.querySelectorAll("[data-ei]").forEach(b => b.onclick = () => { lire(); const v = items[b.dataset.ei]; v.e = v.e === b.dataset.e ? "" : b.dataset.e; box.querySelectorAll(`[data-ei="${b.dataset.ei}"]`).forEach(x => x.classList.toggle("on", x.dataset.e === v.e)); });
+      box.querySelectorAll("[data-ei]").forEach(b => b.onclick = () => { lire(); const v = items[b.dataset.ei]; v.e = v.e === b.dataset.e ? "" : b.dataset.e; box.querySelectorAll(`[data-ei="${b.dataset.ei}"]`).forEach(x => x.classList.toggle("on", x.dataset.e === v.e)); majRub(b); });
+      // Pièces (rubriques) : ouvertes gardées d'un affichage à l'autre ; le résumé « RAS / à signaler » suit la saisie.
+      const majRub = el => { const d = el.closest(".e-rub"); if (!d) return; lire(); const gr = groupes()[+d.dataset.rub], sp = d.querySelector(".e-rs"); sp.textContent = resume(gr.l); sp.classList.toggle("ko", gr.l.some(aSignaler)); };
+      box.querySelectorAll(".e-rub").forEach(d => d.addEventListener("toggle", () => { if (d.open) ouvertes.add(+d.dataset.rub); else ouvertes.delete(+d.dataset.rub); }));
+      box.querySelectorAll(".e-rub input").forEach(x => x.addEventListener("change", () => majRub(x)));
+      const cst = q("#e-constat"); if (cst) cst.onchange = () => { constat = cst.checked; };
       q('[data-a="toutrien"]').onclick = () => { lire(); it0.forEach(p => { items[p.id].e = ""; }); dessiner(); };
       q('[data-a="toutbon"]').onclick = () => { lire(); it0.forEach(p => { if (!items[p.id].e) items[p.id].e = "bon"; }); dessiner(); };
       box.querySelectorAll(".e-ph").forEach(l => l.addEventListener("pointerdown", brouillon));
@@ -1245,7 +1289,8 @@
     function garder(fait, m) {
       const its = {}; it0.forEach(p => { const v = items[p.id], ph = (v.ph || []).filter(id => st.pj.some(x => x.id === id)); if (v.e || v.n || v.o || ph.length) its[p.id] = Object.assign({ e: v.e, n: v.n, o: v.o }, ph.length ? { ph } : {}); });
       D.edl = D.edl || {};
-      D.edl[sens] = Object.assign({}, E, { items: its, obs, gest: nomG, dem: nomD, mode: m || mode, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
+      if (sens === "sortie") { const cb = q("#e-constat"); if (cb) constat = cb.checked; }
+      D.edl[sens] = Object.assign({}, E, { items: its, obs, gest: nomG, dem: nomD, mode: m || mode, constat: sens === "sortie" && constat ? true : undefined, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
       if (!fait) return;
       try { localStorage.removeItem(CLE_EDL); } catch {}
       D.cles = Object.assign({}, D.cles);
@@ -1334,36 +1379,53 @@
       catch (e) { m.className = "msg err"; m.textContent = e.message; }
     };
   }
-  function reglagesEdl() {
-    const c0 = edlConf();
+  async function reglagesEdl() {
+    const c0 = edlConf(), Mo = await import("./modeles-salles.js");
     let l = c0.points.map(p => Object.assign({}, p)), tx = { intro: c0.intro, mention: c0.mention, mention_sortie: c0.mention_sortie, logo: c0.logo };
-    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    // Listes propres à une salle (21/12) : écrites en texte, une ligne par point, « ## » pour une pièce, « | nombre | défaut connu ».
+    let cible = "commune"; const txs = {}; Object.keys(c0.salles || {}).forEach(k => { if (DATA.salles.some(x => x.id === k)) txs[k] = Mo.pointsVersTexte((c0.salles[k] || {}).points); });
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const lireR = () => {
+      const tt = q("#r-txt"); if (tt && cible !== "commune") txs[cible] = tt.value;
       box.querySelectorAll("[data-pn]").forEach(e => { l[+e.dataset.pn].nom = e.value.trim(); });
       box.querySelectorAll("[data-pc]").forEach(e => { l[+e.dataset.pc].compte = e.checked; });
       box.querySelectorAll("[data-pp]").forEach(e => { l[+e.dataset.pp].photo = e.checked; });
       ["intro", "mention", "mention_sortie"].forEach(k => { const e = q("#r-" + k); if (e) tx[k] = e.value.trim(); });
     };
     function dessiner(msg, cl) {
-      box.innerHTML = `<h2>État des lieux de la commune</h2><p class="sous">Points vérifiés à l'entrée (remise des clés) et à la sortie (retour des clés), et textes du document. Pour chaque point : « nombre » pour compter (chaises, clés…), « photos » pour pouvoir en prendre.</p>`
-        + l.map((p, i) => `<div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Point vérifié"><label class="rg-d"><input type="checkbox" data-pc="${i}"${p.compte ? " checked" : ""}> nombre</label><label class="rg-d"><input type="checkbox" data-pp="${i}"${p.photo ? " checked" : ""}> photos</label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")
-        + `<button type="button" class="btn" data-a="plus">+ Ajouter un point</button>`
+      const nb = k => (Mo.texteVersPoints(txs[k] || "").filter(p => !p.rub)).length;
+      box.innerHTML = `<h2>États des lieux</h2><p class="sous">Points vérifiés à l'entrée (remise des clés) et à la sortie (retour des clés), et textes du document. Chaque salle peut avoir sa propre liste, rangée par pièce ; sinon elle prend la liste commune.</p>`
+        + `<div class="champ"><span>Liste de</span><div class="rg-t"><button type="button" class="chip-t${cible === "commune" ? " on" : ""}" data-cib="commune">Liste commune</button>${DATA.salles.map(x => `<button type="button" class="chip-t${cible === x.id ? " on" : ""}" data-cib="${esc(x.id)}">${esc(x.nom)}${nb(x.id) ? " · " + nb(x.id) : ""}</button>`).join("")}</div></div>`
+        + (cible !== "commune" ? `<div class="explic"><b>Écriture de la liste</b><p>Une ligne par point vérifié. <b>## Cuisine</b> commence une pièce. <b>Chaises | 399</b> compte le matériel (nombre prévu). <b>Tables 1,70 m | 45 | Une table rayée</b> note un défaut déjà connu. Le jour de l'état des lieux, tout est « Bon » d'office : on n'ouvre une pièce que pour signaler un problème.</p></div>`
+            + `<div class="e-mode"><select id="r-mod"><option value="">📋 Partir d'un modèle…</option>${Mo.EDL_MODELES.map(m => `<option value="${m.id}">${esc(m.nom)}</option>`).join("")}</select>${txs[cible] ? `<button type="button" class="btn" data-a="vider">Revenir à la liste commune pour cette salle</button>` : ""}</div>`
+            + `<textarea id="r-txt" rows="18" class="r-txt" spellcheck="false" placeholder="## Salle&#10;Murs&#10;Sol&#10;Chaises | 80">${esc(txs[cible] || "")}</textarea><p class="petit">${nb(cible) ? nb(cible) + " points" : "Vide : cette salle prend la liste commune."}</p>`
+          : l.map((p, i) => `<div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Point vérifié"><label class="rg-d"><input type="checkbox" data-pc="${i}"${p.compte ? " checked" : ""}> nombre</label><label class="rg-d"><input type="checkbox" data-pp="${i}"${p.photo ? " checked" : ""}> photos</label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")
+        + `<button type="button" class="btn" data-a="plus">+ Ajouter un point</button>`)
         + (MODELES().logo ? `<div class="champ" style="margin-top:12px"><span>Logo de la commune (en haut à droite du document)</span><div class="r-logo"><img src="${MODELES().logo}" alt="Logo"><span class="petit">Réglé dans la console (fiche de la commune) : le même logo sert aux e-mails, aux documents et aux pages publiques.</span></div></div>` : `<div class="champ" style="margin-top:12px"><span>Logo de la commune (en haut à droite du document)</span><div class="r-logo">${tx.logo ? `<img src="${tx.logo}" alt="Logo">` : `<span class="petit">Aucun logo choisi ici : celui de la commune (appli ou site de collecte) est utilisé s'il existe.</span>`}<label class="btn">🖼️ Choisir une image<input type="file" id="r-logo" accept="image/png,image/jpeg,image/webp" hidden></label>${tx.logo ? `<button type="button" class="lien" data-a="sanslogo">Retirer</button>` : ""}</div></div>`)
+        + `<div class="e-mode" style="margin-top:12px"><button type="button" class="btn" data-a="txpapier">📋 Textes du document papier (remise des clés, copie interdite, constat)</button></div>`
         + `<label class="champ"><span>Texte en tête du document</span><textarea id="r-intro" maxlength="1500" rows="2">${esc(tx.intro)}</textarea></label>`
         + `<label class="champ"><span>Mention avant les signatures — entrée</span><textarea id="r-mention" maxlength="1500" rows="3">${esc(tx.mention)}</textarea></label>`
         + `<label class="champ"><span>Mention avant les signatures — sortie</span><textarea id="r-mention_sortie" maxlength="1500" rows="2">${esc(tx.mention_sortie)}</textarea></label>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir au modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-px]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.px, 1); dessiner(); });
-      q('[data-a="plus"]').onclick = () => { lireR(); l.push({ id: "e" + Date.now().toString(36), nom: "", compte: false, photo: false }); dessiner(); const e = box.querySelector(`[data-pn="${l.length - 1}"]`); if (e) e.focus(); };
+      const pl = q('[data-a="plus"]'); if (pl) pl.onclick = () => { lireR(); l.push({ id: "e" + Date.now().toString(36), nom: "", compte: false, photo: false }); dessiner(); const e = box.querySelector(`[data-pn="${l.length - 1}"]`); if (e) e.focus(); };
+      box.querySelectorAll("[data-cib]").forEach(b => b.onclick = () => { lireR(); cible = b.dataset.cib; dessiner(); });
+      const md = q("#r-mod"); if (md) md.onchange = () => { const m = Mo.EDL_MODELES.find(x => x.id === md.value); if (!m) return; lireR();
+        if (txs[cible] && txs[cible].trim() && md.dataset.conf !== m.id) { md.dataset.conf = m.id; md.value = ""; return dessiner("Cette salle a déjà une liste : choisissez de nouveau le modèle pour la remplacer.", "err"); }
+        txs[cible] = m.texte; dessiner("Modèle chargé : adaptez les lignes (nombres, défauts connus), puis enregistrez."); };
+      const vd = q('[data-a="vider"]'); if (vd) vd.onclick = () => { delete txs[cible]; dessiner("Cette salle reprendra la liste commune : enregistrez pour confirmer."); };
+      q('[data-a="txpapier"]').onclick = () => { lireR(); tx = Object.assign({}, tx, Mo.EDL_TEXTES_MODELE); dessiner("Textes repris : enregistrez pour les garder."); };
       const rl = q("#r-logo"); if (rl) rl.onchange = async () => { const fi = rl.files[0]; rl.value = ""; if (!fi) return; lireR(); try { tx.logo = await logoReduit(fi); dessiner(); } catch (e) { dessiner(e.message, "err"); } };
       const sl = q('[data-a="sanslogo"]'); if (sl) sl.onclick = () => { lireR(); tx.logo = ""; dessiner(); };
       q('[data-a="defaut"]').onclick = () => { l = EDL_DEFAUT.map(p => Object.assign({}, p)); tx = Object.assign({}, EDL_TEXTES, { logo: tx.logo }); dessiner("Modèle de départ remis : enregistrez pour le garder."); };
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
         lireR(); l = l.filter(p => p.nom); if (!l.length) return dessiner("Gardez au moins un point.", "err");
+        const sal = {}; Object.keys(txs).forEach(k => { const ps = Mo.texteVersPoints(txs[k]); if (ps.some(p => !p.rub)) sal[k] = { points: ps }; });
         try {   // la liste des pièces est renvoyée telle quelle : un serveur pas encore à jour la réécrit sans rien perdre
-          const j = await api("reglages-dossier", { edl: Object.assign({ points: l }, tx), pieces: piecesListe() });
+          const j = await api("reglages-dossier", { edl: Object.assign({ points: l, salles: sal }, tx), pieces: piecesListe() });
+          if (Object.keys(sal).length && !j.edl.salles) return dessiner("Le serveur n'est pas encore à jour pour les listes par salle : réessayez un peu plus tard.", "err");
           if (!j.edl || !Array.isArray(j.edl.points)) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
           DATA.reglages = Object.assign({}, DATA.reglages, { edl: j.edl }); f.fermer(); toast("État des lieux de la commune enregistré."); }
         catch (e) { dessiner(e.message, "err"); }
@@ -1445,18 +1507,69 @@
     ],
     final: "Fait en deux exemplaires à {commune}, le {aujourdhui}.",
   };
-  const CONV_MOTS = ["commune", "salle", "lieu", "capacite", "date", "debut", "fin", "horaires", "objet", "demandeur", "contact", "adresse", "telephone", "email", "tarif", "options", "caution", "reglement", "aujourdhui"];
+  const CONV_MOTS = ["commune", "salle", "lieu", "capacite", "date", "debut", "fin", "horaires", "objet", "demandeur", "contact", "adresse", "telephone", "email", "tarif", "acompte", "solde", "options", "caution", "reglement", "cas", "aujourdhui"];
+  /* Types de convention (21/12, conventions papier) : choisis d'office selon le demandeur (type de contact, gratuit ou payant, adresse dans la commune),
+     et cochables à la main dans la convention. Un article du modèle peut être réservé à certains types ou à certaines salles. */
+  const CAS_CONV = [["asso-gratuit", "Association de la commune, gratuit", "à titre gratuit par une association de la commune"], ["asso-payant", "Association de la commune, payant", "à titre payant par une association de la commune"],
+    ["asso-ext", "Association extérieure", "à une association extérieure à la commune"], ["part-hab", "Particulier habitant la commune", "à un particulier habitant la commune"],
+    ["part-ext", "Particulier extérieur", "à un particulier extérieur à la commune"], ["autre", "Autre (entreprise, école…)", ""]];
+  function casAuto(fi, facture) {
+    const t = fi ? fi.type : "autre", ad = nomCle((fi && fi.adresse) || ""), nc = nomCle(nomCommune()), cp = String((CONF.commune || {}).cp || ""), hab = !ad || (nc && ad.includes(nc)) || (cp && ad.includes(cp));
+    if (t === "association") return !hab ? "asso-ext" : facture > 0 ? "asso-payant" : "asso-gratuit";
+    if (t === "particulier") return hab ? "part-hab" : "part-ext";
+    return "autre";
+  }
+  const pourCas = (a, cas, salleId) => (!Array.isArray(a.cas) || !a.cas.length || a.cas.includes(cas)) && (!Array.isArray(a.salles) || !a.salles.length || a.salles.includes(salleId));
   // Modèle de départ : celui de la console s'il existe, sinon celui de l'appli.
   const convModele = () => { const m = MODELES().convention; return m && saisi(m.titre) && Array.isArray(m.articles) && m.articles.length ? Object.assign({}, CONV_DEFAUT, m) : CONV_DEFAUT; };
   function convConf() {
     const o = (DATA.reglages || {}).convention || {};
     const M = convModele();
     return { titre: saisi(o.titre) ? o.titre : M.titre, parties: saisi(o.parties) ? o.parties : M.parties,
-      articles: Array.isArray(o.articles) && o.articles.length ? o.articles : M.articles, final: saisi(o.final) ? o.final : M.final };
+      articles: Array.isArray(o.articles) && o.articles.length ? o.articles : M.articles, final: saisi(o.final) ? o.final : M.final, bordereau: o.bordereau || M.bordereau || {} };
   }
   // Mots entre accolades remplacés par la réservation ; ce qui manque reste en pointillés (à compléter à la main sur papier).
   const remplirConv = (t, v) => String(t || "").replace(/\{([a-z_]+)\}/g, (m, k) => CONV_MOTS.includes(k) ? (saisi(v[k]) ? String(v[k]) : "…………………") : m);
-  const titreDoc = sn => sn === "conv" ? convConf().titre : SENS_EDL[sn];
+  const titreDoc = sn => sn === "conv" ? convConf().titre.replace(/\s*«?\s*\{[a-z_]+\}\s*»?/g, " ").replace(/\s+/g, " ").trim() : SENS_EDL[sn];
+  /* Bordereau d'envoi (21/12, document papier) : documents joints, pièces à retourner avec leurs dates, contact du responsable des salles ;
+     puis l'attestation sur l'honneur (règlement lu), pré-remplie, à signer. Signé par une fonction, jamais par un nom de personne. */
+  function pagesBordereau(d) {
+    const W = 1240, H = 1754, M = 100, pages = []; let g, y;
+    const page = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = M; };
+    const police = (t, gras) => { g.font = (gras ? "600 " : "") + t + "px Helvetica, Arial, sans-serif"; };
+    const lignes = (txt, larg) => { const out = []; String(txt || "").split("\n").forEach(par => { let l = ""; par.split(/\s+/).forEach(m => { const t = l ? l + " " + m : m; if (g.measureText(t).width > larg && l) { out.push(l); l = m; } else l = t; }); out.push(l); }); return out; };
+    const texte = (t, taille, gras, coul, x, larg) => { x = x || M; larg = larg || W - 2 * M; police(taille, gras); g.fillStyle = coul || "#111"; lignes(t, larg).forEach(l => { g.fillText(l, x, y); y += taille * 1.38; }); };
+    const entete = titre => { let lw = 0; if (d.logo) { const k = Math.min(220 / d.logo.width, 150 / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, M, lw, d.logo.height * k); lw += 20; }
+      texte(d.commune, 24, false, "#555", M, W - 2 * M - lw); [d.bd.service, d.bd.adresse, [d.bd.telephone, d.bd.email].filter(Boolean).join(" · ")].filter(Boolean).forEach(t => texte(t, 20, false, "#333", M, W - 2 * M - lw));
+      y = Math.max(y + 24, M + 170); texte(titre, 40, true); y += 18; };
+    page(); entete("Bordereau d'envoi");
+    [["Destinataire", d.demandeur], ["Adresse", d.adresse], ["Salle", d.salle], ["Date", d.date]].filter(x => x[1]).forEach(([k, v]) => { police(23, true); g.fillStyle = "#111"; g.fillText(k, M, y); const y0 = y; texte(v, 23, false, "#111", M + 200, W - 2 * M - 200); y = Math.max(y, y0 + 32); });
+    y += 20; const col = [M, M + 640, M + 790];
+    g.fillStyle = "#eee"; g.fillRect(M, y, W - 2 * M, 40); police(21, true); g.fillStyle = "#111"; g.fillText("Pièces jointes", col[0] + 10, y + 10); g.fillText("Nombre", col[1], y + 10); g.fillText("Observations", col[2], y + 10); y += 50;
+    d.joints.forEach(([nom, nb, obs]) => { const y0 = y; texte(nom, 21, true, "#111", col[0] + 10, 600); const y1 = y; y = y0; texte(String(nb), 21, false, "#111", col[1] + 20, 120); y = y0; texte(obs, 19, false, "#333", col[2], W - M - col[2]); y = Math.max(y, y1) + 10; g.strokeStyle = "#ccc"; g.beginPath(); g.moveTo(M, y - 4); g.lineTo(W - M, y - 4); g.stroke(); });
+    if (d.pieces.length) { y += 16; texte("À nous retourner", 24, true); y += 4; d.pieces.forEach(t => texte("☐ " + t, 21, false, "#111", M + 10, W - 2 * M - 10)); }
+    if (d.bd.note) { y += 16; texte("Nota : " + d.bd.note, 21, true, "#13325b"); }
+    y += 40; police(22); g.fillStyle = "#111"; g.fillText(d.faitLe, W / 2 + 10, y); y += 40; police(22, true); g.fillText(d.bd.signataire, W / 2 + 10, y);
+    // Attestation sur l'honneur
+    page(); entete("Attestation sur l'honneur");
+    texte("Je soussigné(e) " + (d.contact || "……………………………………………………") + (d.demandeur && d.demandeur !== d.contact ? ", pour " + d.demandeur : "") + ",", 23); y += 6;
+    texte("demeurant " + (d.adresse || "……………………………………………………………………………………"), 23); y += 6;
+    texte("certifie avoir pris connaissance du " + d.reglement + " et m'engage à le respecter et à le faire respecter par les participants et partenaires de la manifestation du " + d.date + " (salle « " + d.salle + " »).", 23);
+    y += 50; texte("Fait à ………………………………, le ____ / ____ / ________", 22); y += 30; texte("Signature, précédée de la mention « Lu et approuvé » :", 22);
+    g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(M, y + 10, 520, 180);
+    pages.forEach((p, i) => { const k = p.getContext("2d"); k.textBaseline = "top"; k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777"; k.fillText((i ? "Attestation" : "Bordereau d'envoi") + " · " + d.salle + " · " + d.date + " · page " + (i + 1) + "/" + pages.length, M, H - 62); });
+    return pages;
+  }
+  async function donneesBordereau(r, fi, pieces) {
+    const c = convConf(), b0 = c.bordereau || {}, rc = t => String(t || "").replace(/\{commune\}/g, nomCommune());
+    const bd = { service: rc(b0.service) || "Responsable des salles — mairie de " + nomCommune(), adresse: rc(b0.adresse), telephone: rc(b0.telephone), email: rc(b0.email), ordre: rc(b0.ordre), signataire: rc(b0.signataire) || "Le responsable des salles", note: rc(b0.note) };
+    const regl = reglementConf(), joints = [[titreDoc("conv"), 2, "Signer et nous retourner un exemplaire dans les 8 jours" + (bd.ordre ? ", avec le chèque d'acompte à l'ordre de « " + bd.ordre + " »" : "") + "."]];
+    if (regl.chemin || regl.lien) joints.push(["Règlement intérieur des salles", 1, "À lire et à conserver."]);
+    joints.push(["Attestation sur l'honneur", 1, "À signer et à nous retourner."]);
+    return { logo: await logoEdl(), commune: "Commune de " + nomCommune(), bd, joints, demandeur: r.qui || "", contact: (fi && fi.contact) || "", adresse: (fi && fi.adresse) || "", salle: salle(r.salle).nom,
+      date: r.date ? fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "", reglement: texteReglement(), faitLe: "Le " + fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
+      pieces: pieces.filter(p => !p.ok && !/convention/i.test(p.id + " " + p.nom)).map(p => p.nom + (p.du ? " — avant le " + fr(deIso(p.du), { day: "numeric", month: "long" }) : "")) };
+  }
   // Pages A4 de la convention (même rendu que l'état des lieux : logo, paraphes sur chaque page sauf la dernière, signatures à la fin).
   function pagesConv(d) {
     const W = 1240, H = 1754, M = 100, pages = []; let c, g, y;
@@ -1504,11 +1617,13 @@
   /* Fenêtre de la convention. ctx : { st, jour, fiche, vars, pieceId, envoyerPj, voirPj, sauver, ecrire(o), apres() } */
   async function convention(ctx) {
     const { st } = ctx; setTimeout(() => { CONV_MODE_INIT = ""; }, 0); const D = st.dos, C = Object.assign({}, D.conv), conf = convConf(), fi = ctx.fiche, auj = iso(new Date());
+    const facture0 = num((ctx.vars() || {}).tarifNb), casUtile = conf.articles.some(a => Array.isArray(a.cas) && a.cas.length) || /\{cas\}/.test(conf.titre);
+    let cas = C.cas || casAuto(fi, facture0);
     let mode = CONV_MODE_INIT || C.mode || "ecran", part = C.part || "", nomG = C.gest || "", nomD = C.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, C.sign);
     let envA = (C.envoi || C.aSigner || {}).a || (fi && fi.email) || ((D.demande || {}).email) || "";
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">⏳ Préparation…</p>`;
+    box.innerHTML = `<h2>${esc(titreDoc("conv"))}</h2><p class="sous">⏳ Préparation…</p>`;
     const logo = await logoEdl();
     let sigG = null, sigD = null, apOuvert = false;
     const court = "Convention";
@@ -1518,17 +1633,19 @@
       if (sigG && q("#c-sg") && sigG.touche()) sigs.g = sigG.compacte() || ""; if (sigD && q("#c-sd") && sigD.touche()) sigs.d = sigD.compacte() || "";
     }
     const donnees = (papier, imgs) => { const v = Object.assign({}, ctx.vars(), { aujourdhui: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) });
-      return { papier, logo, court, commune: "Commune de " + nomCommune(), titre: conf.titre, salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
+      v.cas = (CAS_CONV.find(x => x[0] === cas) || [])[2] || "";
+      return { papier, logo, court, commune: "Commune de " + nomCommune(), titre: remplirConv(conf.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
         // Options retenues : toujours visibles en tête, sauf si le modèle de la commune les cite déjà ({options}).
         options: v.options && v.options !== "aucune" && !JSON.stringify(conf).includes("{options}") ? v.options : "",
-        parties: remplirConv(conf.parties, v), articles: conf.articles.map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: remplirConv(conf.final, v),
+        parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: remplirConv(conf.final, v),
         gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } }; };
     const vignettes = pages => `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page de la convention">`).join("")}</div>`;
     const nomFichier = quoi => "Convention " + quoi + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
     function dessiner(msg, cl) {
       const doc = C.pj && st.pj.find(x => x.id === C.pj);
-      box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${C.fait ? ` · <b>signée le ${esc(fr(deIso(C.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
+      box.innerHTML = `<h2>${esc(titreDoc("conv"))}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${C.fait ? ` · <b>signée le ${esc(fr(deIso(C.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
         + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (⚙️ Paramètres › Modèle de convention). Ce qui manque reste en pointillés.</p>`
+        + (casUtile ? `<div class="champ"><span>Type de convention${C.cas ? "" : " (choisi d'après le demandeur : vérifiez)"}</span><div class="rg-t">${CAS_CONV.map(x => `<button type="button" class="chip-t${cas === x[0] ? " on" : ""}" data-cas="${x[0]}">${esc(x[1])}</button>`).join("")}</div></div>` : "")
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran" title="Les deux parties signent sur cet appareil, ensemble">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "commune" ? " on" : ""}" data-mode="commune" title="La commune signe ici, puis la convention part par e-mail au demandeur, qui la signe et la renvoie">✍️ Signée par la commune, puis envoyée</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
         + (mode === "commune" ? `<div class="explic"><b>Signature en deux temps</b><p>1. Vous signez ici pour la commune. 2. La convention, signée par la commune, part par e-mail au demandeur en PDF : il la signe à son tour et la renvoie (par son lien de dépôt des pièces ou par e-mail). 3. Joignez la convention signée par les deux parties dès son retour : la pièce est cochée.</p></div>`
@@ -1550,6 +1667,7 @@
       if (mode === "ecran") { sigG = zoneSignature(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
       if (mode === "commune") { sigG = zoneSignature(q("#c-sg")); sigD = null; if (sigs.g) sigG.charger(sigs.g); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
+      box.querySelectorAll("[data-cas]").forEach(b => b.onclick = () => { lire(); cas = b.dataset.cas; C.cas = cas; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = () => { lire(); imprimerPages(pagesConv(donnees(true))); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
@@ -1563,7 +1681,7 @@
         apercu(null, res); };
     }
     function garder(fait, m) {
-      D.conv = Object.assign({}, C, { part, gest: nomG, dem: nomD, mode: m || mode, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
+      D.conv = Object.assign({}, C, { part, gest: nomG, dem: nomD, mode: m || mode, cas: casUtile ? cas : undefined, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
       if (!D.conv.sign) delete D.conv.sign; if (!D.conv.part) delete D.conv.part;
       if (fait && ctx.pieceId) { D.pieces = D.pieces || {}; D.pieces[ctx.pieceId] = Object.assign({}, D.pieces[ctx.pieceId], { recu: auj, pj: C.pj }); }
     }
@@ -1598,7 +1716,7 @@
         if (C.pjVierge && C.pjVierge !== p.id) { const k = st.pj.findIndex(x => x.id === C.pjVierge); if (k >= 0) st.pj.splice(k, 1); } C.pjVierge = p.id;
         garder(false, "commune"); const res = await ctx.sauver(); if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err"); }
         b.disabled = false; dire2("");
-        const m = modeleEnvoi(Object.assign(ctx.varsMail(p), { titre: conf.titre + " à signer", document: phraseDoc("conv") + ", déjà signée par la commune, à signer de votre côté et à nous renvoyer" }));
+        const m = modeleEnvoi(Object.assign(ctx.varsMail(p), { titre: titreDoc("conv") + " à signer", document: phraseDoc("conv") + ", déjà signée par la commune, à signer de votre côté et à nous renvoyer" }));
         ctx.ecrire({ pj: p, a: envA, objet: m.objet, message: m.message, signee: false, apres: a => { envA = a; C.aSigner = { a, le: iso(new Date()), commune: true }; garder(false, "commune"); ctx.sauver(); dessiner("✅ Signée par la commune et envoyée à " + esc(a) + ". Joignez la convention signée par les deux parties dès son retour.", "ok"); } });
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
@@ -1611,14 +1729,14 @@
         if (C.pjVierge && C.pjVierge !== p.id) { const k = st.pj.findIndex(x => x.id === C.pjVierge); if (k >= 0) st.pj.splice(k, 1); } C.pjVierge = p.id;
         garder(false, "papier"); const res = await ctx.sauver(); if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err"); }
         b.disabled = false; dire2("");
-        const m = modeleEnvoi(Object.assign(ctx.varsMail(p), { titre: conf.titre + " à signer", document: phraseDoc("conv") + " à signer" }));
+        const m = modeleEnvoi(Object.assign(ctx.varsMail(p), { titre: titreDoc("conv") + " à signer", document: phraseDoc("conv") + " à signer" }));
         ctx.ecrire({ pj: p, a: envA, objet: m.objet, message: m.message, signee: false, apres: a => { envA = a; C.aSigner = { a, le: iso(new Date()) }; garder(false, "papier"); ctx.sauver(); dessiner("✅ Envoyée à signer à " + esc(a) + ". Joignez la convention signée dès son retour.", "ok"); } });
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
     // Après l'enregistrement : relecture, modification possible tant qu'elle n'est pas envoyée, puis envoi (verrouillée ensuite).
     function apercu(pages, res) {
       const doc = st.pj.find(x => x.id === C.pj), m = modeleEnvoi(ctx.varsMail(doc || {}));
-      box.innerHTML = `<h2>${esc(conf.titre)}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}</p>`
+      box.innerHTML = `<h2>${esc(titreDoc("conv"))}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}</p>`
         + `<p class="msg ok">✅ Rangée dans le dossier${ctx.pieceId ? ", pièce cochée" : ""}${res.enAttente ? " (sur l'appareil : envoi au retour du réseau)" : ""}. Relisez-la : vous pouvez encore la modifier tant qu'elle n'est pas envoyée.</p>`
         + (pages ? vignettes(pages) : doc ? `<p><button type="button" class="btn" data-a="voir">📄 Voir le document joint</button></p>` : "")
         + `<div class="champ"><span>Envoyer à l'utilisateur</span><input type="email" id="c-mail" maxlength="120" value="${esc(envA)}" placeholder="adresse e-mail"></div>`
@@ -1639,9 +1757,12 @@
   }
   /* Modèle de convention de la commune (⚙️ Paramètres). */
   function reglagesConvention() {
-    const c0 = convConf(); let t = { titre: c0.titre, parties: c0.parties, final: c0.final }, l = c0.articles.map(a => Object.assign({}, a));
+    const c0 = convConf(); let t = { titre: c0.titre, parties: c0.parties, final: c0.final }, l = c0.articles.map(a => Object.assign({}, a)), bd = Object.assign({}, c0.bordereau);
+    const BD = [["service", "Service et contact (en tête du bordereau)", "Responsable des salles — mairie de {commune}"], ["adresse", "Adresse", ""], ["telephone", "Téléphone", ""], ["email", "E-mail", ""], ["ordre", "Chèques à l'ordre de", "Régie des salles"], ["signataire", "Signature (fonction, sans nom de personne)", "Le responsable des salles"], ["note", "Nota en bas du bordereau", ""]];
+    const pour = a => { const c = (a.cas || []).map(x => (CAS_CONV.find(y => y[0] === x) || [])[1]).filter(Boolean), sl = (a.salles || []).map(x => (DATA.salles.find(y => y.id === x) || {}).nom).filter(Boolean);
+      return c.length || sl.length ? [c.join(", "), sl.join(", ")].filter(Boolean).join(" · ") : "tous les types, toutes les salles"; };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
-    const lireR = () => { ["titre", "parties", "final"].forEach(k => { const e = q("#cv-" + k); if (e) t[k] = e.value.trim(); });
+    const lireR = () => { ["titre", "parties", "final"].forEach(k => { const e = q("#cv-" + k); if (e) t[k] = e.value.trim(); }); BD.forEach(([k]) => { const e = q("#bd-" + k); if (e) bd[k] = e.value.trim(); });
       box.querySelectorAll("[data-at]").forEach(e => { l[+e.dataset.at].titre = e.value.trim(); }); box.querySelectorAll("[data-ax]").forEach(e => { l[+e.dataset.ax].texte = e.value.trim(); }); };
     const grandir = ta => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; };
     function dessiner(msg, cl) {
@@ -1651,20 +1772,30 @@
         + `<label class="champ"><span>Les parties (en tête)</span><textarea id="cv-parties" maxlength="2000" rows="3">${esc(t.parties)}</textarea></label>`
         + l.map((a, i) => `<div class="cv-a"><div class="rg-l"><b>Article ${i + 1}</b><input type="text" data-at="${i}" value="${esc(a.titre)}" maxlength="120" placeholder="Titre de l'article">`
             + `<button type="button" class="pj-x" data-am="${i}|-1" aria-label="Monter"${i ? "" : " disabled"}>↑</button><button type="button" class="pj-x" data-am="${i}|1" aria-label="Descendre"${i < l.length - 1 ? "" : " disabled"}>↓</button><button type="button" class="pj-x" data-ad="${i}" aria-label="Supprimer l'article">✕</button></div>`
-            + `<textarea data-ax="${i}" maxlength="3000" rows="2">${esc(a.texte)}</textarea></div>`).join("")
+            + `<textarea data-ax="${i}" maxlength="3000" rows="2">${esc(a.texte)}</textarea>`
+            + `<details class="cv-pour"><summary class="petit">Pour : ${esc(pour(a))}</summary><div class="rg-t">${CAS_CONV.map(x => `<button type="button" class="chip-t${(a.cas || []).includes(x[0]) ? " on" : ""}" data-acas="${i}|${x[0]}">${esc(x[1])}</button>`).join("")}</div>`
+            + `<div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${(a.salles || []).includes(x.id) ? " on" : ""}" data-asal="${i}|${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div><small class="petit">Rien de coché = l'article vaut pour tous.</small></details></div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter un article</button>`
         + `<label class="champ" style="margin-top:12px"><span>Mention avant les signatures</span><textarea id="cv-final" maxlength="1500" rows="2">${esc(t.final)}</textarea></label>`
+        + `<details class="cv-bd"><summary><b>📨 Bordereau d'envoi</b> <span class="petit">(accompagne la convention et le règlement)</span></summary>${BD.map(([k, lb, ph]) => `<label class="champ"><span>${esc(lb)}</span>${k === "note" ? `<textarea id="bd-${k}" maxlength="600" rows="2" placeholder="${esc(ph)}">${esc(bd[k] || "")}</textarea>` : `<input type="text" id="bd-${k}" maxlength="150" value="${esc(bd[k] || "")}" placeholder="${esc(ph)}">`}</label>`).join("")}</details>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir au modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="papier" title="Un seul modèle avec des articles réservés à certains types de demandeurs ou à certaines salles">📋 Conventions par type (modèle papier)</button><button type="button" class="btn" data-a="defaut">Revenir au modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("textarea").forEach(ta => { ta.addEventListener("input", () => grandir(ta)); setTimeout(() => grandir(ta), 0); });
       box.querySelectorAll("[data-ad]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.ad, 1); dessiner(); });
       box.querySelectorAll("[data-am]").forEach(b => b.onclick = () => { lireR(); const [i, s] = b.dataset.am.split("|").map(Number), j = i + s; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; dessiner(); });
       q('[data-a="plus"]').onclick = () => { lireR(); l.push({ titre: "", texte: "" }); dessiner(); const e = box.querySelector(`[data-at="${l.length - 1}"]`); if (e) e.focus(); };
+      const bascule = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
+      box.querySelectorAll("[data-acas]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.acas.split("|"); l[+i].cas = bascule(l[+i].cas || [], c); if (!l[+i].cas.length) delete l[+i].cas; const o = +i; dessiner(); const d = box.querySelectorAll(".cv-pour")[o]; if (d) d.open = true; });
+      box.querySelectorAll("[data-asal]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.asal.split("|"); l[+i].salles = bascule(l[+i].salles || [], c); if (!l[+i].salles.length) delete l[+i].salles; const o = +i; dessiner(); const d = box.querySelectorAll(".cv-pour")[o]; if (d) d.open = true; });
+      q('[data-a="papier"]').onclick = async () => { lireR(); const b = q('[data-a="papier"]');
+        if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Confirmer : remplacer le modèle actuel"; return; }
+        const Mo = await import("./modeles-salles.js"), M = Mo.CONV_MODELE; t = { titre: M.titre, parties: M.parties, final: M.final }; l = Mo.rattacherSalles(M.articles, DATA.salles); bd = Object.assign({}, M.bordereau, bd.ordre ? { ordre: bd.ordre } : {});
+        dessiner("Conventions par type chargées (association de la commune gratuite ou payante, extérieure, particulier habitant ou extérieur, petite salle). Vérifiez les articles « Pour : … », puis enregistrez."); };
       q('[data-a="defaut"]').onclick = () => { const M = convModele(); t = { titre: M.titre, parties: M.parties, final: M.final }; l = M.articles.map(a => Object.assign({}, a)); dessiner("Modèle de départ remis : enregistrez pour le garder."); };
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
         lireR(); l = l.filter(a => a.titre || a.texte); if (!l.length) return dessiner("Gardez au moins un article.", "err");
-        try { const j = await api("reglages-dossier", { convention: Object.assign({ articles: l }, t), pieces: piecesListe() });
+        try { const j = await api("reglages-dossier", { convention: Object.assign({ articles: l, bordereau: bd }, t), pieces: piecesListe() });
           if (!j.convention) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
           DATA.reglages = Object.assign({}, DATA.reglages, { convention: j.convention }); f.fermer(); toast("Modèle de convention enregistré."); }
         catch (e) { dessiner(e.message, "err"); }
@@ -1673,27 +1804,35 @@
     dessiner();
   }
   function reglagesDossier() {
-    let l = piecesListe().map(p => Object.assign({}, p, { types: (p.types || []).slice() }));
+    let l = piecesListe().map(p => Object.assign({}, p, { types: (p.types || []).slice(), salles: (p.salles || []).slice() }));
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     function lireR() { box.querySelectorAll("[data-pn]").forEach(e => { const p = l[+e.dataset.pn]; p.nom = e.value.trim(); }); box.querySelectorAll("[data-pd]").forEach(e => { l[+e.dataset.pd].delai = Math.max(0, Math.round(num(e.value))); }); }
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📋 Pièces à fournir</h2>`
         + `<p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
         + l.map((p, i) => `<div class="rg-p"><div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Nom de la pièce"><label class="rg-d">J-<input type="number" min="0" max="365" data-pd="${i}" value="${esc(p.delai)}"></label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`
-          + `<div class="rg-t">${TYPES.map(t => `<button type="button" class="chip-t${!p.types.length || p.types.includes(t[0]) ? " on" : ""}" data-pt="${i}" data-t="${t[0]}">${t[1]}</button>`).join("")}${p.id === "assurance" ? `<small>reçue d'office si le contact a une assurance valable</small>` : ""}</div></div>`).join("")
+          + `<div class="rg-t">${TYPES.map(t => `<button type="button" class="chip-t${!p.types.length || p.types.includes(t[0]) ? " on" : ""}" data-pt="${i}" data-t="${t[0]}">${t[1]}</button>`).join("")}${p.id === "assurance" ? `<small>reçue d'office si le contact a une assurance valable</small>` : ""}</div>`
+          + (DATA.salles.length > 1 ? `<div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${!p.salles.length || p.salles.includes(x.id) ? " on" : ""}" data-psal="${i}" data-s="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>` : "") + `</div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="papier">📋 Pièces du bordereau papier</button><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-px]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.px, 1); dessiner(); });
       box.querySelectorAll("[data-pt]").forEach(b => b.onclick = () => {
         lireR(); const p = l[+b.dataset.pt], t = b.dataset.t; if (!p.types.length) p.types = TYPES.map(x => x[0]);
         p.types = p.types.includes(t) ? p.types.filter(x => x !== t) : p.types.concat(t); if (p.types.length === TYPES.length) p.types = []; dessiner();
       });
-      q('[data-a="plus"]').onclick = () => { lireR(); l.push({ id: "p" + Date.now().toString(36), nom: "", types: [], delai: 7 }); dessiner(); const e = box.querySelector(`[data-pn="${l.length - 1}"]`); if (e) e.focus(); };
-      q('[data-a="defaut"]').onclick = () => { l = piecesModele().map(p => Object.assign({}, p, { types: (p.types || []).slice() })); dessiner("Liste de départ remise : enregistrez pour la garder."); };
+      box.querySelectorAll("[data-psal]").forEach(b => b.onclick = () => {   // pièce propre à certaines salles (caution 1 000 € ou 500 €…) ; toutes cochées = toutes les salles
+        lireR(); const p = l[+b.dataset.psal], t = b.dataset.s; if (!p.salles.length) p.salles = DATA.salles.map(x => x.id);
+        p.salles = p.salles.includes(t) ? p.salles.filter(x => x !== t) : p.salles.concat(t); if (p.salles.length === DATA.salles.length || !p.salles.length) p.salles = []; dessiner();
+      });
+      q('[data-a="papier"]').onclick = async () => { lireR(); const b = q('[data-a="papier"]'); if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Confirmer : remplacer la liste"; return; }
+        const Mo = await import("./modeles-salles.js"); l = Mo.PIECES_MODELE.map(p => Object.assign({}, p, { types: p.types.slice(), salles: [] }));
+        dessiner("Pièces du bordereau papier chargées. Pour une caution différente selon la salle, dupliquez « Chèque de caution » (ex. 1 000 € et 500 €) et cochez les salles. Enregistrez pour garder."); };
+      q('[data-a="plus"]').onclick = () => { lireR(); l.push({ id: "p" + Date.now().toString(36), nom: "", types: [], salles: [], delai: 7 }); dessiner(); const e = box.querySelector(`[data-pn="${l.length - 1}"]`); if (e) e.focus(); };
+      q('[data-a="defaut"]').onclick = () => { l = piecesModele().map(p => Object.assign({}, p, { types: (p.types || []).slice(), salles: [] })); dessiner("Liste de départ remise : enregistrez pour la garder."); };
       q('[data-a="x"]').onclick = f.fermer;
       q('[data-a="ok"]').onclick = async () => {
-        lireR(); l = l.filter(p => p.nom); 
+        lireR(); l = l.filter(p => p.nom).map(p => { const o = Object.assign({}, p); if (!o.salles || !o.salles.length) delete o.salles; return o; });
         try {
           const j = await api("reglages-dossier", { pieces: l }); DATA.reglages = Object.assign({}, DATA.reglages, { pieces: j.pieces });
           f.fermer(); toast("Pièces à fournir enregistrées."); charger(true); }
@@ -2054,7 +2193,7 @@
         + bloc("📋", "Dossier",
           ligneBtn("pieces", "Pièces à fournir", np + " pièce" + (np > 1 ? "s" : "") + ", délais et types de demandeurs"))
         + bloc("📝", "Documents",
-          ligneBtn("edl", "État des lieux", nedl + " points vérifiés, photos, textes, logo de la commune")
+          ligneBtn("edl", "État des lieux", nedl + " points vérifiés" + (Object.keys(edlConf().salles || {}).length ? ", listes propres à " + Object.keys(edlConf().salles).length + " salle" + (Object.keys(edlConf().salles).length > 1 ? "s" : "") : "") + ", photos, textes, logo")
           + ligneBtn("reglement", "Règlement intérieur des salles", (() => { const g = reglementConf(); return g.chemin ? "PDF du " + frJour(g.le) + " · page de demande, e-mail d'acceptation, dépôt, convention" : g.lien ? "lien de la console · déposez le PDF pour le gérer ici" : "aucun · déposez le PDF (page de demande, e-mails, convention)"; })())
           + ligneBtn("convention", "Modèle de convention", nart + " articles, pré-remplis avec la réservation")
           + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés"))
@@ -2316,7 +2455,7 @@
     }
     const pieceDuPj = id => { const ed = (st.dos || {}).edl || {}, cv = (st.dos || {}).conv || {};
       if (cv.pj === id) return titreDoc("conv"); if (cv.pjVierge === id) return titreDoc("conv") + " (à signer)";
-      for (const sn of ["entree", "sortie"]) { const x = ed[sn] || {}; if (x.pj === id) return SENS_EDL[sn]; const it = Object.entries(x.items || {}).find(([, v]) => (v.ph || []).includes(id)); if (it) { const pt = edlListe().find(p => p.id === it[0]); return "Photo " + (sn === "entree" ? "entrée" : "sortie") + (pt ? " · " + pt.nom : ""); } }
+      for (const sn of ["entree", "sortie"]) { const x = ed[sn] || {}; if (x.pj === id) return SENS_EDL[sn]; const it = Object.entries(x.items || {}).find(([, v]) => (v.ph || []).includes(id)); if (it) { const pt = tousPointsEdl().find(p => p.id === it[0]); return "Photo " + (sn === "entree" ? "entrée" : "sortie") + (pt ? " · " + pt.nom : ""); } }
       const e = Object.entries((st.dos || {}).pieces || {}).find(([, v]) => v && v.pj === id); if (!e) return ""; const pc = piecesListe().concat(st.dos.extra || []).find(x => x.id === e[0]); return pc ? pc.nom : ""; };
     // État des lieux envoyé : noté dans le dossier et enregistré tout de suite (il devient verrouillé).
     async function noterEnvoi(sn, a, resId) {
@@ -2427,6 +2566,9 @@
             + `<button type="button" class="pj-x" data-dpx="${esc(p.id)}" data-extra="${p.extra ? 1 : ""}" aria-label="Retirer ${esc(p.nom)} de ce dossier">✕</button>${p === pc ? convNote() : ""}</div>`).join("") : `<p class="petit">Aucune pièce pour ce type de demandeur.</p>`)
         + (pc ? "" : `<div class="dp"><label><input type="checkbox" disabled${cv.fait ? " checked" : ""}> <b>${esc(titreDoc("conv"))}</b></label><span class="petit dp-info">${cv.fait ? "signée le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) + (cv.mode === "papier" ? " (papier)" : "") : "facultative"}</span>`
             + `<span class="dp-act">${convAct()}${cdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(cdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>${convNote()}</div>`)
+        + (() => { const bo = d.bord || {}, bdoc = bo.pj && st.pj.find(x => x.id === bo.pj);
+            return `<div class="dp"><label><input type="checkbox" disabled${bdoc ? " checked" : ""}> <b>📨 Bordereau d'envoi et attestation</b></label><span class="petit dp-info">${bdoc ? "préparé le " + esc(fr(deIso(bo.le), { day: "numeric", month: "short" })) + " · part avec « Envoyer le dossier complet »" : "accompagne la convention et le règlement"}</span>`
+              + `<span class="dp-act"><button type="button" class="dp-doc" data-bord="imp">🖨️ imprimer</button><button type="button" class="dp-doc" data-bord="ranger" title="Préparer le PDF et le ranger dans le dossier">📄 ${bdoc ? "refaire" : "préparer"}</button>${bdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(bdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
         // États des lieux : au même niveau que les autres documents (case cochée dès qu'il est fait).
         + ["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj), jr = (pre && pre.date) || st.date, le = sn === "entree" ? jr : (jr ? iso(ajJ(deIso(jr), 1)) : "");
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>${SENS_EDL[sn]}</b></label>`
@@ -2473,6 +2615,13 @@
               await api("envoyer-doc", { reservation: st.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur, logo: await logoData() });
               await noterEnvoi(sn, env.a, st.id); return { ok: true };
             } }); }
+        const bt = t.closest("[data-bord]"); if (bt) { lireF(); if (sansQui()) return;
+          (async () => { const e = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos), pages = pagesBordereau(await donneesBordereau(Object.assign({}, st, { date: (pre && pre.date) || st.date }), ficheChoisie(), e.pieces));
+            if (bt.dataset.bord === "imp") return imprimerPages(pages);
+            const nom = "Bordereau " + ((pre && pre.date) || st.date) + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
+            const p = await envoyerPj(new File([await pdfDePages(pages)], nom, { type: "application/pdf" }), (x, et) => jaugeFlot("📨 Bordereau", x, et)); jaugeFlot(null); if (!p) return;
+            const vieux = (d().bord || {}).pj; if (vieux && vieux !== p.id) { const k = st.pj.findIndex(x => x.id === vieux); if (k >= 0) st.pj.splice(k, 1); }
+            d().bord = { pj: p.id, le: iso(new Date()) }; majDos(); const j = await enregistrer(null, true); if (j && !j.erreur) toast("Bordereau rangé dans le dossier : il part avec « Envoyer le dossier complet »."); })(); return; }
         if (t.closest("[data-conv]")) { lireF(); if (sansQui()) return;
           if ((d().conv || {}).envoi) return dire("La convention a été envoyée : elle est verrouillée.", "err");
           const fi = ficheChoisie(), jr = (pre && pre.date) || st.date, pc = convPiece(etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces);
@@ -2480,7 +2629,8 @@
             vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
               return { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
                 debut: st.debut, fin: st.fin, horaires: st.debut + " – " + st.fin, objet: st.objet || "", demandeur: st.qui || "", contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "",
-                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", reglement: texteReglement(), tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "", options: optionsDe(st).length ? optionsDe(st).map(libOption).join(", ") : "aucune" }; },
+                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", reglement: texteReglement(), tarif: fa > 0 ? euros(fa) : "gratuit", tarifNb: fa,
+                acompte: fa > 0 ? euros(Math.round(fa * 30) / 100) : "", solde: fa > 0 ? euros(fa - Math.round(fa * 30) / 100) : "", caution: num(c.montant) ? euros(c.montant) : "", options: optionsDe(st).length ? optionsDe(st).map(libOption).join(", ") : "aucune" }; },
             varsMail: p => varsCourriel(Object.assign({}, st, { date: jr }), p, "conv"),
             apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; },
             sauver: async () => { majDos(); return await enregistrer(null, true); },

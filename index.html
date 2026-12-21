@@ -447,6 +447,19 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .e-ent .dp { gap: 6px; } .e-ouv { font-size: .84rem; padding: 6px 10px; } .e-ouv.fait { border-color: var(--ok, #2e7d32); }
 .e-mode { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px; } .e-mode .btn { position: relative; }
 .e-l { display: flex; flex-direction: column; margin-bottom: 10px; }
+/* États des lieux rangés par pièce (21/12) : une pièce repliée = RAS ; on l'ouvre pour signaler */
+.e-rub { border: 1px solid var(--soft); border-radius: 10px; margin: 4px 0; padding: 0 10px; background: #fff; }
+.e-rub > summary { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 2px; cursor: pointer; list-style: none; }
+.e-rub > summary::-webkit-details-marker { display: none; }
+.e-rub > summary::before { content: "▸"; color: #13325b; margin-right: 2px; }
+.e-rub[open] > summary::before { content: "▾"; }
+.e-rub > summary b { flex: 1; }
+.e-rs { font-size: .85em; color: #1b7a3a; white-space: nowrap; }
+.e-rs.ko { color: #b3261e; font-weight: 600; }
+.e-cst { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; }
+.r-txt { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.45; }
+.cv-pour { margin: 4px 0 2px; } .cv-pour summary { cursor: pointer; } .cv-pour .rg-t { margin: 6px 0; }
+.cv-bd { margin-top: 12px; border-top: 1px solid var(--soft); padding-top: 8px; } .cv-bd summary { cursor: pointer; padding: 4px 0; }
 .e-i { display: grid; grid-template-columns: minmax(130px, 1fr) auto minmax(140px, 1.2fr); gap: 6px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--soft); }
 .e-n { display: flex; flex-direction: column; } .e-n b { font-weight: 600; font-size: .88rem; } .e-n small { color: var(--muted); font-size: .74rem; }
 .e-c { display: flex; gap: 4px; align-items: center; } .e-c input { width: 4.2em !important; padding: 6px !important; }

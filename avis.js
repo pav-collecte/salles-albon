@@ -142,6 +142,11 @@
       "Une question sur l'agenda ? Touche l'onglet 💡 puis « Obtenir de l'aide »."
     ],
     salles: [
+      "État des lieux par salle, rangé par pièce : ⚙️ Paramètres → État des lieux → choisis la salle → « Partir d'un modèle ». Le jour J, tout est « Bon » d'office : on n'ouvre une pièce que pour signaler un problème (état, nombre, remarque, photo).",
+      "Conventions par type : ⚙️ Paramètres → Modèle de convention → « Conventions par type ». Dans la convention, le type (association de la commune gratuite ou payante, extérieure, particulier habitant ou extérieur) est coché d'après le demandeur : vérifie-le d'un geste.",
+      "Dans le dossier, « 📨 Bordereau d'envoi et attestation » prépare le bordereau (pièces jointes, pièces à retourner avec leurs dates) et l'attestation sur l'honneur pré-remplie ; il part avec « Envoyer le dossier complet ».",
+      "État des lieux de sortie avec dégâts : la case « 📝 Joindre un constat de détérioration » ajoute le constat (dégâts, coût retenu sur la caution, signatures) au document signé.",
+      "Fermer une salle toute une journée (ménage, préparation) : dans une nouvelle réservation, « ⛔ Fermer cette salle toute la journée ». Et 📌 pour poser un post-it de rappel sur un jour.",
       "Faites connaître la page de demande : ⚙️ Paramètres → Demandes en ligne → « Faire connaître la page » : QR code à agrandir, partage du lien, affiche A4 à imprimer, image pour le bulletin.",
       "Le règlement intérieur des salles en PDF : ⚙️ Paramètres → Documents → « Règlement intérieur ». Il est mis en ligne et sert partout : page de demande, e-mail d'acceptation, dépôt des pièces, convention ({reglement}).",
       "Touche le titre de la période (📅 ▼) : un mini-calendrier s'ouvre. ‹ › change de mois et le planning suit tout de suite ; touche un jour pour y aller, ou le nom du mois pour le voir en entier.",
