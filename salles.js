@@ -139,7 +139,7 @@
       const j = await window.PAV_SALLES_DEMO(corps); if (!j || !j.ok) { const e = new Error((j && j.motif) || "Refusé."); e.conflit = j && j.conflit; throw e; } return j; }
     const url = endpoint(); if (!url) throw new Error("Aucun serveur configuré pour les salles de cette commune.");
     // Réponse attendue au plus 25 s (90 s pour un fichier) : au-delà, on considère le réseau comme absent.
-    const ms = action === "pj-ajouter" || action === "envoyer-doc" ? 90000 : 25000, panne = delai => { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true;
+    const ms = action === "document-lire" ? 180000 : action === "pj-ajouter" || action === "envoyer-doc" ? 90000 : 25000, panne = delai => { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true;
       DERNIERE_PANNE = (delai ? "le serveur n'a pas répondu à temps" : "serveur injoignable") + " (" + new Date().toLocaleTimeString("fr-FR") + ", " + (navigator.onLine ? "le téléphone se dit connecté" : "le téléphone se dit sans réseau") + ")"; return e; };
     let r;
     if (progres) r = await new Promise((ok, ko) => {   // XMLHttpRequest : seul moyen de suivre l'envoi d'un fichier
@@ -1404,7 +1404,7 @@
       box.innerHTML = `<h2>États des lieux</h2><p class="sous">Points vérifiés à l'entrée (remise des clés) et à la sortie (retour des clés), et textes du document. Chaque salle peut avoir sa propre liste, rangée par pièce ; sinon elle prend la liste commune.</p>`
         + `<div class="champ"><span>Liste de</span><div class="rg-t"><button type="button" class="chip-t${cible === "commune" ? " on" : ""}" data-cib="commune">Liste commune</button>${DATA.salles.map(x => `<button type="button" class="chip-t${cible === x.id ? " on" : ""}" data-cib="${esc(x.id)}">${esc(x.nom)}${nb(x.id) ? " · " + nb(x.id) : ""}</button>`).join("")}</div></div>`
         + (cible !== "commune" ? `<div class="explic"><b>Écriture de la liste</b><p>Une ligne par point vérifié. <b>## Cuisine</b> commence une pièce. <b>Chaises | 399</b> compte le matériel (nombre prévu). <b>Tables 1,70 m | 45 | Une table rayée</b> note un défaut déjà connu. Le jour de l'état des lieux, tout est « Bon » d'office : on n'ouvre une pièce que pour signaler un problème.</p></div>`
-            + `<div class="e-mode"><select id="r-mod"><option value="">📋 Partir d'un modèle…</option>${Mo.EDL_MODELES.map(m => `<option value="${m.id}">${esc(m.nom)}</option>`).join("")}</select>${txs[cible] ? `<button type="button" class="btn" data-a="vider">Revenir à la liste commune pour cette salle</button>` : ""}</div>`
+            + `<div class="e-mode"><button type="button" class="btn" data-a="lire">📷 Depuis un état des lieux papier</button><select id="r-mod"><option value="">📋 Partir d'un modèle…</option>${Mo.EDL_MODELES.map(m => `<option value="${m.id}">${esc(m.nom)}</option>`).join("")}</select>${txs[cible] ? `<button type="button" class="btn" data-a="vider">Revenir à la liste commune pour cette salle</button>` : ""}</div>`
             + `<textarea id="r-txt" rows="18" class="r-txt" spellcheck="false" placeholder="## Salle&#10;Murs&#10;Sol&#10;Chaises | 80">${esc(txs[cible] || "")}</textarea><p class="petit">${nb(cible) ? nb(cible) + " points" : "Vide : cette salle prend la liste commune."}</p>`
           : l.map((p, i) => `<div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Point vérifié"><label class="rg-d"><input type="checkbox" data-pc="${i}"${p.compte ? " checked" : ""}> nombre</label><label class="rg-d"><input type="checkbox" data-pp="${i}"${p.photo ? " checked" : ""}> photos</label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter un point</button>`)
@@ -1421,6 +1421,10 @@
       const md = q("#r-mod"); if (md) md.onchange = () => { const m = Mo.EDL_MODELES.find(x => x.id === md.value); if (!m) return; lireR();
         if (txs[cible] && txs[cible].trim() && md.dataset.conf !== m.id) { md.dataset.conf = m.id; md.value = ""; return dessiner("Cette salle a déjà une liste : choisissez de nouveau le modèle pour la remplacer.", "err"); }
         txs[cible] = m.texte; dessiner("Modèle chargé : adaptez les lignes (nombres, défauts connus), puis enregistrez."); };
+      const ld = q('[data-a="lire"]'); if (ld) ld.onclick = () => { lireR(); lireDocument("edl", p => {
+        const sa = salleParNom(p.salle); if (sa && sa.id !== cible && !(txs[sa.id] || "").trim()) cible = sa.id;
+        txs[cible] = String(p.texte || "").slice(0, 20000); dessiner("✅ État des lieux lu : " + Mo.texteVersPoints(txs[cible]).filter(x => !x.rub).length + " points. Relisez la liste, puis enregistrez." + (p.remarques ? " Remarques : " + p.remarques : ""));
+      }); };
       const vd = q('[data-a="vider"]'); if (vd) vd.onclick = () => { delete txs[cible]; dessiner("Cette salle reprendra la liste commune : enregistrez pour confirmer."); };
       q('[data-a="txpapier"]').onclick = () => { lireR(); tx = Object.assign({}, tx, Mo.EDL_TEXTES_MODELE); dessiner("Textes repris : enregistrez pour les garder."); };
       const rl = q("#r-logo"); if (rl) rl.onchange = async () => { const fi = rl.files[0]; rl.value = ""; if (!fi) return; lireR(); try { tx.logo = await logoReduit(fi); dessiner(); } catch (e) { dessiner(e.message, "err"); } };
@@ -1780,6 +1784,32 @@
     dessiner();
   }
   /* Modèle de convention de la commune (⚙️ Paramètres). */
+  /* 📷 Lire un document papier (21/12) : photos ou PDF envoyés à Claude par le serveur, qui renvoie une proposition (convention, état des lieux
+     ou pièces à fournir). Rien n'est enregistré : la proposition revient dans l'éditeur, à relire avant « Enregistrer ». Les images ne sont pas gardées. */
+  function lireDocument(sorte, apres) {
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+    const quoi = { convention: "la convention", edl: "l'état des lieux", pieces: "le bordereau ou la liste des pièces" }[sorte];
+    box.innerHTML = `<h2>📷 Lire ${quoi} papier</h2><p class="sous">Prenez en photo chaque page (bien à plat, éclairée, sans reflet) ou choisissez le PDF. Claude lit le document et prépare sa version numérique, que vous relisez avant d'enregistrer. Les photos ne sont pas gardées.</p>`
+      + `<label class="btn prim" style="display:inline-block">📷 Photos ou PDF<input type="file" id="ld-f" accept="image/*,application/pdf" multiple hidden></label><div class="msg" aria-live="polite"></div>`
+      + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button></div>`;
+    const dire = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
+    q('[data-a="x"]').onclick = f.fermer;
+    q("#ld-f").onchange = async () => {
+      const fs = [...q("#ld-f").files].slice(0, 8); if (!fs.length) return; q("#ld-f").value = "";
+      try {
+        dire("⏳ Préparation des pages…"); const fichiers = [];
+        for (const fi of fs) {
+          if (/pdf$/i.test(fi.type) || /\.pdf$/i.test(fi.name)) { if (fi.size > 10 * 1024 * 1024) throw new Error("PDF trop lourd : 10 Mo au plus."); fichiers.push({ type: "application/pdf", contenu64: await lireBase64(fi) }); }
+          else { const r = await reduireImage(fi, 2000, .85); fichiers.push({ type: "image/jpeg", contenu64: r.d.split(",")[1] }); }
+        }
+        dire("⏳ Lecture par Claude… (de 20 secondes à une minute)");
+        const j = await api("document-lire", { sorte, fichiers });
+        if (!j.proposition) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+        f.fermer(); apres(j.proposition, j);
+      } catch (e) { dire(esc(e.message), "err"); }
+    };
+  }
+  const salleParNom = n => { const k = nomCle(n || ""); if (!k) return null; return DATA.salles.find(x => nomCle(x.nom) === k) || DATA.salles.find(x => k.includes(nomCle(x.nom)) || nomCle(x.nom).includes(k)) || null; };
   function reglagesConvention() {
     const c0 = convConf(); let t = { titre: c0.titre, parties: c0.parties, final: c0.final }, l = c0.articles.map(a => Object.assign({}, a)), bd = Object.assign({}, c0.bordereau);
     const BD = [["service", "Service et contact (en tête du bordereau)", "Responsable des salles — mairie de {commune}"], ["adresse", "Adresse", ""], ["telephone", "Téléphone", ""], ["email", "E-mail", ""], ["ordre", "Chèques à l'ordre de", "Régie des salles"], ["signataire", "Signature (fonction, sans nom de personne)", "Le responsable des salles"], ["note", "Nota en bas du bordereau", ""]];
@@ -1819,7 +1849,7 @@
         + `<label class="champ" style="margin-top:12px"><span>Mention avant les signatures</span><textarea id="cv-final" maxlength="1500" rows="2">${esc(t.final)}</textarea></label>`
         + `<details class="cv-bd"><summary><b>📨 Bordereau d'envoi</b> <span class="petit">(accompagne la convention et le règlement)</span></summary>${BD.map(([k, lb, ph]) => `<label class="champ"><span>${esc(lb)}</span>${k === "note" ? `<textarea id="bd-${k}" maxlength="600" rows="2" placeholder="${esc(ph)}">${esc(bd[k] || "")}</textarea>` : `<input type="text" id="bd-${k}" maxlength="150" value="${esc(bd[k] || "")}" placeholder="${esc(ph)}">`}</label>`).join("")}</details>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="papier" title="Un seul modèle avec des articles réservés à certains types de demandeurs ou à certaines salles">📋 Conventions par type (modèle papier)</button><button type="button" class="btn" data-a="defaut">Revenir au modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="lire" title="Photos ou PDF d'une convention papier : Claude la transcrit, vous relisez avant d'enregistrer">📷 Depuis une convention papier</button><button type="button" class="btn" data-a="papier" title="Un seul modèle avec des articles réservés à certains types de demandeurs ou à certaines salles">📋 Conventions par type (modèle papier)</button><button type="button" class="btn" data-a="defaut">Revenir au modèle de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("textarea").forEach(ta => { ta.addEventListener("input", () => grandir(ta)); setTimeout(() => grandir(ta), 0); });
       box.querySelectorAll("[data-ad]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.ad, 1); dessiner(); });
       box.querySelectorAll("[data-am]").forEach(b => b.onclick = () => { lireR(); const [i, s] = b.dataset.am.split("|").map(Number), j = i + s; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; dessiner(); });
@@ -1830,6 +1860,16 @@
       q('[data-a="apercu"]').onclick = () => apercuModele();
       box.querySelectorAll("[data-acas]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.acas.split("|"); l[+i].cas = bascule(l[+i].cas || [], c); if (!l[+i].cas.length) delete l[+i].cas; const o = +i; dessiner(); const d = box.querySelectorAll(".cv-pour")[o]; if (d) d.open = true; });
       box.querySelectorAll("[data-asal]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.asal.split("|"); l[+i].salles = bascule(l[+i].salles || [], c); if (!l[+i].salles.length) delete l[+i].salles; const o = +i; dessiner(); const d = box.querySelectorAll(".cv-pour")[o]; if (d) d.open = true; });
+      q('[data-a="lire"]').onclick = () => { lireR(); lireDocument("convention", p => {
+        // Articles lus ajoutés au modèle, réservés à la salle et au type reconnus (modifiables ensuite dans « Pour : »).
+        const sa = salleParNom(p.salle), cas = CAS_CONV.some(x => x[0] === p.cas) ? p.cas : "", arts = (Array.isArray(p.articles) ? p.articles : []).filter(a => a && (a.titre || a.texte));
+        const pour = o => Object.assign(o, sa ? { salles: [sa.id] } : {}, cas ? { cas: [cas] } : {});
+        if (p.titre && (sa || cas)) l.push(pour({ titre: "Titre du document", texte: String(p.titre).slice(0, 300) }));
+        arts.forEach(a => l.push(pour({ titre: String(a.titre || "").slice(0, 120), texte: String(a.texte || "").slice(0, 3000) })));
+        if (!sa && !cas && p.titre) t.titre = String(p.titre).slice(0, 150);
+        voirS = sa ? sa.id : ""; voirC = cas;
+        dessiner("✅ " + arts.length + " rubriques lues" + (sa ? " pour « " + sa.nom + " »" : "") + (cas ? " (" + (CAS_CONV.find(x => x[0] === cas) || [])[1] + ")" : "") + ", ajoutées en bas du modèle. Relisez-les, vérifiez « Pour : … » et retirez les anciens articles qui font doublon, puis enregistrez." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
+      }); };
       q('[data-a="papier"]').onclick = async () => { lireR(); const b = q('[data-a="papier"]');
         if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Confirmer : remplacer le modèle actuel"; return; }
         const Mo = await import("./modeles-salles.js"), M = Mo.CONV_MODELE; t = { titre: M.titre, parties: M.parties, final: M.final }; l = Mo.rattacherSalles(M.articles, DATA.salles); bd = Object.assign({}, M.bordereau, bd.ordre ? { ordre: bd.ordre } : {});
@@ -1858,7 +1898,7 @@
           + (DATA.salles.length > 1 ? `<div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${!p.salles.length || p.salles.includes(x.id) ? " on" : ""}" data-psal="${i}" data-s="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>` : "") + `</div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="papier">📋 Pièces du bordereau papier</button><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="lire">📷 Depuis un bordereau papier</button><button type="button" class="btn" data-a="papier">📋 Pièces du bordereau papier</button><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-px]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.px, 1); dessiner(); });
       box.querySelectorAll("[data-pt]").forEach(b => b.onclick = () => {
         lireR(); const p = l[+b.dataset.pt], t = b.dataset.t; if (!p.types.length) p.types = TYPES.map(x => x[0]);
@@ -1868,6 +1908,11 @@
         lireR(); const p = l[+b.dataset.psal], t = b.dataset.s; if (!p.salles.length) p.salles = DATA.salles.map(x => x.id);
         p.salles = p.salles.includes(t) ? p.salles.filter(x => x !== t) : p.salles.concat(t); if (p.salles.length === DATA.salles.length || !p.salles.length) p.salles = []; dessiner();
       });
+      q('[data-a="lire"]').onclick = () => { lireR(); lireDocument("pieces", p => {
+        const sa = salleParNom(p.salle), ty = TYPES.map(x => x[0]);
+        const nv = (Array.isArray(p.pieces) ? p.pieces : []).filter(x => x && x.nom).map((x, i) => ({ id: "p" + Date.now().toString(36) + i, nom: String(x.nom).slice(0, 80), types: (Array.isArray(x.types) ? x.types : []).filter(t => ty.includes(t)), salles: sa && DATA.salles.length > 1 ? [sa.id] : [], delai: Math.max(0, Math.min(365, Math.round(Number(x.delai) || 0))) }));
+        l = l.concat(nv); dessiner("✅ " + nv.length + " pièces lues" + (sa ? " pour « " + sa.nom + " »" : "") + ", ajoutées en bas. Retirez celles qui font doublon, puis enregistrez." + (p.bordereau && (p.bordereau.adresse || p.bordereau.ordre) ? " Coordonnées du bordereau lues (à reporter dans Modèle de convention → Bordereau d'envoi) : " + [p.bordereau.service, p.bordereau.adresse, p.bordereau.telephone, p.bordereau.email, p.bordereau.ordre ? "chèques à l'ordre de " + p.bordereau.ordre : ""].filter(Boolean).join(" · ") : ""));
+      }); };
       q('[data-a="papier"]').onclick = async () => { lireR(); const b = q('[data-a="papier"]'); if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Confirmer : remplacer la liste"; return; }
         const Mo = await import("./modeles-salles.js"); l = Mo.PIECES_MODELE.map(p => Object.assign({}, p, { types: p.types.slice(), salles: [] }));
         dessiner("Pièces du bordereau papier chargées. Pour une caution différente selon la salle, dupliquez « Chèque de caution » (ex. 1 000 € et 500 €) et cochez les salles. Enregistrez pour garder."); };

@@ -121,6 +121,13 @@
       if (q.date) r.exceptions = [r.exceptions, q.date].filter(Boolean).join(","); else r.supprime = "oui";
       return { ok: true };
     }
+    // 📷 Lecture d'un document papier : en démonstration, une proposition fixe (le vrai serveur l'envoie à Claude).
+    if (q.action === "document-lire") { if (!(q.fichiers || []).length) return { ok: false, motif: "Joignez une ou plusieurs photos (JPEG, PNG) ou un PDF du document." };
+      const P = { convention: { titre: "Convention de location de la salle « {salle} » par un particulier de la commune (max 50 personnes)", parties: "", salle: "Salle Florence Arthaud", cas: "part-hab", final: "", remarques: "",
+          articles: [{ titre: "Coût de la location", texte: "À verser le jour de la remise des clés avec la caution de {caution} : tarif d'après le tableau joint (annexe 1)." }, { titre: "Consignes particulières", texte: "Horaires d'arrêt impératif de toute manifestation à 02 h 00." }] },
+        edl: { salle: "Salle Florence Arthaud", texte: "## Hall d'entrée\nMurs\nSol\n## Salle\nTables | 12\nChaises | 50 | Deux chaises tachées", remarques: "" },
+        pieces: { salle: "Salle Florence Arthaud", pieces: [{ nom: "Chèque de caution 500 €", delai: 0, types: [] }, { nom: "Attestation d'assurance RC", delai: 0, types: [] }], bordereau: { adresse: "255 rue du Bancel", ordre: "Régie salle des fêtes gymnase" } } };
+      return { ok: true, sorte: q.sorte, proposition: P[q.sorte] || P.convention }; }
     if (q.action === "drive-partager") return /@/.test(q.email || "") ? { ok: true, email: String(q.email).toLowerCase() } : { ok: false, motif: "Adresse e-mail invalide." };
     if (q.action === "demande-repondre") { const r = RES.find(x => x.id === q.id); if (!r || r.statut !== "demande") return { ok: false, motif: "Cette demande a déjà reçu une réponse : actualisez." };
       r.statut = q.decision === "accepter" ? (q.statut === "confirmee" ? "confirmee" : "option") : "annulee"; r.option = r.statut === "option" ? "oui" : "non"; return { ok: true, reservation: Object.assign({}, r), prevenu: q.prevenir ? "marie@exemple.fr" : "" }; }

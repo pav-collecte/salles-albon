@@ -142,6 +142,7 @@
       "Une question sur l'agenda ? Touche l'onglet 💡 puis « Obtenir de l'aide »."
     ],
     salles: [
+      "Un document papier à mettre dans l'appli ? ⚙️ Paramètres → Modèle de convention, État des lieux ou Pièces à fournir → « 📷 Depuis … papier » : photographiez les pages, Claude les transcrit, vous relisez puis enregistrez.",
       "Retrouver une réservation : touche 🔍 en haut et tape quelques lettres (nom, association, manifestation comme « loto », salle). Les réservations à venir passent d'abord ; un appui ouvre la réservation.",
       "État des lieux par salle, rangé par pièce : ⚙️ Paramètres → État des lieux → choisis la salle → « Partir d'un modèle ». Le jour J, tout est « Bon » d'office : on n'ouvre une pièce que pour signaler un problème (état, nombre, remarque, photo).",
       "Conventions par type : ⚙️ Paramètres → Modèle de convention → « Conventions par type ». Dans la convention, le type (association de la commune gratuite ou payante, extérieure, particulier habitant ou extérieur) est coché d'après le demandeur : vérifie-le d'un geste.",
