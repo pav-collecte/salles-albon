@@ -174,7 +174,7 @@
     async function ajouter(st, envoi) {
       const anc = liste.find(a => (st.id && a.st.id === st.id) || a.id === st.id), id = anc ? anc.id : "att-" + Date.now().toString(36);
       for (const p of st.pj.filter(p => p.local)) { const b = (st.locaux || {})[p.id]; if (b) await tx("fichiers", "readwrite", s => s.put({ id: p.id, blob: b, nom: p.nom, type: p.type })); }
-      const copie = JSON.parse(JSON.stringify(Object.assign({}, st, { locaux: undefined, apercus: undefined, id: st.id === id ? "" : st.id })));
+      const copie = JSON.parse(JSON.stringify(Object.assign({}, st, { locaux: undefined, apercus: undefined, minis: undefined, id: st.id === id ? "" : st.id })));
       const rec = { id, quand: new Date().toISOString(), code: CODE, st: copie, envoi: envoi || (anc && anc.envoi) || null };
       await tx("attente", "readwrite", s => s.put(rec)); await appliquer(); return versRes(rec);
     }
@@ -1122,6 +1122,12 @@
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     let sigG = null, sigD = null;
+    /* Brouillon sur le téléphone (21/12) : si l'iPhone ferme la page pendant une photo (mémoire), la saisie (états, nombres,
+     * observations, photos déjà envoyées) est reprise à la réouverture de l'état des lieux. Effacé une fois l'état des lieux terminé. */
+    const CLE_EDL = "salles-edl-" + (st.id || "nouvelle") + "-" + sens;
+    const brouillon = () => { try { lire(); localStorage.setItem(CLE_EDL, JSON.stringify({ t: Date.now(), items, obs })); } catch {} };
+    if (!E.fait) try { const b = JSON.parse(localStorage.getItem(CLE_EDL) || "null");
+      if (b && Date.now() - b.t < 3 * 864e5) { Object.keys(b.items || {}).forEach(id => { if (items[id]) items[id] = Object.assign(items[id], b.items[id], { ph: (b.items[id].ph || []).filter(x => st.pj.some(y => y.id === x)) }); }); if (b.obs) obs = b.obs; } } catch {}
     function lire() {
       box.querySelectorAll("[data-en]").forEach(x => { items[x.dataset.en].n = x.value.trim(); });
       box.querySelectorAll("[data-eo]").forEach(x => { items[x.dataset.eo].o = x.value.trim().slice(0, 200); });
@@ -1150,7 +1156,7 @@
             return `<div class="e-i"><div class="e-n"><b>${esc(p.nom)}</b>${sens === "sortie" && (en.e || en.n) ? `<small>entrée : ${esc([en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · "))}</small>` : ""}</div>`
               + `<div class="e-c">${ETATS_EDL.map(e => `<button type="button" class="e-b e-${e[0]}${v.e === e[0] ? " on" : ""}" data-ei="${esc(p.id)}" data-e="${e[0]}">${e[1]}</button>`).join("")}${p.compte ? `<input type="text" inputmode="numeric" data-en="${esc(p.id)}" value="${esc(v.n)}" placeholder="Nb" aria-label="Nombre de ${esc(p.nom)}">` : ""}</div>`
               + `<input type="text" class="e-o" data-eo="${esc(p.id)}" value="${esc(v.o)}" maxlength="200" placeholder="Observation">`
-              + (p.photo ? `<div class="e-phs"><label class="lien e-ph">📷 Photo<input type="file" accept="image/*" capture="environment" multiple data-ep="${esc(p.id)}" hidden></label>${phs.map(x => `<button type="button" class="e-mini" data-epv="${esc(x.id)}" title="${esc(x.nom)}">${st.apercus[x.id] ? `<img src="${st.apercus[x.id]}" alt="">` : "🖼️"}</button><button type="button" class="pj-x" data-epx="${esc(p.id)}|${esc(x.id)}" aria-label="Retirer la photo">✕</button>`).join("")}</div>` : "")
+              + (p.photo ? `<div class="e-phs"><label class="lien e-ph">📷 Photo<input type="file" accept="image/*" capture="environment" multiple data-ep="${esc(p.id)}" hidden></label>${phs.map(x => `<button type="button" class="e-mini" data-epv="${esc(x.id)}" title="${esc(x.nom)}">${(st.minis || {})[x.id] ? `<img src="${st.minis[x.id]}" alt="" loading="lazy">` : "🖼️"}</button><button type="button" class="pj-x" data-epx="${esc(p.id)}|${esc(x.id)}" aria-label="Retirer la photo">✕</button>`).join("")}</div>` : "")
               + `</div>`; }).join("")}</div>`
         + `<label class="champ"><span>Observations générales</span><textarea id="e-obs" maxlength="1000" rows="2">${esc(obs)}</textarea></label>`
         + (sens === "sortie" && num(c.montant) ? `<div class="champ"><span>Caution de ${esc(euros(c.montant))}</span><div class="e-mode"><button type="button" class="chip-t${caution.decision === "rendre" ? " on" : ""}" data-cau="rendre">Rendre en totalité</button><button type="button" class="chip-t${caution.decision === "retenir" ? " on" : ""}" data-cau="retenir">Retenir une partie</button></div>`
@@ -1166,6 +1172,7 @@
       box.querySelectorAll("[data-ei]").forEach(b => b.onclick = () => { lire(); const v = items[b.dataset.ei]; v.e = v.e === b.dataset.e ? "" : b.dataset.e; box.querySelectorAll(`[data-ei="${b.dataset.ei}"]`).forEach(x => x.classList.toggle("on", x.dataset.e === v.e)); });
       q('[data-a="toutrien"]').onclick = () => { lire(); it0.forEach(p => { items[p.id].e = ""; }); dessiner(); };
       q('[data-a="toutbon"]').onclick = () => { lire(); it0.forEach(p => { if (!items[p.id].e) items[p.id].e = "bon"; }); dessiner(); };
+      box.querySelectorAll(".e-ph").forEach(l => l.addEventListener("pointerdown", brouillon));
       box.querySelectorAll("[data-ep]").forEach(inp => inp.onchange = async () => {
         const id = inp.dataset.ep, fs = [...inp.files]; inp.value = ""; lire();
         const zone = document.createElement("div"); zone.className = "e-jauge"; (inp.closest(".e-phs") || inp.closest(".e-i")).after(zone); zone.scrollIntoView({ block: "nearest" });
@@ -1178,7 +1185,7 @@
           const ph = await ctx.envoyerPj(fs[k], jauge); if (ph) items[id].ph = (items[id].ph || []).concat(ph.id);
         }
         zone.remove();
-        garder(false); dessiner();
+        garder(false); dessiner(); brouillon();
       });
       box.querySelectorAll("[data-epv]").forEach(b => b.onclick = () => { const x = st.pj.find(y => y.id === b.dataset.epv); if (x) ctx.voirPj(x); });
       box.querySelectorAll("[data-epx]").forEach(b => b.onclick = () => { lire(); const [id, pid] = b.dataset.epx.split("|"); items[id].ph = (items[id].ph || []).filter(x => x !== pid); const k = st.pj.findIndex(x => x.id === pid); if (k >= 0) st.pj.splice(k, 1); garder(false); dessiner(); });
@@ -1196,6 +1203,7 @@
       D.edl = D.edl || {};
       D.edl[sens] = Object.assign({}, E, { items: its, obs, gest: nomG, dem: nomD, mode: m || mode, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
       if (!fait) return;
+      try { localStorage.removeItem(CLE_EDL); } catch {}
       D.cles = Object.assign({}, D.cles);
       if (sens === "entree") { if (!D.cles.remises) D.cles.remises = auj; if (!D.cles.a) D.cles.a = nomD; }
       else {
@@ -1252,7 +1260,11 @@
       const out = [];
       for (const p of it0) for (const id of (items[p.id].ph || [])) {
         const x = st.pj.find(y => y.id === id); if (!x || /heic/i.test(x.type || x.nom)) continue;
-        try { const url = await ctx.urlPj(x), im = new Image(); im.src = url; await im.decode(); out.push({ nom: p.nom, img: im }); } catch {}
+        // Réduite à 800 px pour le document (iPhone : 20 photos en pleine taille faisaient fermer la page, 21/12).
+        try { const url = await ctx.urlPj(x), im = new Image(); im.src = url; await im.decode();
+          const k = Math.min(1, 800 / Math.max(im.naturalWidth || im.width, im.naturalHeight || im.height)), c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round((im.naturalWidth || im.width) * k)); c.height = Math.max(1, Math.round((im.naturalHeight || im.height) * k));
+          c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); im.src = ""; out.push({ nom: p.nom, img: c }); } catch {}
       }
       return out;
     }
@@ -2052,14 +2064,29 @@
   const pjIcone = p => /^image\//.test(p.type || "") || /\.(jpe?g|png|gif|webp|heic)$/i.test(p.nom) ? "🖼️" : /\.pdf$/i.test(p.nom) ? "📄" : /\.(xls|xlsx|ods|csv)$/i.test(p.nom) ? "📊" : "📝";
   const pjTaille = n => !n ? "" : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " Ko" : (n / 1048576).toFixed(1).replace(".", ",") + " Mo";
   const lireBase64 = fichier => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => ko(new Error("Lecture du fichier impossible.")); r.readAsDataURL(fichier); });
-  /* Photo lourde : réduite (2000 px, JPEG) avant l'envoi, pour aller vite même en 4G. */
-  async function preparerPj(f) {
-    if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 1.5 * 1024 * 1024) return { nom: f.name, type: f.type || "", contenu64: await lireBase64(f) };
+  /* Photo lourde : réduite avant l'envoi (1600 px, JPEG), pour aller vite même en 4G.
+   * iPhone (21/12, sixtine : « la photo a fait planter le panneau ou l'appli ») : la mémoire est libérée tout de suite
+   * (adresse de l'image rendue, toile vidée) et une petite vignette (240 px) est faite pour l'affichage : on n'affiche plus
+   * des photos de 12 millions de pixels en miniature, ce qui faisait fermer la page par l'iPhone. Aucun GPS n'est demandé. */
+  async function reduireImage(f, cote, qualite) {
+    const u = URL.createObjectURL(f);
     try {
-      const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(f); });
-      const k = Math.min(1, 2000 / Math.max(img.width, img.height)), c = document.createElement("canvas");
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      return { nom: f.name.replace(/\.[^.]+$/, "") + ".jpg", type: "image/jpeg", contenu64: c.toDataURL("image/jpeg", 0.85).replace(/^data:[^,]*,/, "") };
+      const img = new Image(); img.decoding = "async"; img.src = u;
+      await (img.decode ? img.decode() : new Promise((ok, ko) => { img.onload = ok; img.onerror = ko; }));
+      const fait = c2 => { const k = Math.min(1, c2 / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height)), c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round((img.naturalWidth || img.width) * k)); c.height = Math.max(1, Math.round((img.naturalHeight || img.height) * k));
+        const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); return c; };
+      const c = fait(cote), d = c.toDataURL("image/jpeg", qualite); c.width = c.height = 0;
+      const m = fait(240), mini = m.toDataURL("image/jpeg", .7); m.width = m.height = 0;
+      img.src = ""; return { d, mini };
+    } finally { URL.revokeObjectURL(u); }
+  }
+  async function preparerPj(f) {
+    const image = /^image\/(jpeg|png|webp|heic|heif)$/i.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name);
+    if (!image) return { nom: f.name, type: f.type || "", contenu64: await lireBase64(f) };
+    try {
+      const r = await reduireImage(f, 1600, .82);
+      return { nom: f.name.replace(/\.[^.]+$/, "") + ".jpg", type: "image/jpeg", contenu64: r.d.replace(/^data:[^,]*,/, ""), mini: r.mini };
     } catch { return { nom: f.name, type: f.type, contenu64: await lireBase64(f) }; }
   }
   async function ouvrirPj(r, p) {
@@ -2125,7 +2152,7 @@
     const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || hDef, fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "", demandeur: "", valeur: "", facture: "" };
     st.statut = r ? statutDe(r) : (pre.statut || ((DATA.reglages || {}).defauts || {}).statut || "option");   // nouvelle réservation : étape réglée par la commune (option par défaut)
     st.dos = JSON.parse(JSON.stringify(lireDossier(r)));
-    st.pj = pjListe(r); st.envois = 0; st.apercus = {};
+    st.pj = pjListe(r); st.envois = 0; st.apercus = {}; st.minis = {};
     const orig = { salle: st.salle, debut: st.debut, fin: st.fin }; let valTouche = false;
     if (!st.fin) { const m = Math.min(minutes(st.debut) + dDef, 23 * 60 + 59); st.fin = p2(Math.floor(m / 60)) + ":" + p2(m % 60); }
     const f = fenetre(""), box = f.querySelector(".fen");
@@ -2149,8 +2176,8 @@
         + `<label class="champ" style="margin:0"><span class="petit">Montant facturé (€)</span><input type="text" inputmode="decimal" id="f-fac" value="${esc(st.facture)}"></label></div><div class="petit" id="f-valinfo"></div></div>`
         + `<label class="champ"><span>Note (facultatif)</span><textarea id="f-note" maxlength="1000" rows="2" placeholder="Contact, clés, état des lieux…">${esc(st.note)}</textarea></label>`
         + `<div class="champ" id="f-pjs"><span>Autres pièces jointes</span><div class="pj-l">${st.pj.map((p, i) => { if (pieceDuPj(p.id)) return "";   // rangé dans le dossier (état des lieux, pièce) : visible là-bas, pas ici
-          const mini = st.apercus[p.id] && /^image\//.test(p.type || "");
-          return `<div class="pj">${mini ? `<img class="pj-mini" src="${st.apercus[p.id]}" alt="">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${mini ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}${pieceDuPj(p.id) ? " · " + esc(pieceDuPj(p.id)) : ""}${p.depot === "demandeur" ? " · 📥 déposé par le demandeur" : ""} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`; }).join("")}`
+          const mini = (st.minis || {})[p.id] && /^image\//.test(p.type || "");
+          return `<div class="pj">${mini ? `<img class="pj-mini" src="${st.minis[p.id]}" alt="" loading="lazy">` : ""}<button type="button" class="pj-voir" data-pjv="${i}" title="Voir l'aperçu"><span>${mini ? "" : pjIcone(p) + " "}${esc(p.nom)}</span><small>${esc(pjTaille(p.taille))}${pieceDuPj(p.id) ? " · " + esc(pieceDuPj(p.id)) : ""}${p.depot === "demandeur" ? " · 📥 déposé par le demandeur" : ""} · aperçu</small></button><button type="button" class="pj-x" data-pjx="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`; }).join("")}`
         + (st.pj.some(p => pieceDuPj(p.id)) ? `<p class="petit">${st.pj.filter(p => pieceDuPj(p.id)).length} document(s) rangé(s) dans le dossier ci-dessus (états des lieux, photos, pièces).</p>` : "")
         + (st.envois ? `<div class="pj envoi"><span>⏳ Envoi de ${st.envois} fichier${st.envois > 1 ? "s" : ""}…</span></div>` : "") + `</div>`
         + (st.pj.length < PJ_NB ? `<label class="btn pj-aj">📎 Ajouter une pièce jointe<input type="file" id="f-pj" multiple accept="${PJ_ACCEPT}" hidden></label><small class="pj-aide">Photo, PDF, Word, Excel… 8 Mo au plus par fichier. Visible seulement par les gestionnaires.</small>` : "") + `</div>`
@@ -2209,6 +2236,7 @@
         const d = await preparerPj(fi);
         if (d.contenu64.length * 3 / 4 > PJ_MAX) throw new Error("« " + fi.name + " » est trop lourd : 8 Mo au plus.");
         const blob = d.nom === fi.name ? fi : await (await fetch("data:" + d.type + ";base64," + d.contenu64)).blob();
+        const mini = d.mini; delete d.mini;
         try { const j = await api("pj-ajouter", d, progres && (x => progres(x, "envoi"))); pj = j.pj;
           // Dossier Drive de la commune : noté dans ses réglages la première fois (ouverture et partage depuis ⚙️ Paramètres).
           { const dv = (DATA.reglages || {}).drive || {}; if (j.dossier && j.dossier !== dv.dossier && gestion()) api("reglages-dossier", { drive: { dossier: j.dossier }, pieces: piecesListe() }).then(k => { DATA.reglages = Object.assign({}, DATA.reglages, { drive: Object.assign({}, dv, k.drive || { dossier: j.dossier }) }); }).catch(() => {}); }
@@ -2219,7 +2247,7 @@
           pj = { id: "loc-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nom: d.nom, type: d.type, taille: blob.size, local: true };
           st.locaux = st.locaux || {}; st.locaux[pj.id] = blob; msg = "Hors ligne : « " + d.nom + " » est gardé sur l'appareil."; HORS_LIGNE = true; marquerReseau();
         }
-        st.apercus[pj.id] = URL.createObjectURL(blob); st.pj.push(pj);
+        st.apercus[pj.id] = URL.createObjectURL(blob); if (mini) (st.minis = st.minis || {})[pj.id] = mini; st.pj.push(pj);
       } catch (er) { msg = er.message; }
       if (!progres0) jaugeFlot(null);
       st.envois--; lireF(); dessiner(); if (msg) dire(esc(msg), pj ? "" : "err");
