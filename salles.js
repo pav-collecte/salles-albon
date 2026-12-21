@@ -1516,8 +1516,8 @@
   /* Types de convention (21/12, conventions papier) : choisis d'office selon le demandeur (type de contact, gratuit ou payant, adresse dans la commune),
      et cochables à la main dans la convention. Un article du modèle peut être réservé à certains types ou à certaines salles. */
   const CAS_CONV = [["asso-gratuit", "Association de la commune, gratuit", "à titre gratuit par une association de la commune"], ["asso-payant", "Association de la commune, payant", "à titre payant par une association de la commune"],
-    ["asso-ext", "Association extérieure", "à une association extérieure à la commune"], ["part-hab", "Particulier habitant la commune", "à un particulier habitant la commune"],
-    ["part-ext", "Particulier extérieur", "à un particulier extérieur à la commune"], ["autre", "Autre (entreprise, école…)", ""]];
+    ["asso-ext", "Association extérieure", "par une association extérieure à la commune"], ["part-hab", "Particulier habitant la commune", "par un particulier de la commune"],
+    ["part-ext", "Particulier extérieur", "par un particulier extérieur à la commune"], ["autre", "Autre (entreprise, école…)", ""]];
   function casAuto(fi, facture) {
     const t = fi ? fi.type : "autre", ad = nomCle((fi && fi.adresse) || ""), nc = nomCle(nomCommune()), cp = String((CONF.commune || {}).cp || ""), hab = !ad || (nc && ad.includes(nc)) || (cp && ad.includes(cp));
     if (t === "association") return !hab ? "asso-ext" : facture > 0 ? "asso-payant" : "asso-gratuit";
