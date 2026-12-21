@@ -1542,7 +1542,13 @@
       articles: Array.isArray(o.articles) && o.articles.length ? o.articles : M.articles, final: saisi(o.final) ? o.final : M.final, bordereau: o.bordereau || M.bordereau || {} };
   }
   // Mots entre accolades remplacés par la réservation ; ce qui manque reste en pointillés (à compléter à la main sur papier).
-  const remplirConv = (t, v) => String(t || "").replace(/\{([a-z_]+)\}/g, (m, k) => CONV_MOTS.includes(k) ? (saisi(v[k]) ? String(v[k]) : "…………………") : m);
+  /* Champs à compléter (22/12) : {champ:Libellé} dans le modèle devient une case à remplir avant la signature (date et heure d'un rendez-vous…) ;
+     vide, il reste en pointillés pour être complété à la main sur papier. « date » ou « heure » dans le libellé donnent un sélecteur de date ou d'heure. */
+  const CHAMP_RE = /\{champ:([^{}]{1,60})\}/g;
+  const champsDe = textes => [...new Set(textes.join("\n").match(CHAMP_RE) || [])].map(m => m.slice(7, -1).trim()).filter(Boolean);
+  const valeurChamp = (lb, x) => { if (!saisi(x)) return ""; if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return fr(deIso(x), { weekday: "long", day: "numeric", month: "long", year: "numeric" }); if (/^\d{2}:\d{2}$/.test(x)) return x.replace(":", " h "); return String(x); };
+  const remplirConv = (t, v) => String(t || "").replace(CHAMP_RE, (m, lb) => valeurChamp(lb, ((v.champs || {})[lb.trim()]) || "") || "…………………")
+    .replace(/\{([a-z_]+)\}/g, (m, k) => CONV_MOTS.includes(k) ? (saisi(v[k]) ? String(v[k]) : "…………………") : m);
   const titreDoc = sn => sn === "conv" ? convConf().titre.replace(/\s*«?\s*\{[a-z_]+\}\s*»?/g, " ").replace(/\s+/g, " ").trim() : SENS_EDL[sn];
   /* Bordereau d'envoi (21/12, document papier) : documents joints, pièces à retourner avec leurs dates, contact du responsable des salles ;
      puis l'attestation sur l'honneur (règlement lu), pré-remplie, à signer. Signé par une fonction, jamais par un nom de personne. */
@@ -1641,6 +1647,7 @@
     const { st } = ctx; setTimeout(() => { CONV_MODE_INIT = ""; }, 0); const D = st.dos, C = Object.assign({}, D.conv), conf = convConf(), fi = ctx.fiche, auj = iso(new Date());
     const facture0 = num((ctx.vars() || {}).tarifNb), casUtile = conf.articles.some(a => Array.isArray(a.cas) && a.cas.length) || /\{cas\}/.test(conf.titre);
     let cas = C.cas || casAuto(fi, facture0);
+    let champs = Object.assign({}, C.champs);
     let mode = CONV_MODE_INIT || C.mode || "ecran", part = C.part || "", nomG = C.gest || "", nomD = C.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, C.sign);
     let envA = (C.envoi || C.aSigner || {}).a || (fi && fi.email) || ((D.demande || {}).email) || "";
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
@@ -1651,11 +1658,12 @@
     const court = "Convention";
     function lire() {
       const p = q("#c-part"); if (p) part = p.value.trim().slice(0, 3000);
+      box.querySelectorAll("[data-ch]").forEach(x => { champs[x.dataset.ch] = x.value.trim().slice(0, 120); });
       const g = q("#c-nomg"); if (g) nomG = g.value.trim().slice(0, 60); const dd = q("#c-nomd"); if (dd) nomD = dd.value.trim().slice(0, 60);
       if (sigG && q("#c-sg") && sigG.touche()) sigs.g = sigG.compacte() || ""; if (sigD && q("#c-sd") && sigD.touche()) sigs.d = sigD.compacte() || "";
     }
     const donnees = (papier, imgs) => { const v = Object.assign({}, ctx.vars(), { aujourdhui: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) });
-      v.cas = (CAS_CONV.find(x => x[0] === cas) || [])[2] || "";
+      v.cas = (CAS_CONV.find(x => x[0] === cas) || [])[2] || ""; v.champs = papier && !Object.values(champs).some(saisi) ? {} : champs;
       const tA = conf.articles.find(a => estTitre(a) && pourCas(a, cas, st.salle));
       return { papier, logo, cachet, court, commune: "Commune de " + nomCommune(), titre: remplirConv(tA ? tA.texte : conf.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
         // Options retenues : toujours visibles en tête, sauf si le modèle de la commune les cite déjà ({options}).
@@ -1671,6 +1679,8 @@
         + (casUtile ? `<div class="champ"><span>Type de convention${C.cas ? "" : " (choisi d'après le demandeur : vérifiez)"}</span><div class="rg-t">${CAS_CONV.map(x => `<button type="button" class="chip-t${cas === x[0] ? " on" : ""}" data-cas="${x[0]}">${esc(x[1])}</button>`).join("")}</div></div>` : "")
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran" title="Les deux parties signent sur cet appareil, ensemble">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "commune" ? " on" : ""}" data-mode="commune" title="La commune signe ici, puis la convention part par e-mail au demandeur, qui la signe et la renvoie">✍️ Signée par la commune, puis envoyée</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
         + `<div class="e-mode"><button type="button" class="lien" data-a="vierge" title="Convention pré-remplie avec la réservation, sans signature, à signer à la main">🖨️ Document vierge (à signer à la main)</button></div>`
+        + (() => { const ap = conf.articles.filter(a => pourCas(a, cas, st.salle)), lbs = champsDe([conf.parties, conf.final].concat(ap.map(a => a.titre + " " + a.texte)));
+            return lbs.length ? `<div class="explic"><b>À compléter avant la signature</b><p class="petit">Laissés vides, ces champs restent en pointillés pour être remplis à la main sur papier.</p><div class="ch-champs">${lbs.map(lb => `<label class="champ"><span>${esc(lb)}</span><input type="${/date/i.test(lb) && !/heure/i.test(lb) ? "date" : /heure/i.test(lb) && !/date/i.test(lb) ? "time" : "text"}" data-ch="${esc(lb)}" value="${esc(champs[lb] || "")}" maxlength="120"></label>`).join("")}</div></div>` : ""; })()
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
         + (mode === "commune" ? `<div class="explic"><b>Signature en deux temps</b><p>1. Vous signez ici pour la commune. 2. La convention, signée par la commune, part par e-mail au demandeur en PDF : il la signe à son tour et la renvoie (par son lien de dépôt des pièces ou par e-mail). 3. Joignez la convention signée par les deux parties dès son retour : la pièce est cochée.</p></div>`
             + `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
@@ -1688,6 +1698,7 @@
       const apd = q(".c-apd"), majAp = () => { if (apd.open) q("#c-ap").innerHTML = vignettes(pagesConv(donnees(mode === "papier"))); };
       apd.addEventListener("toggle", () => { apOuvert = apd.open; if (apd.open) { lire(); majAp(); } }); majAp();
       let tm = 0; q("#c-part").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { lire(); majAp(); }, 500); });
+      box.querySelectorAll("[data-ch]").forEach(x => x.addEventListener("change", () => { lire(); majAp(); }));
       if (mode === "ecran") { sigG = zoneSignature(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
       if (mode === "commune") { sigG = zoneSignature(q("#c-sg")); sigD = null; if (sigs.g) sigG.charger(sigs.g); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
@@ -1709,7 +1720,7 @@
         apercu(null, res); };
     }
     function garder(fait, m) {
-      D.conv = Object.assign({}, C, { part, gest: nomG, dem: nomD, mode: m || mode, cas: casUtile ? cas : undefined, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
+      D.conv = Object.assign({}, C, { part, champs: Object.values(champs).some(saisi) ? champs : undefined, gest: nomG, dem: nomD, mode: m || mode, cas: casUtile ? cas : undefined, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
       if (!D.conv.sign) delete D.conv.sign; if (!D.conv.part) delete D.conv.part;
       if (fait && ctx.pieceId) { D.pieces = D.pieces || {}; D.pieces[ctx.pieceId] = Object.assign({}, D.pieces[ctx.pieceId], { recu: auj, pj: C.pj }); }
     }
@@ -1834,7 +1845,7 @@
     }
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📄 Modèle de convention</h2><p class="sous">Adaptez le texte à la convention de votre mairie. Il sert pour chaque réservation : pré-rempli, signé sur l'écran ou sur papier, rangé dans le dossier. Le logo est celui de l'état des lieux.</p>`
-        + `<p class="petit">Mots remplacés automatiquement : ${CONV_MOTS.map(m => `<b>{${m}}</b>`).join(", ")}. Ce qui n'est pas connu reste en pointillés, à compléter à la main. Un article intitulé <b>Titre du document</b>, coché pour une salle, remplace le titre pour cette salle.</p>`
+        + `<p class="petit">Mots remplacés automatiquement : ${CONV_MOTS.map(m => `<b>{${m}}</b>`).join(", ")}. Ce qui n'est pas connu reste en pointillés, à compléter à la main. Un article intitulé <b>Titre du document</b>, coché pour une salle, remplace le titre pour cette salle. <b>{champ:Libellé}</b> crée une case à remplir avant la signature (ex. {champ:Date de l'état des lieux avant}, {champ:Heure de l'état des lieux avant}).</p>`
         + `<div class="explic"><b>Voir la convention de</b><div class="rg-t"><button type="button" class="chip-t${!voirS ? " on" : ""}" data-vs="">Toutes les salles</button>${DATA.salles.map(x => `<button type="button" class="chip-t${voirS === x.id ? " on" : ""}" data-vs="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>`
           + `<div class="rg-t"><button type="button" class="chip-t${!voirC ? " on" : ""}" data-vc="">Tous les types</button>${CAS_CONV.map(x => `<button type="button" class="chip-t${voirC === x[0] ? " on" : ""}" data-vc="${x[0]}">${esc(x[1])}</button>`).join("")}</div>`
           + `<div class="e-mode"><button type="button" class="btn" data-a="apercu">👁️ Aperçu du document</button>${voirS || voirC ? `<span class="petit" style="align-self:center">${l.filter(visible).length} articles sur ${l.length} affichés</span>` : ""}</div></div>`
