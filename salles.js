@@ -2191,6 +2191,21 @@
       f.querySelector("[data-x]").onclick = f.fermer; return;
     }
     if (!gestion()) return;
+    // ⛔ Journée fermée : petite fenêtre, sans le formulaire de réservation (21/12, sixtine : « bloquer et enlever le blocage simplement »).
+    if (r && bloque(r)) {
+      const s0 = salle(r.salle), jt = maj(fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
+      const f = fenetre(`<h2>⛔ Salle fermée</h2><p class="sous">${pic(s0)} ${esc(s0.nom)} · ${esc(jt)}</p>${r.objet ? `<p>${esc(r.objet)}</p>` : ""}`
+        + `<p class="petit">Personne ne peut réserver cette salle ce jour-là.</p><div class="msg"></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="rouvrir">🔓 Rouvrir la salle ce jour-là</button></div>`);
+      const m = f.querySelector(".msg");
+      f.querySelector('[data-a="x"]').onclick = f.fermer;
+      f.querySelector('[data-a="rouvrir"]').onclick = async e => {
+        const b = e.currentTarget; b.disabled = true; m.className = "msg"; m.textContent = "Réouverture…";
+        try { await api("supprimer", { id: r.id }); DATA.reservations = DATA.reservations.filter(x => x.id !== r.id); f.fermer(); rendre(); toast(s0.nom + " rouverte le " + fr(deIso(r.date), { day: "numeric", month: "long" }) + "."); }
+        catch (x) { b.disabled = false; m.className = "msg err"; m.textContent = x.reseau ? "Pas de réseau : réessayez dans un instant." : x.message; }
+      };
+      return;
+    }
     const nv = !r;
     const hDef = /^\d{2}:\d{2}$/.test(P("heure_debut") || "") ? P("heure_debut") : "18:00", dDef = Number(P("duree_min")) || 120;   // réglages de la commune
     const st = r ? Object.assign({}, r) : { id: "", salle: pre.salle || (DATA.salles.find(s => !MASQUE.has(s.id)) || DATA.salles[0] || {}).id, date: pre.date || iso(REF), debut: pre.debut || hDef, fin: "", qui: "", objet: "", repetition: "aucune", repetition_fin: "", option: "non", note: "", demandeur: "", valeur: "", facture: "" };
@@ -2529,13 +2544,11 @@
         }
       dernierConflit = ""; dire(""); return true;
     }
-    /* ⛔ Journée fermée (ménage, préparation) : en deux appuis, la salle et la date choisies dans le formulaire. */
-    let confFerme = false;
+    /* ⛔ Journée fermée (ménage, préparation) : un seul appui, la salle et la date choisies dans le formulaire, sans nom à saisir. */
     async function fermerJour() {
       lireF();
       const b = q('[data-a="fermer-jour"]');
       if (!st.date) { dire(`<div class="conflit">Choisissez d'abord la date.</div>`); return; }
-      if (!confFerme) { confFerme = true; b.textContent = `⛔ Confirmer : fermer ${salle(st.salle).nom} le ${fr(deIso(st.date), { weekday: "long", day: "numeric", month: "long" })}`; return; }
       b.disabled = true; dire("Fermeture…");
       const blk = { id: "", salle: st.salle, date: st.date, debut: "00:00", fin: "23:59", qui: FERMEE, objet: (q("#f-obj") && q("#f-obj").value.trim()) || "Ménage / préparation",
         repetition: "aucune", repetition_fin: "", option: "non", note: "", demandeur: "", statut: "confirmee", valeur: "0", facture: "0", dossier: {} };
@@ -2543,7 +2556,7 @@
         const j = await api("reserver", { reservation: blk });
         DATA.reservations.push(j.reservation); majTout(j.reservation); f.fermer(); REF = deIso(st.date); rendre();
         toast(salle(st.salle).nom + " fermée le " + fr(deIso(st.date), { day: "numeric", month: "long" }) + ".");
-      } catch (e) { b.disabled = false; confFerme = false; b.textContent = "⛔ Fermer cette salle toute la journée"; if (e.conflit) alerteSon();
+      } catch (e) { b.disabled = false; if (e.conflit) alerteSon();
         dire(`<div class="conflit">${esc(e.reseau ? "Pas de réseau : réessayez dans un instant." : e.message)}</div>`); }
     }
     async function enregistrer(envoi, rester) {
