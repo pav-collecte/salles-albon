@@ -1526,6 +1526,8 @@
     if (t === "particulier") return hab ? "part-hab" : "part-ext";
     return "autre";
   }
+  // Titre propre à une salle (21/12) : un article intitulé « Titre du document », réservé à cette salle, remplace le titre commun (il n'est pas imprimé comme article).
+  const TITRE_ART = /^titre du document$/i, estTitre = a => TITRE_ART.test(String((a && a.titre) || "").trim());
   const pourCas = (a, cas, salleId) => (!Array.isArray(a.cas) || !a.cas.length || a.cas.includes(cas)) && (!Array.isArray(a.salles) || !a.salles.length || a.salles.includes(salleId));
   // Modèle de départ : celui de la console s'il existe, sinon celui de l'appli.
   const convModele = () => { const m = MODELES().convention; return m && saisi(m.titre) && Array.isArray(m.articles) && m.articles.length ? Object.assign({}, CONV_DEFAUT, m) : CONV_DEFAUT; };
@@ -1650,10 +1652,11 @@
     }
     const donnees = (papier, imgs) => { const v = Object.assign({}, ctx.vars(), { aujourdhui: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) });
       v.cas = (CAS_CONV.find(x => x[0] === cas) || [])[2] || "";
-      return { papier, logo, cachet, court, commune: "Commune de " + nomCommune(), titre: remplirConv(conf.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
+      const tA = conf.articles.find(a => estTitre(a) && pourCas(a, cas, st.salle));
+      return { papier, logo, cachet, court, commune: "Commune de " + nomCommune(), titre: remplirConv(tA ? tA.texte : conf.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
         // Options retenues : toujours visibles en tête, sauf si le modèle de la commune les cite déjà ({options}).
         options: v.options && v.options !== "aucune" && !JSON.stringify(conf).includes("{options}") ? v.options : "",
-        parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: remplirConv(conf.final, v),
+        parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => !estTitre(a) && pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: remplirConv(conf.final, v),
         gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } }; };
     const vignettes = pages => `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page de la convention">`).join("")}</div>`;
     const nomFichier = quoi => "Convention " + quoi + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
@@ -1794,14 +1797,14 @@
       const v = { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: "samedi 14 mars 2027", debut: "18:00", fin: "23:59", horaires: "18:00 – 23:59", objet: "Anniversaire",
         demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "", telephone: "", email: "", tarif: "250,00 €", acompte: "75,00 €", solde: "175,00 €", options: "aucune", caution: "", reglement: texteReglement(),
         cas: (CAS_CONV.find(x => x[0] === cas) || [])[2] || "", aujourdhui: "____ / ____ / ________" };
-      const pages = pagesConv({ papier: true, logo: await logoEdl(), cachet: await cachetMairie(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv(t.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "",
-        parties: remplirConv(t.parties, v), articles: l.filter(a => pourCas(a, cas, sa.id)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: "", final: remplirConv(t.final, v), gest: {}, dem: {} });
+      const pages = pagesConv({ papier: true, logo: await logoEdl(), cachet: await cachetMairie(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv((l.find(a => estTitre(a) && pourCas(a, cas, sa.id)) || { texte: t.titre }).texte, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "",
+        parties: remplirConv(t.parties, v), articles: l.filter(a => !estTitre(a) && pourCas(a, cas, sa.id)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: "", final: remplirConv(t.final, v), gest: {}, dem: {} });
       const g = fenetre(`<h2>👁️ ${esc(sa.nom)} · ${esc((CAS_CONV.find(x => x[0] === cas) || [])[1] || "")}</h2><p class="sous">Exemple avec une réservation fictive (enregistrez d'abord pour garder vos modifications).</p><div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join("")}</div><div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
       g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer;
     }
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📄 Modèle de convention</h2><p class="sous">Adaptez le texte à la convention de votre mairie. Il sert pour chaque réservation : pré-rempli, signé sur l'écran ou sur papier, rangé dans le dossier. Le logo est celui de l'état des lieux.</p>`
-        + `<p class="petit">Mots remplacés automatiquement : ${CONV_MOTS.map(m => `<b>{${m}}</b>`).join(", ")}. Ce qui n'est pas connu reste en pointillés, à compléter à la main.</p>`
+        + `<p class="petit">Mots remplacés automatiquement : ${CONV_MOTS.map(m => `<b>{${m}}</b>`).join(", ")}. Ce qui n'est pas connu reste en pointillés, à compléter à la main. Un article intitulé <b>Titre du document</b>, coché pour une salle, remplace le titre pour cette salle.</p>`
         + `<div class="explic"><b>Voir la convention de</b><div class="rg-t"><button type="button" class="chip-t${!voirS ? " on" : ""}" data-vs="">Toutes les salles</button>${DATA.salles.map(x => `<button type="button" class="chip-t${voirS === x.id ? " on" : ""}" data-vs="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>`
           + `<div class="rg-t"><button type="button" class="chip-t${!voirC ? " on" : ""}" data-vc="">Tous les types</button>${CAS_CONV.map(x => `<button type="button" class="chip-t${voirC === x[0] ? " on" : ""}" data-vc="${x[0]}">${esc(x[1])}</button>`).join("")}</div>`
           + `<div class="e-mode"><button type="button" class="btn" data-a="apercu">👁️ Aperçu du document</button>${voirS || voirC ? `<span class="petit" style="align-self:center">${l.filter(visible).length} articles sur ${l.length} affichés</span>` : ""}</div></div>`
