@@ -191,7 +191,7 @@ a { color: var(--brand); font-weight: 600; }
     h += `<div class="carte"><h2><i>1</i>La salle</h2><div class="salles">${I.salles.map(x => `<button type="button" class="sa${x.id === choix.salle ? " on" : ""}" data-salle="${esc(x.id)}" aria-pressed="${x.id === choix.salle}">`
       + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
       + `<span><b>${esc(x.nom)}</b><small>${[x.capacite ? x.capacite + (/\d$/.test(x.capacite) ? " personnes" : "") : "", x.lieu].filter(Boolean).map(esc).join(" · ")}</small>`
-      + `${PRIX && (euros(x.tarif_journee) || euros(x.tarif_heure)) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " / journée" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`
+      + `${PRIX && (euros(x.tarif_journee) || euros(x.tarif_heure)) ? `<small>${[euros(x.tarif_heure) ? euros(x.tarif_heure) + " / heure" : "", euros(x.tarif_journee) ? euros(x.tarif_journee) + " (forfait)" : ""].filter(Boolean).join(" · ")}</small>` : ""}</span></button>`
       + (x.id === choix.salle && !vueAutre ? detailSalle(x) : "")).join("")}`
       + AUTRES.map(x => `<button type="button" class="sa off${x.id === vueAutre ? " on" : ""}" data-autre="${esc(x.id)}" aria-disabled="true">`
         + (x.photo ? `<img src="${esc(x.photo)}" alt="" loading="lazy">` : `<div class="pas-photo" aria-hidden="true">🏛️</div>`)
