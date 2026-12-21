@@ -1215,14 +1215,14 @@
     }
     const degats = () => it0.filter(p => items[p.id].e === "mauvais" || ((items[p.id].o || "") && items[p.id].o !== (p.avant || "") && items[p.id].e && items[p.id].e !== "bon")).map(p => p.nom + (items[p.id].o ? " : " + items[p.id].o : ""));
     const avecConstat = () => sens === "sortie" && (q("#e-constat") ? q("#e-constat").checked : (constat || degats().length > 0 || (caution.decision === "retenir" && num(caution.retenue))));
-    const donnees = (papier, imgs) => ({
+    const donnees = (papier, imgs, vierge) => ({
       constat: avecConstat() ? { location: jourTxt, degats: degats().concat(caution.motif ? ["Motif de la retenue : " + caution.motif] : []), cout: caution.decision === "retenir" && num(caution.retenue) ? euros(caution.retenue) : "", par: papier ? "" : nomG,
         le: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) } : null,
       rub: RUB,
       sens, papier, commune: "Commune de " + nomCommune(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin,
       demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "", intro: conf.intro, mention: sens === "entree" ? conf.mention : conf.mention_sortie, photos: imgs && imgs.photos, logo: imgs && imgs.logo,
-      items: tous.map(p => { if (p.rub) return { rub: true, nom: p.nom }; const v = items[p.id], en = (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, nph: (v.ph || []).filter(id => st.pj.some(x => x.id === id)).length, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
-      obs, faitLe: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
+      items: tous.map(p => { if (p.rub) return { rub: true, nom: p.nom }; const v = vierge ? { e: "", n: p.prevu || "", o: p.avant || "", ph: [] } : items[p.id], en = vierge ? {} : (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, nph: (v.ph || []).filter(id => st.pj.some(x => x.id === id)).length, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
+      obs: vierge ? "" : obs, faitLe: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
       caution: sens === "sortie" && num(c.montant) ? (caution.decision === "retenir" && num(caution.retenue) ? "Caution de " + euros(c.montant) + " : " + euros(caution.retenue) + " retenus" + (caution.motif ? " (" + caution.motif + ")" : "") + ", le reste rendu." : "Caution de " + euros(c.montant) + " : rendue en totalité.") : "",
       gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d },
     });
@@ -1236,6 +1236,7 @@
               + `</div>`; };
       const haut = `<h2>${SENS_EDL[sens]}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${E.fait ? ` · <b>fait le ${esc(fr(deIso(E.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signé sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
+        + `<div class="e-mode"><button type="button" class="lien" data-a="vierge" title="Formulaire à remplir à la main : cases vides, matériel prévu et défauts déjà connus">🖨️ Document vierge</button></div>`
         + (mode === "papier" ? `<p class="petit">Imprimez l'état des lieux pré-rempli (vous pouvez d'abord cocher ci-dessous ce que vous savez déjà), faites-le signer, puis joignez la photo ou le scan : il est rangé dans le dossier.</p>` : "")
         + `<div class="e-mode"><button type="button" class="btn" data-a="toutbon" title="Met « Bon » sur tous les points pas encore remplis">✓ Tout en bon</button><button type="button" class="btn" data-a="toutrien" title="Enlève l'état choisi sur tous les points (nombres, observations et photos restent)">✕ Tout décocher</button>${sens === "sortie" ? `<span class="petit" style="align-self:center">Les états et nombres repartent de l'entrée.</span>` : ""}</div>`
         + (RUB ? `<p class="petit">Tout est noté « Bon » (RAS) avec le matériel prévu et les défauts déjà connus. Ouvrez une pièce seulement pour signaler un problème : état, nombre, remarque ou photo.</p>` : "")
@@ -1279,6 +1280,7 @@
       box.querySelectorAll("[data-epx]").forEach(b => b.onclick = () => { lire(); const [id, pid] = b.dataset.epx.split("|"); items[id].ph = (items[id].ph || []).filter(x => x !== pid); const k = st.pj.findIndex(x => x.id === pid); if (k >= 0) st.pj.splice(k, 1); garder(false); dessiner(); });
       box.querySelectorAll("[data-cau]").forEach(b => b.onclick = () => { lire(); caution.decision = b.dataset.cau; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
+      q('[data-a="vierge"]').onclick = async () => { lire(); dire2("⏳ Préparation…"); const dn = donnees(true, { logo: await logoEdl() }, true); dn.caution = ""; dn.constat = null; imprimerPages(pagesEdl(dn)); dire2(""); };
       // Imprimer (21/12) : sur papier, le document pré-rempli à signer ; signé sur l'écran, ce qui est à l'écran, signatures comprises.
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…");
         const ecran = mode === "ecran", sig = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
@@ -1650,6 +1652,7 @@
         + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (⚙️ Paramètres › Modèle de convention). Ce qui manque reste en pointillés.</p>`
         + (casUtile ? `<div class="champ"><span>Type de convention${C.cas ? "" : " (choisi d'après le demandeur : vérifiez)"}</span><div class="rg-t">${CAS_CONV.map(x => `<button type="button" class="chip-t${cas === x[0] ? " on" : ""}" data-cas="${x[0]}">${esc(x[1])}</button>`).join("")}</div></div>` : "")
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran" title="Les deux parties signent sur cet appareil, ensemble">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "commune" ? " on" : ""}" data-mode="commune" title="La commune signe ici, puis la convention part par e-mail au demandeur, qui la signe et la renvoie">✍️ Signée par la commune, puis envoyée</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
+        + `<div class="e-mode"><button type="button" class="lien" data-a="vierge" title="Convention pré-remplie avec la réservation, sans signature, à signer à la main">🖨️ Document vierge (à signer à la main)</button></div>`
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
         + (mode === "commune" ? `<div class="explic"><b>Signature en deux temps</b><p>1. Vous signez ici pour la commune. 2. La convention, signée par la commune, part par e-mail au demandeur en PDF : il la signe à son tour et la renvoie (par son lien de dépôt des pièces ou par e-mail). 3. Joignez la convention signée par les deux parties dès son retour : la pièce est cochée.</p></div>`
             + `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
@@ -1672,6 +1675,7 @@
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-cas]").forEach(b => b.onclick = () => { lire(); cas = b.dataset.cas; C.cas = cas; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
+      q('[data-a="vierge"]').onclick = () => { lire(); imprimerPages(pagesConv(donnees(true))); };
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire();
         if (mode === "papier") return imprimerPages(pagesConv(donnees(true)));
         const sig = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
