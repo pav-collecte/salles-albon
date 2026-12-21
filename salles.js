@@ -1865,7 +1865,7 @@
         const sa = salleParNom(p.salle), cas = CAS_CONV.some(x => x[0] === p.cas) ? p.cas : "", arts = (Array.isArray(p.articles) ? p.articles : []).filter(a => a && (a.titre || a.texte));
         const pour = o => Object.assign(o, sa ? { salles: [sa.id] } : {}, cas ? { cas: [cas] } : {});
         if (p.titre && (sa || cas)) l.push(pour({ titre: "Titre du document", texte: String(p.titre).slice(0, 300) }));
-        arts.forEach(a => l.push(pour({ titre: String(a.titre || "").slice(0, 120), texte: String(a.texte || "").slice(0, 3000) })));
+        arts.forEach(a => l.push(pour({ titre: String(a.titre || "").replace(/\s*:\s*$/, "").slice(0, 120), texte: String(a.texte || "").slice(0, 3000) })));
         if (!sa && !cas && p.titre) t.titre = String(p.titre).slice(0, 150);
         voirS = sa ? sa.id : ""; voirC = cas;
         dessiner("✅ " + arts.length + " rubriques lues" + (sa ? " pour « " + sa.nom + " »" : "") + (cas ? " (" + (CAS_CONV.find(x => x[0] === cas) || [])[1] + ")" : "") + ", ajoutées en bas du modèle. Relisez-les, vérifiez « Pour : … » et retirez les anciens articles qui font doublon, puis enregistrez." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
