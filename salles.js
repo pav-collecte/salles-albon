@@ -1775,12 +1775,28 @@
     const lireR = () => { ["titre", "parties", "final"].forEach(k => { const e = q("#cv-" + k); if (e) t[k] = e.value.trim(); }); BD.forEach(([k]) => { const e = q("#bd-" + k); if (e) bd[k] = e.value.trim(); });
       box.querySelectorAll("[data-at]").forEach(e => { l[+e.dataset.at].titre = e.value.trim(); }); box.querySelectorAll("[data-ax]").forEach(e => { l[+e.dataset.ax].texte = e.value.trim(); }); };
     const grandir = ta => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; };
+    // « Voir la convention de » (21/12) : n'affiche que les articles d'une salle et d'un type de demandeur, avec l'aperçu du document.
+    let voirS = "", voirC = "";
+    const visible = a => (!voirS || pourCas(Object.assign({}, a, { cas: [] }), "", voirS)) && (!voirC || !Array.isArray(a.cas) || !a.cas.length || a.cas.includes(voirC));
+    async function apercuModele() {
+      lireR(); const sa = DATA.salles.find(x => x.id === voirS) || DATA.salles[0] || { nom: "Salle", capacite: "" }, cas = voirC || "part-hab";
+      const v = { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: "samedi 14 mars 2027", debut: "18:00", fin: "23:59", horaires: "18:00 – 23:59", objet: "Anniversaire",
+        demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "", telephone: "", email: "", tarif: "250,00 €", acompte: "75,00 €", solde: "175,00 €", options: "aucune", caution: "", reglement: texteReglement(),
+        cas: (CAS_CONV.find(x => x[0] === cas) || [])[2] || "", aujourdhui: "____ / ____ / ________" };
+      const pages = pagesConv({ papier: true, logo: await logoEdl(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv(t.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "",
+        parties: remplirConv(t.parties, v), articles: l.filter(a => pourCas(a, cas, sa.id)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: "", final: remplirConv(t.final, v), gest: {}, dem: {} });
+      const g = fenetre(`<h2>👁️ ${esc(sa.nom)} · ${esc((CAS_CONV.find(x => x[0] === cas) || [])[1] || "")}</h2><p class="sous">Exemple avec une réservation fictive (enregistrez d'abord pour garder vos modifications).</p><div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join("")}</div><div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
+      g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer;
+    }
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📄 Modèle de convention</h2><p class="sous">Adaptez le texte à la convention de votre mairie. Il sert pour chaque réservation : pré-rempli, signé sur l'écran ou sur papier, rangé dans le dossier. Le logo est celui de l'état des lieux.</p>`
         + `<p class="petit">Mots remplacés automatiquement : ${CONV_MOTS.map(m => `<b>{${m}}</b>`).join(", ")}. Ce qui n'est pas connu reste en pointillés, à compléter à la main.</p>`
+        + `<div class="explic"><b>Voir la convention de</b><div class="rg-t"><button type="button" class="chip-t${!voirS ? " on" : ""}" data-vs="">Toutes les salles</button>${DATA.salles.map(x => `<button type="button" class="chip-t${voirS === x.id ? " on" : ""}" data-vs="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>`
+          + `<div class="rg-t"><button type="button" class="chip-t${!voirC ? " on" : ""}" data-vc="">Tous les types</button>${CAS_CONV.map(x => `<button type="button" class="chip-t${voirC === x[0] ? " on" : ""}" data-vc="${x[0]}">${esc(x[1])}</button>`).join("")}</div>`
+          + `<div class="e-mode"><button type="button" class="btn" data-a="apercu">👁️ Aperçu du document</button>${voirS || voirC ? `<span class="petit" style="align-self:center">${l.filter(visible).length} articles sur ${l.length} affichés</span>` : ""}</div></div>`
         + `<label class="champ"><span>Titre</span><input type="text" id="cv-titre" maxlength="150" value="${esc(t.titre)}"></label>`
         + `<label class="champ"><span>Les parties (en tête)</span><textarea id="cv-parties" maxlength="2000" rows="3">${esc(t.parties)}</textarea></label>`
-        + l.map((a, i) => `<div class="cv-a"><div class="rg-l"><b>Article ${i + 1}</b><input type="text" data-at="${i}" value="${esc(a.titre)}" maxlength="120" placeholder="Titre de l'article">`
+        + l.map((a, i) => `<div class="cv-a"${visible(a) ? "" : " hidden"}><div class="rg-l"><b>Article ${i + 1}</b><input type="text" data-at="${i}" value="${esc(a.titre)}" maxlength="120" placeholder="Titre de l'article">`
             + `<button type="button" class="pj-x" data-am="${i}|-1" aria-label="Monter"${i ? "" : " disabled"}>↑</button><button type="button" class="pj-x" data-am="${i}|1" aria-label="Descendre"${i < l.length - 1 ? "" : " disabled"}>↓</button><button type="button" class="pj-x" data-ad="${i}" aria-label="Supprimer l'article">✕</button></div>`
             + `<textarea data-ax="${i}" maxlength="3000" rows="2">${esc(a.texte)}</textarea>`
             + `<details class="cv-pour"><summary class="petit">Pour : ${esc(pour(a))}</summary><div class="rg-t">${CAS_CONV.map(x => `<button type="button" class="chip-t${(a.cas || []).includes(x[0]) ? " on" : ""}" data-acas="${i}|${x[0]}">${esc(x[1])}</button>`).join("")}</div>`
@@ -1795,6 +1811,9 @@
       box.querySelectorAll("[data-am]").forEach(b => b.onclick = () => { lireR(); const [i, s] = b.dataset.am.split("|").map(Number), j = i + s; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; dessiner(); });
       q('[data-a="plus"]').onclick = () => { lireR(); l.push({ titre: "", texte: "" }); dessiner(); const e = box.querySelector(`[data-at="${l.length - 1}"]`); if (e) e.focus(); };
       const bascule = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
+      box.querySelectorAll("[data-vs]").forEach(b => b.onclick = () => { lireR(); voirS = b.dataset.vs; dessiner(); });
+      box.querySelectorAll("[data-vc]").forEach(b => b.onclick = () => { lireR(); voirC = b.dataset.vc; dessiner(); });
+      q('[data-a="apercu"]').onclick = () => apercuModele();
       box.querySelectorAll("[data-acas]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.acas.split("|"); l[+i].cas = bascule(l[+i].cas || [], c); if (!l[+i].cas.length) delete l[+i].cas; const o = +i; dessiner(); const d = box.querySelectorAll(".cv-pour")[o]; if (d) d.open = true; });
       box.querySelectorAll("[data-asal]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.asal.split("|"); l[+i].salles = bascule(l[+i].salles || [], c); if (!l[+i].salles.length) delete l[+i].salles; const o = +i; dessiner(); const d = box.querySelectorAll(".cv-pour")[o]; if (d) d.open = true; });
       q('[data-a="papier"]').onclick = async () => { lireR(); const b = q('[data-a="papier"]');
