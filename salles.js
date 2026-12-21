@@ -2652,7 +2652,9 @@
       const cv = d.conv || {}, pc = convPiece(e.pieces), vierge = cv.pjVierge && !cv.fait && st.pj.find(x => x.id === cv.pjVierge), cdoc = cv.pj && st.pj.find(x => x.id === cv.pj);
       const convAct = () => (cv.envoi ? "" : `<button type="button" class="dp-doc" data-conv="1">📝 ${cv.fait ? "refaire" : "rédiger"}</button>`)
         + (vierge ? `<button type="button" class="dp-doc" data-dpv="${esc(vierge.id)}" title="Convention pré-remplie envoyée ou à envoyer pour signature">📄 à signer</button>` : "")
-        + (cdoc ? `<button type="button" class="dp-doc" data-dsend="${esc(cdoc.id)}" data-sn="conv" aria-label="Envoyer la convention par e-mail">✉️</button>` : "");
+        + (cdoc ? `<button type="button" class="dp-doc" data-dsend="${esc(cdoc.id)}" data-sn="conv" aria-label="Envoyer la convention par e-mail">✉️</button>` : "")
+        // 22/12 : supprimer la convention, même signée ou envoyée, pour recommencer
+        + (cv.fait || cv.pj || cv.pjVierge || cv.envoi || cv.aSigner || cv.sign ? `<button type="button" class="dp-doc" data-convx="1" title="Supprimer cette convention (même signée ou envoyée) pour en refaire une">🗑️ supprimer</button>` : "");
       const convNote = () => cv.envoi ? `<small class="petit dp-env">🔒 envoyée à ${esc(cv.envoi.a)} le ${esc(fr(deIso(cv.envoi.le), { day: "numeric", month: "short" }))} : verrouillée</small>`
         : cv.aSigner && !cv.fait ? `<small class="petit dp-env">✉️ envoyée à signer à ${esc(cv.aSigner.a)} le ${esc(fr(deIso(cv.aSigner.le), { day: "numeric", month: "short" }))}</small>` : "";
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
@@ -2721,6 +2723,15 @@
             const p = await envoyerPj(new File([await pdfDePages(pages)], nom, { type: "application/pdf" }), (x, et) => jaugeFlot("📨 Bordereau", x, et)); jaugeFlot(null); if (!p) return;
             const vieux = (d().bord || {}).pj; if (vieux && vieux !== p.id) { const k = st.pj.findIndex(x => x.id === vieux); if (k >= 0) st.pj.splice(k, 1); }
             d().bord = { pj: p.id, le: iso(new Date()) }; majDos(); const j = await enregistrer(null, true); if (j && !j.erreur) toast("Bordereau rangé dans le dossier : il part avec « Envoyer le dossier complet »."); })(); return; }
+        const cx = t.closest("[data-convx]"); if (cx) { lireF();
+          const cvx = d().conv || {};
+          if (cx.dataset.conf !== "1") { cx.dataset.conf = "1"; cx.textContent = (cvx.envoi ? "⚠️ Déjà envoyée au demandeur : " : "") + "Confirmer la suppression"; cx.classList.add("dang"); setTimeout(() => { if (cx.isConnected && cx.dataset.conf === "1") { cx.dataset.conf = ""; cx.textContent = "🗑️ supprimer"; cx.classList.remove("dang"); } }, 6000); return; }
+          // Documents de la convention retirés des pièces jointes (signée, à signer) ; la pièce « convention » est décochée si elle venait de là.
+          [cvx.pj, cvx.pjVierge].filter(Boolean).forEach(id => { const k = st.pj.findIndex(x => x.id === id); if (k >= 0) st.pj.splice(k, 1); });
+          const pcx = convPiece(etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces);
+          if (pcx && d().pieces && d().pieces[pcx.id] && (!d().pieces[pcx.id].pj || d().pieces[pcx.id].pj === cvx.pj)) delete d().pieces[pcx.id];
+          delete d().conv; majDos();
+          (async () => { const j = await enregistrer(null, true); if (j && !j.erreur) toast("Convention supprimée : vous pouvez en rédiger une nouvelle."); })(); return; }
         if (t.closest("[data-conv]")) { lireF(); if (sansQui()) return;
           if ((d().conv || {}).envoi) return dire("La convention a été envoyée : elle est verrouillée.", "err");
           const fi = ficheChoisie(), jr = (pre && pre.date) || st.date, pc = convPiece(etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces);
