@@ -1678,7 +1678,7 @@
         + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (⚙️ Paramètres › Modèle de convention). Ce qui manque reste en pointillés.</p>`
         + (casUtile ? `<div class="champ"><span>Type de convention${C.cas ? "" : " (choisi d'après le demandeur : vérifiez)"}</span><div class="rg-t">${CAS_CONV.map(x => `<button type="button" class="chip-t${cas === x[0] ? " on" : ""}" data-cas="${x[0]}">${esc(x[1])}</button>`).join("")}</div></div>` : "")
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran" title="Les deux parties signent sur cet appareil, ensemble">✍️ Signée sur l'écran</button><button type="button" class="chip-t${mode === "commune" ? " on" : ""}" data-mode="commune" title="La commune signe ici, puis la convention part par e-mail au demandeur, qui la signe et la renvoie">✍️ Signée par la commune, puis envoyée</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
-        + `<div class="e-mode"><button type="button" class="lien" data-a="vierge" title="Convention pré-remplie avec la réservation, sans signature, à signer à la main">🖨️ Document vierge (à signer à la main)</button></div>`
+        + `<div class="e-mode"><button type="button" class="lien" data-a="vierge" title="Convention pré-remplie avec la réservation, sans signature, à signer à la main">🖨️ Imprimer sans signature (à signer à la main)</button></div>`
         + (() => { const ap = conf.articles.filter(a => pourCas(a, cas, st.salle)), lbs = champsDe([conf.parties, conf.final].concat(ap.map(a => a.titre + " " + a.texte)));
             return lbs.length ? `<div class="explic"><b>À compléter avant la signature</b><p class="petit">Laissés vides, ces champs restent en pointillés pour être remplis à la main sur papier.</p><div class="ch-champs">${lbs.map(lb => `<label class="champ"><span>${esc(lb)}</span><input type="${/date/i.test(lb) && !/heure/i.test(lb) ? "date" : /heure/i.test(lb) && !/date/i.test(lb) ? "time" : "text"}" data-ch="${esc(lb)}" value="${esc(champs[lb] || "")}" maxlength="120"></label>`).join("")}</div></div>` : ""; })()
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
@@ -1693,14 +1693,19 @@
             + `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-remplie</button><button type="button" class="btn" data-a="asigner">✉️ Envoyer à signer</button><label class="btn prim">📎 Joindre la convention signée<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`)
         + `<details class="c-apd"${apOuvert ? " open" : ""}><summary>👁️ Relire la convention pré-remplie</summary><div id="c-ap"></div></details>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">✅ Valider</button>` : ""}</div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "commune" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention avec la signature de la commune déjà tracée">🖨️ Imprimer</button>` : ""}${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention telle qu'elle est à l'écran, avec les signatures déjà tracées">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">✅ Valider</button>` : ""}</div>`;
       // Aperçu replié par défaut : la signature reste juste sous les conditions, sans faire défiler les pages.
-      const apd = q(".c-apd"), majAp = () => { if (apd.open) q("#c-ap").innerHTML = vignettes(pagesConv(donnees(mode === "papier"))); };
+      // Relecture avec les signatures déjà tracées (22/12 : l'aperçu les montrait vides)
+      const sigImg = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
+      const apd = q(".c-apd"), majAp = async () => { if (!apd.open) return; const imgs = mode === "papier" ? null : { g: await sigImg(sigG, "#c-sg"), d: await sigImg(sigD, "#c-sd") }; q("#c-ap").innerHTML = vignettes(pagesConv(donnees(mode === "papier", imgs))); };
       apd.addEventListener("toggle", () => { apOuvert = apd.open; if (apd.open) { lire(); majAp(); } }); majAp();
       let tm = 0; q("#c-part").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { lire(); majAp(); }, 500); });
       box.querySelectorAll("[data-ch]").forEach(x => x.addEventListener("change", () => { lire(); majAp(); }));
       if (mode === "ecran") { sigG = zoneSignature(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
       if (mode === "commune") { sigG = zoneSignature(q("#c-sg")); sigD = null; if (sigs.g) sigG.charger(sigs.g); }
+      if (sigs.g || sigs.d) setTimeout(majAp, 300);   // signatures reprises : l'aperçu les montre une fois redessinées
+      let ts = 0; box.querySelectorAll("canvas.sig").forEach(cv => ["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, () => { clearTimeout(ts); ts = setTimeout(majAp, 400); })));
+      box.querySelectorAll("[data-ef]").forEach(b => b.addEventListener("click", () => setTimeout(majAp, 50)));
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-cas]").forEach(b => b.onclick = () => { lire(); cas = b.dataset.cas; C.cas = cas; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
