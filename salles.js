@@ -265,7 +265,7 @@
     } catch {}
   }
   function ecranCode(texte) {
-    $("ecran-salles").hidden = true; $("ecran-code").hidden = false; $("b-param").hidden = true; $("onglets").hidden = true; $("b-creer").hidden = true;
+    $("ecran-salles").hidden = true; $("ecran-code").hidden = false; $("b-param").hidden = true; $("b-cherche").hidden = true; $("onglets").hidden = true; $("b-creer").hidden = true;
     if (texte) $("code-texte").textContent = texte;
     $("code-in").value = ""; setTimeout(() => $("code-in").focus(), 50);
   }
@@ -274,7 +274,7 @@
     SESSION = { id: j.id, nom: j.nom || "", gestion: !!j.gestion };
     ecrire("pav-salles-code", CODE); iosEcranAccueil();
     $("code-msg").textContent = "";
-    $("ecran-code").hidden = true; $("ecran-salles").hidden = false; $("onglets").hidden = false; $("b-param").hidden = !SESSION.gestion;
+    $("ecran-code").hidden = true; $("ecran-salles").hidden = false; $("onglets").hidden = false; $("b-param").hidden = !SESSION.gestion; $("b-cherche").hidden = false;
     $("t-qui").textContent = (SESSION.id === "admin" ? "Administrateur commun" : SESSION.nom || "") + (SESSION.gestion ? " · gestion des salles" : " · consultation");
   }
   async function entrer(code) {
@@ -2957,6 +2957,35 @@
   /* ── Événements ── */
   $("b-menu").onclick = menu;
   $("b-param").onclick = () => parametres();
+  $("b-cherche").onclick = () => chercher();
+  /* 🔍 Recherche d'une réservation (21/12) : par nom du demandeur, manifestation, salle ou note ; à venir d'abord (prochaine date), puis passées.
+     Toutes les réservations sont lues une fois (comme pour les bilans), sinon celles déjà chargées. Un appui ouvre la réservation à sa date. */
+  let CHERCHE = "";
+  function chercher() {
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); let liste = (TOUT || DATA.reservations || []).slice();
+    box.innerHTML = `<h2>🔍 Rechercher une réservation</h2><input type="search" id="ch-q" placeholder="Nom, association, manifestation, salle…" value="${esc(CHERCHE)}" autocomplete="off" enterkeyhint="search">`
+      + `<p class="petit" id="ch-n"></p><div class="ch-l" id="ch-l"></div><div class="actions"><button type="button" class="btn" data-a="x">Fermer</button></div>`;
+    const auj = iso(new Date()), inp = q("#ch-q");
+    const marque = (t, mots) => { let h = esc(t); mots.forEach(m => { if (!m) return; const k = nomCle(t).indexOf(m); if (k >= 0 && nomCle(t).length === t.length) { const a = esc(t.slice(0, k)), b = esc(t.slice(k, k + m.length)), c = esc(t.slice(k + m.length)); h = a + "<mark>" + b + "</mark>" + c; } }); return h; };
+    function dessiner() {
+      const mots = nomCle(inp.value).split(" ").filter(Boolean); CHERCHE = inp.value;
+      if (!mots.length) { q("#ch-n").textContent = "Tapez quelques lettres : le nom du demandeur, la manifestation (loto, mariage…) ou la salle."; q("#ch-l").innerHTML = ""; return; }
+      const res = liste.filter(r => r.supprime !== "oui" && !bloque(r)).map(r => {
+        const txt = nomCle([r.qui, r.objet, r.note, salle(r.salle).nom].join(" ")); if (!mots.every(m => txt.includes(m))) return null;
+        const proch = annulee(r) ? "" : (seances(r, auj, "2100-12-31")[0] || ""); return { r, d: proch || r.date, avenir: !!proch };
+      }).filter(Boolean).sort((a, b) => (b.avenir - a.avenir) || (a.avenir ? a.d.localeCompare(b.d) : b.d.localeCompare(a.d)));
+      const av = res.filter(x => x.avenir), pa = res.filter(x => !x.avenir), ligne = x => { const r = x.r, sa = salle(r.salle);
+        return `<button type="button" class="ch-r${x.avenir ? "" : " passe"}" data-chr="${esc(r.id)}" data-chd="${esc(x.d)}"><i style="background:${esc(sa.couleur || "#888")}"></i><b>${marque(r.qui || "Sans nom", mots)}${r.objet ? " · " + marque(r.objet, mots) : ""}</b>`
+          + `<small>${esc(fr(deIso(x.d), { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} · ${esc(r.debut)}–${esc(r.fin)} · ${esc(sa.nom)}${r.repetition && r.repetition !== "aucune" ? " · 🔁 répétée" : ""}${annulee(r) ? " · annulée" : ""}</small></button>`; };
+      q("#ch-n").textContent = res.length ? res.length + " réservation" + (res.length > 1 ? "s" : "") + (res.length > 60 ? " (les 60 premières)" : "") : "Aucune réservation ne correspond.";
+      q("#ch-l").innerHTML = (av.length ? `<p class="ch-t">À venir</p>` + av.slice(0, 60).map(ligne).join("") : "") + (pa.length && av.length < 60 ? `<p class="ch-t">Passées</p>` + pa.slice(0, 60 - av.length).map(ligne).join("") : "");
+    }
+    let tm = 0; inp.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(dessiner, 150); });
+    q("#ch-l").onclick = e => { const b = e.target.closest("[data-chr]"); if (!b) return; const r = liste.find(x => x.id === b.dataset.chr); if (!r) return; f.fermer(); fiche(r, { date: b.dataset.chd }); };
+    q('[data-a="x"]').onclick = f.fermer;
+    dessiner(); setTimeout(() => { inp.focus(); inp.select(); }, 50);
+    if (!TOUT) { q("#ch-n").textContent = "⏳ Chargement de toutes les réservations…"; toutes().then(l => { if (l && l.length) liste = l.slice(); dessiner(); }).catch(() => dessiner()); }
+  }
   $("b-demandes").onclick = () => listeDemandes();
   $("alerte-dem").onclick = () => listeDemandes();
   $("b-auj").onclick = () => { REF = new Date(); REF.setHours(12, 0, 0, 0); charger(false); };
