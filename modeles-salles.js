@@ -265,7 +265,7 @@ export const CONV_MODELE = {
     note: "L'attestation d'assurance responsabilité civile est obligatoire. Elle est à fournir au plus tard le jour de l'état des lieux." },
 };
 export const rattacherSalles = (articles, salles) => articles.map(a => { const b = Object.assign({}, a); delete b.salle;
-  if (a.salle === PETITE || a.salle === GRANDE) { const re = a.salle === PETITE ? /arthaud/i : /fêtes|fetes|polyvalente|grande/i; let ids = salles.filter(s => re.test(s.nom)).map(s => s.id); if (!ids.length && a.salle === PETITE) ids = salles.filter(s => /petite/i.test(s.nom)).map(s => s.id); if (ids.length) b.salles = ids; else if (a.salle === PETITE) return null; }
+  if (a.salle === PETITE || a.salle === GRANDE) { const re = a.salle === PETITE ? /arthaud/i : /fêtes|fetes|polyvalente|grande|mend[eè]s/i; let ids = salles.filter(s => re.test(s.nom)).map(s => s.id); if (!ids.length && a.salle === PETITE) ids = salles.filter(s => /petite/i.test(s.nom)).map(s => s.id); if (ids.length) b.salles = ids; else if (a.salle === PETITE) return null; }
   return b; }).filter(Boolean);
 
 // Pièces à fournir (bordereau papier) : convention signée, acompte, assurance, attestation du règlement, caution.
