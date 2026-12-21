@@ -1749,6 +1749,13 @@
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
     // En deux temps : signée ici par la commune, puis envoyée en PDF au demandeur qui signe à son tour (sa case reste vide).
+    /* 22/12 : convention à signer par le demandeur → son lien de dépôt est ajouté à l'e-mail, pour qu'il renvoie la convention signée
+       (et ses autres pièces) sans code ; elle arrive rangée sur la pièce « convention », à vérifier. */
+    async function ajouterLienDepot(m) {
+      if (!ctx.depot) return; try { const u = await ctx.depot(); if (!u || m.message.includes(u)) return;
+        const txt = "\n\nPour nous renvoyer la convention signée (photo ou scan), ainsi que vos autres pièces, utilisez votre lien personnel, sans code :\n" + u + "\n";
+        const k = m.message.search(/\n\s*(Cordialement|Bien cordialement|Bien à vous)/i); m.message = k > 0 ? m.message.slice(0, k) + txt + m.message.slice(k) : m.message + txt; } catch {}
+    }
     async function signerCommune() {
       lire(); if (!sigG || sigG.vide()) return dire2("Signez d'abord pour la commune, dans le cadre « Pour la commune ».", "err");
       if (!nomG) return dire2("Indiquez le nom et la qualité du signataire pour la commune.", "err");
@@ -1762,6 +1769,7 @@
         garder(false, "commune"); const res = await ctx.sauver(); if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err"); }
         b.disabled = false; dire2("");
         const m = modeleEnvoi(Object.assign(ctx.varsMail(p), { titre: titreDoc("conv") + " à signer", document: phraseDoc("conv") + ", déjà signée par la commune, à signer de votre côté et à nous renvoyer" }));
+        await ajouterLienDepot(m);
         ctx.ecrire({ pj: p, a: envA, objet: m.objet, message: m.message, signee: false, apres: a => { envA = a; C.aSigner = { a, le: iso(new Date()), commune: true }; garder(false, "commune"); ctx.sauver(); dessiner("✅ Signée par la commune et envoyée à " + esc(a) + ". Joignez la convention signée par les deux parties dès son retour.", "ok"); } });
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
@@ -1775,6 +1783,7 @@
         garder(false, "papier"); const res = await ctx.sauver(); if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err"); }
         b.disabled = false; dire2("");
         const m = modeleEnvoi(Object.assign(ctx.varsMail(p), { titre: titreDoc("conv") + " à signer", document: phraseDoc("conv") + " à signer" }));
+        await ajouterLienDepot(m);
         ctx.ecrire({ pj: p, a: envA, objet: m.objet, message: m.message, signee: false, apres: a => { envA = a; C.aSigner = { a, le: iso(new Date()) }; garder(false, "papier"); ctx.sauver(); dessiner("✅ Envoyée à signer à " + esc(a) + ". Joignez la convention signée dès son retour.", "ok"); } });
       } catch (e) { b.disabled = false; dire2(esc(e.message), "err"); }
     }
@@ -2748,6 +2757,9 @@
                 telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", reglement: texteReglement(), tarif: fa > 0 ? euros(fa) : "gratuit", tarifNb: fa,
                 acompte: fa > 0 ? euros(Math.round(fa * 30) / 100) : "", solde: fa > 0 ? euros(fa - Math.round(fa * 30) / 100) : "", caution: num(c.montant) ? euros(c.montant) : "", options: optionsDe(st).length ? optionsDe(st).map(libOption).join(", ") : "aucune" }; },
             varsMail: p => varsCourriel(Object.assign({}, st, { date: jr }), p, "conv"),
+            depot: async () => { if (HORS_LIGNE || !st.id || String(st.id).startsWith("att-")) return "";
+              const j = await api("depot-lien", { reservation: st.id }); if (j.reservation) { st.modifie_le = j.reservation.modifie_le; st.dos.depot = lireDossier(j.reservation).depot; majTout(j.reservation); }
+              return j.jeton ? urlDepot(j.jeton) : ""; },
             apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; },
             sauver: async () => { majDos(); return await enregistrer(null, true); },
             ecrire: o => { const sn = o.signee ? "conv" : "conv-a";
