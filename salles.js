@@ -1358,7 +1358,7 @@
             return `<div class="e-i"><div class="e-n"><b>${esc(p.nom)}</b>${sens === "sortie" && (en.e || en.n) ? `<small>entrée : ${esc([en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · "))}</small>` : ""}</div>`
               + `<div class="e-c">${ETATS_EDL.map(e => `<button type="button" class="e-b e-${e[0]}${v.e === e[0] ? " on" : ""}" data-ei="${esc(p.id)}" data-e="${e[0]}">${e[1]}</button>`).join("")}${p.compte ? `<input type="text" inputmode="numeric" data-en="${esc(p.id)}" value="${esc(v.n)}" placeholder="Nb" aria-label="Nombre de ${esc(p.nom)}">` : ""}</div>`
               + `<input type="text" class="e-o" data-eo="${esc(p.id)}" value="${esc(v.o)}" maxlength="200" placeholder="${p.avant ? "Déjà noté : " + esc(p.avant) : "Observation"}">`
-              + (p.photo || RUB ? `<div class="e-phs"><label class="lien e-ph">📷 Photo<input type="file" accept="image/*" capture="environment" multiple data-ep="${esc(p.id)}" hidden></label>${phs.map(x => `<button type="button" class="e-mini" data-epv="${esc(x.id)}" title="${esc(x.nom)}">${(st.minis || {})[x.id] ? `<img src="${st.minis[x.id]}" alt="" loading="lazy">` : "🖼️"}</button><button type="button" class="pj-x" data-epx="${esc(p.id)}|${esc(x.id)}" aria-label="Retirer la photo">✕</button>`).join("")}</div>` : "")
+              + (p.photo || RUB ? `<div class="e-phs"><label class="lien e-ph">📷 Photo<input type="file" accept="image/*" capture="environment" multiple data-ep="${esc(p.id)}" hidden></label><label class="lien e-ph">🖼️ Galerie<input type="file" accept="image/*" multiple data-ep="${esc(p.id)}" hidden></label>${phs.map(x => `<button type="button" class="e-mini" data-epv="${esc(x.id)}" title="${esc(x.nom)}">${(st.minis || {})[x.id] ? `<img src="${st.minis[x.id]}" alt="" loading="lazy">` : "🖼️"}</button><button type="button" class="pj-x" data-epx="${esc(p.id)}|${esc(x.id)}" aria-label="Retirer la photo">✕</button>`).join("")}</div>` : "")
               + `</div>`; };
       const haut = `<h2>${SENS_EDL[sens]}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${E.fait ? ` · <b>fait le ${esc(fr(deIso(E.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
         + `<div class="e-mode"><button type="button" class="chip-t${mode === "ecran" ? " on" : ""}" data-mode="ecran">✍️ Signé sur l'écran</button><button type="button" class="chip-t${mode === "papier" ? " on" : ""}" data-mode="papier">🖨️ Sur papier</button></div>`
@@ -2098,28 +2098,38 @@
   }
   /* 📷 Lire un document papier (21/12) : photos ou PDF envoyés à Claude par le serveur, qui renvoie une proposition (convention, état des lieux
      ou pièces à fournir). Rien n'est enregistré : la proposition revient dans l'éditeur, à relire avant « Enregistrer ». Les images ne sont pas gardées. */
+  /* Lecture d'un document papier par Claude. 22/12 : 📷 appareil photo OU 🖼️ galerie / PDF ; les pages s'ajoutent une à une
+     (une photo par page), on les voit en vignettes, puis « Lire avec Claude ». */
   function lireDocument(sorte, apres) {
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
-    const quoi = { convention: "la convention", edl: "l'état des lieux", pieces: "le bordereau ou la liste des pièces" }[sorte];
-    box.innerHTML = `<h2>📷 Lire ${quoi} papier</h2><p class="sous">Prenez en photo chaque page (bien à plat, éclairée, sans reflet) ou choisissez le PDF. Claude lit le document et prépare sa version numérique, que vous relisez avant d'enregistrer. Les photos ne sont pas gardées.</p>`
-      + `<label class="btn prim" style="display:inline-block">📷 Photos ou PDF<input type="file" id="ld-f" accept="image/*,application/pdf" multiple hidden></label><div class="msg" aria-live="polite"></div>`
-      + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button></div>`;
+    const quoi = { convention: "la convention", edl: "l'état des lieux", pieces: "le bordereau ou la liste des pièces", reglement: "le règlement" }[sorte] || "le document";
+    const pages = [];   // { type, contenu64, mini }
     const dire = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
-    q('[data-a="x"]').onclick = f.fermer;
-    q("#ld-f").onchange = async () => {
-      const fs = [...q("#ld-f").files].slice(0, 8); if (!fs.length) return; q("#ld-f").value = "";
-      try {
-        dire("⏳ Préparation des pages…"); const fichiers = [];
-        for (const fi of fs) {
-          if (/pdf$/i.test(fi.type) || /\.pdf$/i.test(fi.name)) { if (fi.size > 10 * 1024 * 1024) throw new Error("PDF trop lourd : 10 Mo au plus."); fichiers.push({ type: "application/pdf", contenu64: await lireBase64(fi) }); }
-          else { const r = await reduireImage(fi, 2000, .85); fichiers.push({ type: "image/jpeg", contenu64: r.d.split(",")[1] }); }
-        }
-        dire("⏳ Lecture par Claude… (de 20 secondes à une minute)");
-        const j = await api("document-lire", { sorte, fichiers });
-        if (!j.proposition) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
-        f.fermer(); apres(j.proposition, j);
-      } catch (e) { dire(esc(e.message), "err"); }
-    };
+    function dessiner() {
+      box.innerHTML = `<h2>📷 Lire ${quoi} papier</h2><p class="sous">Prenez chaque page en photo (bien à plat, éclairée, sans reflet), ou choisissez les photos dans la galerie ou le PDF. Claude lit le document et prépare sa version numérique, que vous relisez avant d'enregistrer. Les photos ne sont pas gardées.</p>`
+        + `<div class="e-mode"><label class="btn">📷 Prendre une photo<input type="file" class="ld-f" accept="image/*" capture="environment" hidden></label><label class="btn">🖼️ Galerie ou PDF<input type="file" class="ld-f" accept="image/*,application/pdf,.pdf" multiple hidden></label></div>`
+        + (pages.length ? `<div class="ld-p">${pages.map((p, i) => `<span class="ld-v">${p.mini ? `<img src="${p.mini}" alt="Page ${i + 1}">` : "📄 PDF"}<button type="button" class="pj-x" data-lx="${i}" aria-label="Retirer la page ${i + 1}">✕</button></span>`).join("")}</div><p class="petit">${pages.length} page${pages.length > 1 ? "s" : ""} · ajoutez les suivantes, puis lancez la lecture.</p>` : "")
+        + `<div class="msg" aria-live="polite"></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="lire"${pages.length ? "" : " disabled"}>✨ Lire avec Claude</button></div>`;
+      q('[data-a="x"]').onclick = f.fermer;
+      box.querySelectorAll("[data-lx]").forEach(b => b.onclick = () => { pages.splice(+b.dataset.lx, 1); dessiner(); });
+      box.querySelectorAll(".ld-f").forEach(inp => inp.onchange = async () => {
+        const fs = [...inp.files]; inp.value = ""; if (!fs.length) return;
+        try { dire("⏳ Préparation…");
+          for (const fi of fs) { if (pages.length >= 8) { dessiner(); return dire("8 pages au plus.", "err"); }
+            if (/pdf$/i.test(fi.type) || /\.pdf$/i.test(fi.name)) { if (fi.size > 10 * 1024 * 1024) throw new Error("PDF trop lourd : 10 Mo au plus."); pages.push({ type: "application/pdf", contenu64: await lireBase64(fi) }); }
+            else { const r = await reduireImage(fi, 2000, .85); pages.push({ type: "image/jpeg", contenu64: r.d.split(",")[1], mini: r.d }); } }
+          dessiner();
+        } catch (e) { dire(esc(e.message), "err"); } });
+      q('[data-a="lire"]').onclick = async () => {
+        const bt = q('[data-a="lire"]'); bt.disabled = true;
+        try { dire("⏳ Lecture par Claude… (de 20 secondes à une minute)");
+          const j = await api("document-lire", { sorte, fichiers: pages.map(p => ({ type: p.type, contenu64: p.contenu64 })) });
+          if (!j.proposition) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          f.fermer(); apres(j.proposition, j);
+        } catch (e) { bt.disabled = false; dire(esc(e.message), "err"); } };
+    }
+    dessiner();
   }
   const salleParNom = n => { const k = nomCle(n || ""); if (!k) return null; return DATA.salles.find(x => nomCle(x.nom) === k) || DATA.salles.find(x => k.includes(nomCle(x.nom)) || nomCle(x.nom).includes(k)) || null; };
   function reglagesConvention(sid0) {
