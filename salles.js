@@ -2197,7 +2197,7 @@
         apercu(null, res); };
     }
     function garder(fait, m) {
-      D.conv = Object.assign({}, C, { part, champs: Object.values(champs).some(saisi) ? champs : undefined, gest: nomG, dem: nomD, mode: m || mode, cas: casUtile ? cas : undefined, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj } : {});
+      D.conv = Object.assign({}, C, { part, champs: Object.values(champs).some(saisi) ? champs : undefined, gest: nomG, dem: nomD, mode: m || mode, cas: casUtile ? cas : undefined, sign: (sigs.g || sigs.d) ? { g: sigs.g || "", d: sigs.d || "" } : undefined }, fait ? { fait: auj, annexeRegl: annexeOn() || undefined } : {});
       if (!D.conv.sign) delete D.conv.sign; if (!D.conv.part) delete D.conv.part;
       if (fait && ctx.pieceId) { D.pieces = D.pieces || {}; D.pieces[ctx.pieceId] = Object.assign({}, D.pieces[ctx.pieceId], { recu: auj, pj: C.pj }); }
     }
@@ -3352,8 +3352,9 @@
               + `<span class="dp-act"><button type="button" class="dp-doc" data-bord="imp">🖨️ imprimer</button><button type="button" class="dp-doc" data-bord="ranger" title="Préparer le PDF et le ranger dans le dossier">📄 ${bdoc ? "refaire" : "préparer"}</button>${bdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(bdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
         // 📜 Règlement intérieur de la salle (22/12) : rien à chercher — il est défini dans les Paramètres, s'ouvre ici, et se signe avec la convention.
         + (() => { const rg = reglementConf(st.salle), rt = reglTexte(), arts = reglPour(rt.articles, st.salle).filter(a => a.titre || a.texte); if (!rg.chemin && !rg.lien && !arts.length) return "";
-            const annexe = arts.length > 0 && !cv.sansRegl, propre = rg.propre || reglPropre(rt.articles, st.salle);
-            return `<div class="dp"><label><input type="checkbox" disabled${cv.fait && annexe ? " checked" : ""}> <b>📜 Règlement intérieur${propre ? " de la salle" : ""}</b></label><span class="petit dp-info">${annexe ? (cv.fait ? "signé avec la convention le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) : "annexé à la convention, signé avec elle") : "à lire par le demandeur (lien dans les e-mails et sur la page de dépôt)"}</span>`
+            const annexe = arts.length > 0 && !cv.sansRegl, propre = rg.propre || reglPropre(rt.articles, st.salle), signe = cv.fait && cv.annexeRegl;
+            return `<div class="dp"><label><input type="checkbox" disabled${signe ? " checked" : ""}> <b>📜 Règlement intérieur${propre ? " de la salle" : ""}</b></label><span class="petit dp-info">${signe ? "signé avec la convention le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" }))
+              : cv.fait ? "convention signée sans le règlement en annexe : à faire lire (lien dans les e-mails et sur la page de dépôt), ou supprimer la convention et la refaire" : annexe ? "annexé à la convention, signé avec elle" : "à lire par le demandeur (lien dans les e-mails et sur la page de dépôt)"}</span>`
               + `<span class="dp-act"><button type="button" class="dp-doc" data-rgv="1">👁 voir</button></span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
         // États des lieux : au même niveau que les autres documents (case cochée dès qu'il est fait).
         + ["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj), jr = (pre && pre.date) || st.date, le = sn === "entree" ? jr : (jr ? iso(ajJ(deIso(jr), 1)) : "");
