@@ -1614,7 +1614,9 @@
       + `<div class="ed-ax" contenteditable="true" spellcheck="true" data-ph="Texte de l'article">${htmlEdit(b.texte, o.v)}</div></div>`;
     box.innerHTML = `<h2>${o.info ? "✅ " : "✍️ "}${esc(o.titre)}</h2><p class="sous">${o.info ? esc(o.info.msg) + " " : ""}Voici le document final : touchez le texte pour le modifier directement. ${o.v ? "🔵 Bleu : rempli avec la réservation (exemple fictif). " : ""}🟨 Jaune : à renseigner.</p>`
       + (o.info && o.info.remarques ? `<p class="msg">🔎 Remarques de la lecture : ${esc(o.info.remarques)}</p>` : "")
-      + `<div class="ed-outils"><button type="button" class="btn" data-a="champ" title="Ajoute, à l'endroit du curseur, une case à remplir avant la signature (date, heure, nom…)">🟨 Insérer un champ à renseigner</button>${o.impression ? `<button type="button" class="btn" data-a="imp">👁️ Voir l'impression</button>` : ""}</div>`
+      + (o.rendu ? `<div class="ed-vue" role="tablist"><button type="button" role="tab" class="on" data-vue="edit">✍️ Modifier le texte</button><button type="button" role="tab" data-vue="final">👁️ Aperçu du document final</button></div>` : "")
+      + `<div class="ed-final" hidden><p class="petit">Le document tel qu'il sera imprimé ou envoyé en PDF (exemple fictif) : les champs non renseignés restent en pointillés.</p><div class="e-apercu ed-pages"></div><div class="e-mode"><button type="button" class="btn" data-a="impf">🖨️ Imprimer cet aperçu</button></div></div>`
+      + `<div class="ed-zone"><div class="ed-outils"><button type="button" class="btn" data-a="champ" title="Ajoute, à l'endroit du curseur, une case à remplir avant la signature (date, heure, nom…)">🟨 Insérer un champ à renseigner</button></div>`
       + recap()
       + `<div class="ed-feuille"><div class="ed-tete"><div class="ed-com">${esc(o.enTete.commune)}</div><div class="ed-titre" contenteditable="true" data-ed="titre" spellcheck="true">${htmlEdit(o.enTete.titre, o.v)}</div>`
         + (o.enTete.lignes || []).map(([k, x]) => `<div class="ed-li"><b>${esc(k)}</b><span>${esc(x)}</span></div>`).join("") + `</div>`
@@ -1622,7 +1624,7 @@
         + `<div class="ed-arts">${blocs.map((b, n) => art(b, n + 1)).join("")}</div>`
         + `<button type="button" class="btn ed-plus" data-a="plus">+ Ajouter un article${o.motNouveau ? " " + esc(o.motNouveau) : ""}</button>`
         + (o.fin !== undefined ? `<div class="ed-ax ed-fin" contenteditable="true" data-ed="fin" spellcheck="true">${htmlEdit(o.fin, o.v)}</div>` : "")
-        + (o.signatures ? `<div class="ed-sig"><div><b>Pour la commune</b><span>Signature et cachet</span></div><div><b>L'utilisateur</b><span>« Lu et approuvé »</span></div></div>` : "") + `</div>`
+        + (o.signatures ? `<div class="ed-sig"><div><b>Pour la commune</b><span>Signature et cachet</span></div><div><b>L'utilisateur</b><span>« Lu et approuvé »</span></div></div>` : "") + `</div></div>`
       + `<div class="msg" aria-live="polite"></div>`
       + `<div class="actions"><button type="button" class="btn" data-a="x">${o.info ? "✏️ Retoucher dans la liste" : "Fermer sans garder"}</button><button type="button" class="btn prim" data-a="ok">${esc(o.libelleOk || "💾 Enregistrer")}</button></div>`;
     const renum = () => box.querySelectorAll(".ed-a .ed-n").forEach((x, k) => { x.textContent = "Article " + (k + 1); });
@@ -1655,7 +1657,14 @@
       const s = getSelection(); s.removeAllRanges(); const r = document.createRange(); r.setStartAfter(esp); r.collapse(true); s.addRange(r); zone.focus(); majRec();
       m.className = "msg ok"; m.textContent = "Champ « " + lb + " » ajouté : il sera demandé avant la signature.";
     };
-    const bi = box.querySelector('[data-a="imp"]'); if (bi) bi.onclick = () => o.impression(lire());
+    let pagesF = [];
+    box.querySelectorAll("[data-vue]").forEach(b => b.onclick = async () => {
+      box.querySelectorAll("[data-vue]").forEach(x => x.classList.toggle("on", x === b)); const fin = b.dataset.vue === "final";
+      box.querySelector(".ed-zone").hidden = fin; box.querySelector(".ed-final").hidden = !fin;
+      if (!fin) return; const z = box.querySelector(".ed-pages"); z.innerHTML = `<p class="petit">⏳ Préparation de l'aperçu…</p>`;
+      try { pagesF = await o.rendu(lire()); z.innerHTML = pagesF.map(c => `<img src="${c.toDataURL("image/jpeg", .8)}" alt="Page du document">`).join(""); }
+      catch (e) { z.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; } });
+    const bf = box.querySelector('[data-a="impf"]'); if (bf) bf.onclick = () => { if (pagesF.length) imprimerPages(pagesF); };
     box.querySelector('[data-a="x"]').onclick = () => f.fermer();
     box.querySelector('[data-a="ok"]').onclick = () => { const r = lire(); f.fermer(); o.enregistrer(r); };
     const p0 = box.querySelector(".ed-ch, .ed-pt"); if (p0) setTimeout(() => p0.scrollIntoView({ block: "center" }), 200);
@@ -1731,7 +1740,8 @@
       editeurVisuel({ titre: "Règlement · " + (sel ? nomS(sel) : "commun à toutes les salles"), info,
         enTete: { commune: "Commune de " + nomCommune(), titre: (sel && t.titres[sel]) || t.titre || REGL_TITRE, lignes: sel && vis.some(i => sallesDe(l[i]).includes(sel)) ? [["Salle", nomS(sel)]] : [] },
         blocs: vis.map(i => ({ i, titre: l[i].titre, texte: l[i].texte })), motNouveau: sel ? "(pour " + nomS(sel) + ")" : "(commun)", libelleOk: "💾 Enregistrer et mettre en ligne",
-        impression: r => { appliquer(r); dessiner(); apercu(); },
+        rendu: async r => pagesReglement(await donneesReglement({ titre: sel ? t.titre : r.titre, titres: Object.assign({}, t.titres, sel ? { [sel]: r.titre } : {}),
+          articles: r.blocs.map(b => Object.assign({ titre: b.titre, texte: b.texte }, b.i >= 0 && l[b.i].salles ? { salles: l[b.i].salles } : sel ? { salles: [sel] } : {})) }, sel)),
         enregistrer: r => { appliquer(r); dessiner(); const b = q('[data-a="ok"]'); if (b) b.click(); } });
     }
     async function apercu(info) { lireR(); const dn = await donneesReglement({ titre: t.titre, titres: t.titres, articles: l }, sel);
@@ -2290,7 +2300,9 @@
         intro: t.parties, fin: t.final, blocs: vis.map(i => ({ titre: l[i].titre, texte: l[i].texte })).map((b, k) => Object.assign(b, { i: vis[k] })),
         motNouveau: voirS || voirC ? "(pour " + [voirS ? sa.nom : "", voirC ? ((CAS_CONV.find(x => x[0] === voirC) || [])[1] || "") : ""].filter(Boolean).join(", ") + ")" : "(toutes les salles)",
         libelleOk: "💾 Enregistrer ce modèle",
-        impression: r => { appliquer(r); dessiner(); apercuModele(); },
+        rendu: async r => pagesConv({ papier: true, logo: await logoEdl(), cachet: await cachetMairie(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv(r.titre, v).replace(/\s+/g, " ").trim(),
+          salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "", parties: remplirConv(r.intro, v), articles: r.blocs.map(b => ({ titre: b.titre, texte: remplirConv(b.texte, v) })),
+          part: "", final: mentionEx(remplirConv(r.fin, v), "papier"), gest: {}, dem: {} }),
         enregistrer: r => { appliquer(r); dessiner(); const b = q('[data-a="ok"]'); if (b) b.click(); } });
     }
     async function apercuModele(info) {
