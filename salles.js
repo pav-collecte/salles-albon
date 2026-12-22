@@ -1777,7 +1777,13 @@
     if (d.sous) texte(d.sous, 20, false, "#555", M, W - 2 * M - lw);
     y = Math.max(y, M + 120) + 10; g.strokeStyle = "#ccc"; g.lineWidth = 1; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke(); y += 20;
     d.articles.forEach((a, i) => { place(80); texte("Article " + (i + 1) + (a.titre ? " — " + a.titre : ""), 23, true); y += 3; texte(a.texte, 21, false, "#222"); y += 14; });
-    if (d.cachet || d.final) { place(260); y += 10; if (d.final) { texte(d.final, 21, false, "#111"); y += 10; }
+    // Annexe signée avec la convention (22/12) : les mêmes signatures que la convention, en fin de règlement.
+    if (d.sign) { place(300); y += 10; if (d.sign.mention) { texte(d.sign.mention, 21, false, "#111"); y += 12; }
+      const hb = 150, bloc = (x, titre, sg, commune) => { police(22, true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(19); g.fillStyle = "#555"; g.fillText(commune ? "Signature et cachet de la mairie" : "« Lu et approuvé »", x, y + 28); police(20); g.fillStyle = "#111"; g.fillText(sg.nom || "Nom : ____________________", x, y + 54);
+        g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + 84, 440, hb); if (sg.img) g.drawImage(sg.img, x + 4, y + 88, 432, hb - 8);
+        if (commune && d.sign.cachet && sg.tamponSeul) { const t = 190, k = t / Math.max(d.sign.cachet.width, d.sign.cachet.height); g.save(); g.globalAlpha = .92; g.translate(x + 440 - t * .55, y + 84 + hb - t * .45); g.rotate(-0.12); g.drawImage(d.sign.cachet, -d.sign.cachet.width * k / 2, -d.sign.cachet.height * k / 2, d.sign.cachet.width * k, d.sign.cachet.height * k); g.restore(); } };
+      bloc(M, "Pour la commune", d.sign.gest || {}, true); bloc(W / 2 + 10, "L'utilisateur", d.sign.dem || {}); y += 84 + hb + 10; }
+    else if (d.cachet || d.final) { place(260); y += 10; if (d.final) { texte(d.final, 21, false, "#111"); y += 10; }
       police(21, true); g.fillStyle = "#111"; g.fillText("Pour la commune", W - M - 420, y);
       if (d.cachet) { const t = 190, k = t / Math.max(d.cachet.width, d.cachet.height); g.save(); g.globalAlpha = .92; g.translate(W - M - 260, y + 130); g.rotate(-0.12); g.drawImage(d.cachet, -d.cachet.width * k / 2, -d.cachet.height * k / 2, d.cachet.width * k, d.cachet.height * k); g.restore(); } }
     pages.forEach((p, i) => { const k = p.getContext("2d"); k.textBaseline = "top"; k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777";
@@ -2129,7 +2135,8 @@
         options: v.options && v.options !== "aucune" && !JSON.stringify(conf).includes("{options}") ? v.options : "",
         annexe: annexeOn() ? { logo, cachet: null, commune: "Commune de " + nomCommune(), court: "Règlement intérieur (annexe)", titre: remplirConv((st.salle && rT.titres[st.salle]) || rT.titre || REGL_TITRE, v).replace(/\s+/g, " ").trim(),
           salle: reglPropre(rT.articles, st.salle) ? sa.nom : "", sous: "Annexe à la convention du " + jourTxt + " — " + (st.qui || "") + ", acceptée par la signature de la convention.",
-          articles: rArts.map(a => ({ titre: remplirConv(a.titre, v), texte: remplirConv(a.texte, v) })), version: "", final: "" } : null,
+          articles: rArts.map(a => ({ titre: remplirConv(a.titre, v), texte: remplirConv(a.texte, v) })), version: "", final: "",
+          sign: { mention: "Lu et approuvé, signé avec la convention.", cachet, gest: { nom: papier ? "" : nomG, img: imgs && imgs.g, tamponSeul: !!(imgs && imgs.gTampon) }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } } } : null,
         parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => !estTitre(a) && pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: mentionEx(remplirConv(conf.final, v), papier ? "papier" : mode === "commune" ? "commune" : "ecran") + (annexeOn() ? "\nLe règlement intérieur de la salle, annexé, est accepté par la signature de la présente convention." : ""),
         gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } }; };
     const vignettes = pages => `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page de la convention">`).join("")}</div>`;
