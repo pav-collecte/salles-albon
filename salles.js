@@ -2340,8 +2340,15 @@
         } catch (e) { dire(esc(e.message), "err"); } });
       q('[data-a="lire"]').onclick = async () => {
         const bt = q('[data-a="lire"]'); bt.disabled = true;
-        try { dire("⏳ Lecture par Claude… (de 20 secondes à une minute)");
-          const j = await api("document-lire", { sorte, fichiers: pages.map(p => ({ type: p.type, contenu64: p.contenu64 })) });
+        // Jauge (22/12) : le serveur ne dit pas où il en est ; elle avance selon le temps prévu (≈ 12 s + 9 s par page), sans dépasser 95 % avant la réponse.
+        const prevu = 12 + 9 * pages.length, t0 = Date.now(), m = q(".msg");
+        const etape = pc => pc < 12 ? "envoi des " + pages.length + " page" + (pages.length > 1 ? "s" : "") : pc < 85 ? "Claude lit " + (pages.length > 1 ? "la page " + Math.min(pages.length, 1 + Math.floor((pc - 12) / 73 * pages.length)) + "/" + pages.length : "le document") : "mise en forme du document";
+        const jauge = (pc, fin) => { const s0 = Math.round((Date.now() - t0) / 1000);
+          m.className = "msg"; m.innerHTML = `<div class="jauge-l"><span>✨ ${fin ? "Lecture terminée" : esc(etape(pc))} · ${Math.round(pc)} %<small class="petit"> · ${s0} s${fin ? "" : " (environ " + prevu + " s prévues)"}</small></span><div class="jauge"><i style="width:${pc}%"></i></div></div>`; };
+        jauge(1); const tic = setInterval(() => { const e = (Date.now() - t0) / 1000; jauge(Math.min(95, 100 * (1 - Math.exp(-e / (prevu * .55))))); }, 400);
+        try {
+          const j = await api("document-lire", { sorte, fichiers: pages.map(p => ({ type: p.type, contenu64: p.contenu64 })) }).finally(() => clearInterval(tic));
+          jauge(100, true); await new Promise(r => setTimeout(r, 350));
           if (!j.proposition) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
           f.fermer(); apres(j.proposition, j);
         } catch (e) { bt.disabled = false; dire(esc(e.message), "err"); } };
