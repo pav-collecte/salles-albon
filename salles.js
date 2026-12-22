@@ -630,8 +630,9 @@
       const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
       url = URL.createObjectURL(new Blob([oct], { type: j.type || p.type || "application/octet-stream" }));
       q("#vd-ap").innerHTML = image ? `<img src="${url}" alt="Document déposé">`
-        : pdf && matchMedia("(min-width: 700px)").matches ? `<iframe src="${url}" title="${esc(p.nom)}"></iframe>`
+        : pdf ? `<div class="pdf-z"><p class="petit">⏳ Ouverture du document…</p></div>`
         : `<a class="btn" href="${url}" target="_blank" rel="noopener">📄 Ouvrir le document</a>`;
+      if (pdf) rendrePdf(url, q("#vd-ap .pdf-z")).catch(er => { q("#vd-ap").innerHTML = `<p class="msg err">${esc(er.message)}</p><a class="btn" href="${url}" target="_blank" rel="noopener">📄 Ouvrir le document</a>`; });
     }).catch(er => { q("#vd-ap").innerHTML = `<p class="msg err">${esc(er.message)}</p>`; });
     const fermer0 = f.fermer; f.fermer = () => { fermer0(); if (url) setTimeout(() => URL.revokeObjectURL(url), 60000); };
     q('[data-a="ok"]').onclick = async () => {
@@ -1830,7 +1831,7 @@
     function dessiner(msg, cl) {
       const g = reglementConf(sel), nv = l.filter(visible).length, propres = sel ? l.filter(a => sallesDe(a).includes(sel)).length : 0;
       const etat = g.chemin ? `<div class="regl-act"><b>📄 ${g.propre ? "Règlement de cette salle" : sel ? "Cette salle utilise le règlement commun" : "Règlement commun"}</b><small>${g.texte ? "fabriqué depuis le texte" : esc(g.nom || "PDF déposé")} · version du ${esc(frJour(g.le))}${g.par ? " · " + esc(g.par) : ""}</small>`
-          + `<div class="dos-btns"><a class="lien" href="${esc(g.lien)}" target="_blank" rel="noopener">👁 Voir le PDF en ligne</a> <button type="button" class="btn" data-a="copier">📋 Copier le lien</button></div></div>`
+          + `<div class="dos-btns"><button type="button" class="btn" data-a="voirpdf">👁 Voir le règlement en ligne</button> <button type="button" class="btn" data-a="copier">📋 Copier le lien</button></div></div>`
         : g.source === "lien" ? `<p class="petit">Lien réglé dans la console : <a href="${esc(g.lien)}" target="_blank" rel="noopener">${esc(g.lien)}</a>. Un texte ou un PDF enregistré ici passe avant.</p>`
         : `<p class="petit">Aucun règlement en ligne${sel ? " pour cette salle" : ""} : la page de demande n'affiche pas de case à cocher.</p>`;
       box.innerHTML = `<h2>📜 Règlement intérieur</h2><p class="sous">Comme la convention : des articles communs à toutes les salles, et des articles propres à une salle. Enregistrer fabrique le PDF de chaque salle et le met en ligne (page de demande, e-mail d'acceptation, page de dépôt, convention).</p>`
@@ -1854,7 +1855,9 @@
       q('[data-a="plus"]').onclick = () => { lireR(); l.push(Object.assign({ titre: "", texte: "" }, sel ? { salles: [sel] } : {})); dessiner(); const e = box.querySelector(`[data-at="${l.length - 1}"]`); if (e) e.focus(); };
       q('[data-a="apercu"]').onclick = () => editeurRegl();
       q('[data-a="x"]').onclick = () => { f.fermer(); if (apres) apres(); };
-      const bc = q('[data-a="copier"]'); if (bc) bc.onclick = () => { try { navigator.clipboard.writeText(g.lien); toast("Lien du règlement copié."); } catch (e) { toast(g.lien); } };
+      const lv = lienVoir(g.lien, g.propre ? "Règlement intérieur — " + nomS(sel) : "Règlement intérieur des salles");
+      const bc = q('[data-a="copier"]'); if (bc) bc.onclick = () => { try { navigator.clipboard.writeText(lv); toast("Lien du règlement copié : il s'ouvre dans le navigateur, sans téléchargement."); } catch (e) { toast(lv); } };
+      const bv = q('[data-a="voirpdf"]'); if (bv) bv.onclick = () => afficherPj({ nom: g.propre ? "Règlement intérieur — " + nomS(sel) + ".pdf" : "Règlement intérieur des salles.pdf", type: "application/pdf" }, g.lien + "?t=" + Date.now(), "application/pdf", false, lv);
       q('[data-a="lire"]').onclick = () => { lireR(); lireDocument("reglement", p => {
         const sa = salleParNom(p.salle) || DATA.salles.find(x => x.id === sel), arts = (Array.isArray(p.articles) ? p.articles : []).filter(a => a && (a.titre || a.texte));
         arts.forEach(a => l.push(Object.assign({ titre: String(a.titre || "").replace(/\s*:\s*$/, "").slice(0, 120), texte: String(a.texte || "").slice(0, 4000) }, sa ? { salles: [sa.id] } : {})));
@@ -2997,17 +3000,41 @@
     afficherPj(p, URL.createObjectURL(new Blob([oct], { type })), type, true);
   }
   /* Aperçu : image affichée, PDF intégré sur grand écran ; Ouvrir / Télécharger. */
-  function afficherPj(p, url, type, liberer) {
+  /* Lecteur PDF intégré (22/12) : les pages s'affichent dans l'appli (pdf.js, chargé à la demande), sans passer
+     par le téléchargement ni la galerie du téléphone. */
+  const PDFJS = "pdfjs/";   // pdf.js 3.11.174 (Mozilla, licence Apache 2.0), copié dans l'appli
+  let pdfjsP = null;
+  const chargerPdfJs = () => pdfjsP || (pdfjsP = new Promise((ok, ko) => { if (window.pdfjsLib) return ok(window.pdfjsLib);
+    const sc = document.createElement("script"); sc.src = PDFJS + "pdf.min.js"; sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js"; ok(window.pdfjsLib); };
+    sc.onerror = () => { pdfjsP = null; ko(new Error("Lecteur PDF indisponible (réseau) : utilisez « Télécharger ».")); }; document.head.appendChild(sc); }));
+  async function rendrePdf(url, zone) {
+    const L = await chargerPdfJs(), doc = await L.getDocument({ url }).promise, out = []; zone.innerHTML = "";
+    for (let n = 1; n <= doc.numPages; n++) { const pg = await doc.getPage(n), v0 = pg.getViewport({ scale: 1 }), k = Math.min(3, Math.max(1.5, ((zone.clientWidth || 600) * (devicePixelRatio || 1)) / v0.width)), v = pg.getViewport({ scale: k });
+      const c = document.createElement("canvas"); c.width = v.width; c.height = v.height; c.className = "pdf-p"; zone.appendChild(c); await pg.render({ canvasContext: c.getContext("2d"), viewport: v }).promise; out.push(c); }
+    return out;
+  }
+  function afficherPj(p, url, type, liberer, lienPublic) {
     const image = /^image\//.test(type) && !/heic/i.test(type), pdf = /pdf/i.test(type) || /\.pdf$/i.test(p.nom);
     const f = fenetre(`<h2 style="word-break:break-word">${pjIcone(p)} ${esc(p.nom)}</h2>`
       + (image ? `<img src="${url}" alt="" style="max-width:100%;max-height:60vh;display:block;margin:8px auto;border-radius:8px">`
-        : pdf && matchMedia("(min-width: 700px)").matches ? `<iframe src="${url}" title="${esc(p.nom)}" style="width:100%;height:60vh;border:1px solid var(--line);border-radius:8px;margin:8px 0"></iframe>`
-        : `<p class="sous">${esc(pjTaille(p.taille))}${pdf ? " · touchez « Ouvrir » pour lire le PDF" : ""}</p>`)
+        : pdf ? `<div class="pdf-z"><p class="petit">⏳ Ouverture du document…</p></div>`
+        : `<p class="sous">${esc(pjTaille(p.taille))}</p>`)
       + `<div class="actions"><button type="button" class="btn" data-a="fermer">Fermer</button>`
-      + `<a class="btn" href="${url}" download="${esc(p.nom)}">⬇️ Télécharger</a>`
-      + `<a class="btn prim" href="${url}" target="_blank" rel="noopener">Ouvrir</a></div>`);
+      + (pdf || image ? `<button type="button" class="btn" data-a="imp">🖨️ Imprimer</button>` : "")
+      + (navigator.share ? `<button type="button" class="btn" data-a="part">📤 Partager</button>` : "")
+      + `<a class="btn${pdf || image ? "" : " prim"}" href="${url}" download="${esc(p.nom)}">⬇️ Télécharger</a></div>`);
+    if (pdf || image) f.querySelector(".fen").classList.add("large");
+    let pages = [];
+    if (pdf) rendrePdf(url, f.querySelector(".pdf-z")).then(ps => { pages = ps; }).catch(e => { f.querySelector(".pdf-z").innerHTML = `<p class="msg err">${esc(e.message)}</p><p><a class="btn" href="${url}" target="_blank" rel="noopener">Ouvrir</a></p>`; });
+    const bi = f.querySelector('[data-a="imp"]'); if (bi) bi.onclick = () => { if (pdf) { if (pages.length) imprimerPages(pages); } else { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext("2d").drawImage(i, 0, 0); imprimerPages([c]); }; i.src = url; } };
+    const bp = f.querySelector('[data-a="part"]'); if (bp) bp.onclick = async () => {
+      try { if (lienPublic) return await navigator.share({ title: p.nom, url: lienPublic });
+        const b = await fetch(url).then(r => r.blob()), fi = new File([b], p.nom, { type: b.type || type });
+        if (navigator.canShare && navigator.canShare({ files: [fi] })) await navigator.share({ title: p.nom, files: [fi] }); else toast("Partage impossible sur cet appareil : utilisez « Télécharger »."); } catch (e) {} };
     f.querySelector('[data-a="fermer"]').onclick = () => { f.fermer(); if (liberer) setTimeout(() => URL.revokeObjectURL(url), 60000); };
   }
+  // Lien public de lecture d'un PDF du site (règlement) : voir.html l'affiche dans la page.
+  const lienVoir = (u, t) => { try { const x = new URL(u, location.href); if (x.origin === location.origin && /\.pdf$/i.test(x.pathname)) return new URL("voir.html?u=" + encodeURIComponent(x.pathname) + "&t=" + encodeURIComponent(t || "Document"), location.href).href; } catch (e) {} return u; };
   function fenetre(html) {
     const f = document.createElement("div"); f.className = "fond";
     f.innerHTML = `<div class="fen" role="dialog" aria-modal="true">${html}</div>`;

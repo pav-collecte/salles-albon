@@ -3,7 +3,7 @@
    Réseau d'abord, mais pas plus de 3 s : au-delà (réseau faible ou coupé), la copie
    gardée sur l'appareil répond aussitôt. Les appels au serveur (n8n, autre origine)
    ne passent pas ici : l'appli les met en attente elle-même. */
-const CACHE = "salles-v62";
+const CACHE = "salles-v63";
 const BASE = ["./", "./index.html", "./config.json", "./version.json", "./salles.js", "./mock.js", "./avis.js", "./qr.js", "./partage-qr.js", "./menage.js", "./demenage.js", "./pictos.js", "./modeles-salles.js",
   "./icon-192.png", "./icon-512.png", "./favicon.png", "./apple-touch-icon.png", "./manifest.webmanifest"];
 self.addEventListener("install", e => {
@@ -18,7 +18,7 @@ self.addEventListener("fetch", e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== "GET" || u.origin !== self.location.origin) return;
   // Pages publiques (dépôt des pièces, demande en ligne) : toujours le réseau, sans passer par la copie de l'appli (22/12 : lien de dépôt en erreur)
-  if (/\/(depot|demande)\.html$/.test(u.pathname)) return;
+  if (/\/(depot|demande|voir)\.html$/.test(u.pathname)) return;
   const cle = new Request(u.origin + u.pathname);   // une seule copie par fichier
   e.respondWith(new Promise(ok => {
     let fini = false;
