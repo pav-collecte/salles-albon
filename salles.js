@@ -87,12 +87,14 @@
     { id: "convention", nom: "Convention signée", types: SAUF_SERVICE, delai: 15 },
     { id: "assurance", nom: "Attestation d'assurance", types: SAUF_SERVICE, delai: 15 },
     { id: "caution", nom: "Chèque de caution", types: ["particulier", "entreprise"], delai: 7 },
-    { id: "reglement", nom: "Règlement de la location", types: ["particulier"], delai: 7 },
+    { id: "reglement", nom: "Paiement de la location (chèque)", types: ["particulier"], delai: 7 },
   ];
   // Modèles de la console (réglages communs) : convention type, pièces à fournir, logo de la commune ; la commune les adapte ici.
   const MODELES = () => (DATA.reglages || {}).modeles || {};
   const piecesModele = () => Array.isArray(MODELES().pieces) && MODELES().pieces.length ? MODELES().pieces : PIECES_DEFAUT;
-  const piecesListe = () => Array.isArray((DATA.reglages || {}).pieces) ? DATA.reglages.pieces : piecesModele();
+  /* « Règlement de la location » (bordereau papier) = le paiement, à ne pas confondre avec le règlement intérieur (22/12) : affiché « Paiement de la location (chèque) ». */
+  const nomPieceClair = p => p && p.id === "reglement" && /^règlement de la location$/i.test(String(p.nom || "").trim()) ? Object.assign({}, p, { nom: "Paiement de la location (chèque)" }) : p;
+  const piecesListe = () => (Array.isArray((DATA.reglages || {}).pieces) ? DATA.reglages.pieces : piecesModele()).map(nomPieceClair);
   const lireDossier = r => { if (r && r.dossier && typeof r.dossier === "object") return r.dossier; try { const d = JSON.parse((r && r.dossier) || "{}"); return d && typeof d === "object" ? d : {}; } catch { return {}; } };
   const ETAPES = ["demande", "option", "confirmee", "cles_remises", "terminee", "soldee"];
   // État du dossier : pièces dues (selon le type de demandeur), reçues, en retard (délai avant le jour J dépassé).
@@ -3044,6 +3046,16 @@
         if (navigator.canShare && navigator.canShare({ files: [fi] })) await navigator.share({ title: p.nom, files: [fi] }); else toast("Partage impossible sur cet appareil : utilisez « Télécharger »."); } catch (e) {} };
     f.querySelector('[data-a="fermer"]').onclick = () => { f.fermer(); if (liberer) setTimeout(() => URL.revokeObjectURL(url), 60000); };
   }
+  // Règlement de la salle (ou commun) : le texte défini dans les Paramètres, sinon le PDF en ligne — affiché dans l'appli.
+  async function voirReglementSalle(sid) {
+    const rt = reglTexte(), arts = reglPour(rt.articles, sid).filter(a => a.titre || a.texte), rg = reglementConf(sid), nom = "Règlement intérieur" + (rg.propre || reglPropre(rt.articles, sid) ? " — " + salle(sid).nom : " des salles");
+    if (!arts.length && (rg.chemin || rg.lien)) return afficherPj({ nom: nom + ".pdf", type: "application/pdf" }, rg.lien + (rg.chemin ? "?t=" + Date.now() : ""), "application/pdf", false, lienVoir(rg.lien, nom));
+    const pages = pagesReglement(await donneesReglement(rt, sid));
+    const f = fenetre(`<h2>📜 ${esc(nom)}</h2><p class="sous">Défini dans ⚙️ Paramètres → Documents → Règlement intérieur.${rg.chemin ? " Version en ligne du " + esc(frJour(rg.le)) + "." : ""}</p><div class="pdf-z">${pages.map(c => `<img class="pdf-p" src="${c.toDataURL("image/jpeg", .8)}" alt="Page du règlement">`).join("")}</div>`
+      + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn" data-a="imp">🖨️ Imprimer</button>${rg.chemin && navigator.share ? `<button type="button" class="btn" data-a="part">📤 Partager le lien</button>` : ""}</div>`);
+    f.querySelector(".fen").classList.add("large"); f.querySelector('[data-a="x"]').onclick = f.fermer; f.querySelector('[data-a="imp"]').onclick = () => imprimerPages(pages);
+    const bp = f.querySelector('[data-a="part"]'); if (bp) bp.onclick = () => navigator.share({ title: nom, url: lienVoir(rg.lien, nom) }).catch(() => {});
+  }
   // Lien public de lecture d'un PDF du site (règlement) : voir.html l'affiche dans la page.
   const lienVoir = (u, t) => { try { const x = new URL(u, location.href); if (x.origin === location.origin && /\.pdf$/i.test(x.pathname)) return new URL("voir.html?u=" + encodeURIComponent(x.pathname) + "&t=" + encodeURIComponent(t || "Document"), location.href).href; } catch (e) {} return u; };
   function fenetre(html) {
@@ -3338,6 +3350,11 @@
         + (() => { const bo = d.bord || {}, bdoc = bo.pj && st.pj.find(x => x.id === bo.pj);
             return `<div class="dp"><label><input type="checkbox" disabled${bdoc ? " checked" : ""}> <b>📨 Bordereau d'envoi et attestation</b></label><span class="petit dp-info">${bdoc ? "préparé le " + esc(fr(deIso(bo.le), { day: "numeric", month: "short" })) + " · part avec « Envoyer le dossier complet »" : "accompagne la convention et le règlement"}</span>`
               + `<span class="dp-act"><button type="button" class="dp-doc" data-bord="imp">🖨️ imprimer</button><button type="button" class="dp-doc" data-bord="ranger" title="Préparer le PDF et le ranger dans le dossier">📄 ${bdoc ? "refaire" : "préparer"}</button>${bdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(bdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
+        // 📜 Règlement intérieur de la salle (22/12) : rien à chercher — il est défini dans les Paramètres, s'ouvre ici, et se signe avec la convention.
+        + (() => { const rg = reglementConf(st.salle), rt = reglTexte(), arts = reglPour(rt.articles, st.salle).filter(a => a.titre || a.texte); if (!rg.chemin && !rg.lien && !arts.length) return "";
+            const annexe = arts.length > 0 && !cv.sansRegl, propre = rg.propre || reglPropre(rt.articles, st.salle);
+            return `<div class="dp"><label><input type="checkbox" disabled${cv.fait && annexe ? " checked" : ""}> <b>📜 Règlement intérieur${propre ? " de la salle" : ""}</b></label><span class="petit dp-info">${annexe ? (cv.fait ? "signé avec la convention le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) : "annexé à la convention, signé avec elle") : "à lire par le demandeur (lien dans les e-mails et sur la page de dépôt)"}</span>`
+              + `<span class="dp-act"><button type="button" class="dp-doc" data-rgv="1">👁 voir</button></span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
         // États des lieux : au même niveau que les autres documents (case cochée dès qu'il est fait).
         + ["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj), jr = (pre && pre.date) || st.date, le = sn === "entree" ? jr : (jr ? iso(ajJ(deIso(jr), 1)) : "");
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>${SENS_EDL[sn]}</b></label>`
@@ -3385,6 +3402,7 @@
               await api("envoyer-doc", { reservation: st.id, pj: env.pj, a: env.a, objet: env.objet, message: env.message, couleur: env.couleur, logo: await logoData() });
               await noterEnvoi(sn, env.a, st.id); return { ok: true };
             } }); }
+        if (t.closest("[data-rgv]")) { voirReglementSalle(st.salle); return; }
         const bt = t.closest("[data-bord]"); if (bt) { lireF(); if (sansQui()) return;
           (async () => { const e = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos), pages = pagesBordereau(await donneesBordereau(Object.assign({}, st, { date: (pre && pre.date) || st.date }), ficheChoisie(), e.pieces));
             if (bt.dataset.bord === "imp") return imprimerPages(pages);
