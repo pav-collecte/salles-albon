@@ -1544,7 +1544,7 @@
         + `<div class="ed-zone"><div class="ed-feuille"><div class="ed-tete"><div class="ed-com">Commune de ${esc(nomCommune())}</div><div class="ed-titre">${esc(SENS_EDL.entree)}</div><div class="ed-li"><b>Salle</b><span>${esc(cible === "commune" ? "(toutes les salles sans liste propre)" : nomC)}</span></div></div>`
           + `<div class="ed-ax ed-intro" data-edit="1" data-ed="intro" data-ph="Texte en tête du document">${htmlEdit(tx.intro)}</div>`
           + `<div class="eb-tete"><span>Point vérifié</span><span>Nb</span><span>Défaut connu</span><span></span></div><div class="eb-rs">${grp.map(g => rub(g.nom, g.l)).join("")}</div>`
-          + `<button type="button" class="btn ed-plus" data-a="rub">+ Ajouter une pièce</button>`
+          + `<button type="button" class="btn ed-plus" data-a="rub">+ Ajouter une pièce</button> <button type="button" class="btn ed-plus" data-a="compl">📷 Compléter avec une page oubliée</button>`
           + `<div class="ed-ax ed-fin" data-edit="1" data-ed="mention" data-ph="Mention avant les signatures">${htmlEdit(tx.mention)}</div>`
           + `<div class="ed-sig"><div><b>Pour la commune</b><span>Signature</span></div><div><b>L'utilisateur</b><span>Signature</span></div></div></div></div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">${info ? "✏️ Retoucher dans la liste" : "Fermer sans garder"}</button><button type="button" class="btn prim" data-a="ok">💾 Enregistrer</button></div>`;
@@ -1560,6 +1560,11 @@
         r.querySelectorAll(".eb-plus").forEach(b => b.onclick = () => { const d = document.createElement("div"); d.innerHTML = ligne({ nom: "" }); const n = d.firstChild; b.previousElementSibling.appendChild(n); brancherE(n); const s = n.querySelector(".eb-nom"); s.contentEditable = "true"; s.focus(); });
       };
       brancherE(bx);
+      bx.querySelector('[data-a="compl"]').onclick = () => { const r = lireE(); tx.intro = r.intro; tx.mention = r.mention; g0.fermer();
+        lireDocument("edl", p => { const ajout = String(p.texte || "").trim(), n = Mo.texteVersPoints(ajout).filter(x => !x.rub).length;
+          if (cible === "commune") { const ps = Mo.texteVersPoints(r.texte + "\n" + ajout).filter(x => !x.rub); l = ps.map((x, k) => Object.assign({ id: "e" + Date.now().toString(36) + k, photo: false }, l.find(y => y.nom === x.nom) || {}, { nom: x.nom, compte: !!x.compte }, x.prevu ? { prevu: x.prevu } : {}, x.avant ? { avant: x.avant } : {})); }
+          else txs[cible] = (r.texte + "\n" + ajout).slice(0, 20000);
+          dessiner(); editeurEdl({ msg: n + " points ajoutés depuis la page oubliée, à la fin.", remarques: p.remarques || "" }); }); };
       bx.querySelector('[data-a="rub"]').onclick = () => { const d = document.createElement("div"); d.innerHTML = rub("", []); const n = d.firstChild; bx.querySelector(".eb-rs").appendChild(n); brancherE(n); const s = n.querySelector(".eb-rn"); s.contentEditable = "true"; s.focus(); };
       let pagesF = [];
       bx.querySelectorAll("[data-vue]").forEach(b => b.onclick = async () => {
@@ -1673,7 +1678,7 @@
       + (o.info && o.info.remarques ? `<p class="msg">🔎 Remarques de la lecture : ${esc(o.info.remarques)}</p>` : "")
       + (o.rendu ? `<div class="ed-vue" role="tablist"><button type="button" role="tab" class="on" data-vue="edit">✍️ Modifier le texte</button><button type="button" role="tab" data-vue="final">👁️ Aperçu du document final</button></div>` : "")
       + `<div class="ed-final" hidden><p class="petit">Le document tel qu'il sera imprimé ou envoyé en PDF (exemple fictif) : les champs non renseignés restent en pointillés.</p><div class="e-apercu ed-pages"></div><div class="e-mode"><button type="button" class="btn" data-a="impf">🖨️ Imprimer cet aperçu</button></div></div>`
-      + `<div class="ed-zone"><div class="ed-outils"><button type="button" class="btn" data-a="champ" title="Ajoute, à l'endroit du curseur, une case à remplir avant la signature (date, heure, nom…)">🟨 Insérer un champ à renseigner</button></div>`
+      + `<div class="ed-zone"><div class="ed-outils"><button type="button" class="btn" data-a="champ" title="Ajoute, à l'endroit du curseur, une case à remplir avant la signature (date, heure, nom…)">🟨 Insérer un champ à renseigner</button>${o.completer ? `<button type="button" class="btn" data-a="compl" title="Lire une page oubliée : ses articles s'ajoutent à la fin">📷 Compléter avec une page oubliée</button>` : ""}</div>`
       + recap()
       + `<div class="ed-feuille"><div class="ed-tete"><div class="ed-com">${esc(o.enTete.commune)}</div><div class="ed-titre" data-edit="1" data-ed="titre" spellcheck="true">${htmlEdit(o.enTete.titre, o.v)}</div>`
         + (o.enTete.lignes || []).map(([k, x]) => `<div class="ed-li"><b>${esc(k)}</b><span>${esc(x)}</span></div>`).join("") + `</div>`
@@ -1732,6 +1737,7 @@
       catch (e) { z.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; } });
     const bf = box.querySelector('[data-a="impf"]'); if (bf) bf.onclick = () => { if (pagesF.length) imprimerPages(pagesF); };
     box.querySelector('[data-a="x"]').onclick = () => f.fermer();
+    const bc = box.querySelector('[data-a="compl"]'); if (bc) bc.onclick = () => { const r = lire(); f.fermer(); o.completer(r); };
     box.querySelector('[data-a="ok"]').onclick = () => { const r = lire(); f.fermer(); o.enregistrer(r); };
     const p0 = box.querySelector(".ed-ch, .ed-pt"); if (p0) setTimeout(() => p0.scrollIntoView({ block: "center" }), 200);
   }
@@ -1806,6 +1812,7 @@
       editeurVisuel({ titre: "Règlement · " + (sel ? nomS(sel) : "commun à toutes les salles"), info,
         enTete: { commune: "Commune de " + nomCommune(), titre: (sel && t.titres[sel]) || t.titre || REGL_TITRE, lignes: sel && vis.some(i => sallesDe(l[i]).includes(sel)) ? [["Salle", nomS(sel)]] : [] },
         blocs: vis.map(i => ({ i, titre: l[i].titre, texte: l[i].texte })), motNouveau: sel ? "(pour " + nomS(sel) + ")" : "(commun)", libelleOk: "💾 Enregistrer et mettre en ligne",
+        completer: r => { appliquer(r); dessiner(); const b = q('[data-a="lire"]'); if (b) b.click(); },
         rendu: async r => pagesReglement(await donneesReglement({ titre: sel ? t.titre : r.titre, titres: Object.assign({}, t.titres, sel ? { [sel]: r.titre } : {}),
           articles: r.blocs.map(b => Object.assign({ titre: b.titre, texte: b.texte }, b.i >= 0 && l[b.i].salles ? { salles: l[b.i].salles } : sel ? { salles: [sel] } : {})) }, sel)),
         enregistrer: r => { appliquer(r); dessiner(); const b = q('[data-a="ok"]'); if (b) b.click(); } });
@@ -2316,12 +2323,13 @@
     const dire = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
     function dessiner() {
       box.innerHTML = `<h2>📷 Lire ${quoi} papier</h2><p class="sous">Prenez chaque page en photo (bien à plat, éclairée, sans reflet), ou choisissez les photos dans la galerie ou le PDF. Claude lit le document et prépare sa version numérique, que vous relisez avant d'enregistrer. Les photos ne sont pas gardées.</p>`
-        + `<div class="e-mode"><label class="btn">📷 Prendre une photo<input type="file" class="ld-f" accept="image/*" capture="environment" hidden></label><label class="btn">🖼️ Galerie ou PDF<input type="file" class="ld-f" accept="image/*,application/pdf,.pdf" multiple hidden></label></div>`
-        + (pages.length ? `<div class="ld-p">${pages.map((p, i) => `<span class="ld-v">${p.mini ? `<img src="${p.mini}" alt="Page ${i + 1}">` : "📄 PDF"}<button type="button" class="pj-x" data-lx="${i}" aria-label="Retirer la page ${i + 1}">✕</button></span>`).join("")}</div><p class="petit">${pages.length} page${pages.length > 1 ? "s" : ""} · ajoutez les suivantes, puis lancez la lecture.</p>` : "")
+        + `<div class="e-mode"><label class="btn${pages.length ? " prim" : ""}">📷 ${pages.length ? "Ajouter une photo" : "Prendre une photo"}<input type="file" class="ld-f" accept="image/*" capture="environment" hidden></label><label class="btn">🖼️ ${pages.length ? "Ajouter depuis la galerie ou un PDF" : "Galerie ou PDF"}<input type="file" class="ld-f" accept="image/*,application/pdf,.pdf" multiple hidden></label></div>`
+        + (pages.length ? `<div class="ld-p">${pages.map((p, i) => `<span class="ld-v">${p.mini ? `<img src="${p.mini}" alt="Page ${i + 1}">` : "📄 PDF"}<button type="button" class="pj-x" data-lx="${i}" aria-label="Retirer la page ${i + 1}">✕</button><b class="ld-n">${i + 1}</b>${i ? `<button type="button" class="pj-x ld-g" data-lg="${i}" aria-label="Avancer la page ${i + 1}" title="Placer avant">◀</button>` : ""}</span>`).join("")}</div><p class="petit">${pages.length} page${pages.length > 1 ? "s" : ""}. Une page oubliée ? Ajoutez-la avec les boutons ci-dessus, puis ◀ pour la remettre à sa place. Ensuite, lancez la lecture.</p>` : "")
         + `<div class="msg" aria-live="polite"></div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="lire"${pages.length ? "" : " disabled"}>✨ Lire avec Claude</button></div>`;
       q('[data-a="x"]').onclick = f.fermer;
       box.querySelectorAll("[data-lx]").forEach(b => b.onclick = () => { pages.splice(+b.dataset.lx, 1); dessiner(); });
+      box.querySelectorAll("[data-lg]").forEach(b => b.onclick = () => { const i = +b.dataset.lg; [pages[i - 1], pages[i]] = [pages[i], pages[i - 1]]; dessiner(); });
       box.querySelectorAll(".ld-f").forEach(inp => inp.onchange = async () => {
         const fs = [...inp.files]; inp.value = ""; if (!fs.length) return;
         try { dire("⏳ Préparation…");
@@ -2369,6 +2377,7 @@
         rendu: async r => pagesConv({ papier: true, logo: await logoEdl(), cachet: await cachetMairie(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv(r.titre, v).replace(/\s+/g, " ").trim(),
           salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "", parties: remplirConv(r.intro, v), articles: r.blocs.map(b => ({ titre: b.titre, texte: remplirConv(b.texte, v) })),
           part: "", final: mentionEx(remplirConv(r.fin, v), "papier"), gest: {}, dem: {} }),
+        completer: r => { appliquer(r); dessiner(); const b = q('[data-a="lire"]'); if (b) b.click(); },
         enregistrer: r => { appliquer(r); dessiner(); const b = q('[data-a="ok"]'); if (b) b.click(); } });
     }
     async function apercuModele(info) {
@@ -2463,7 +2472,7 @@
         + `<div class="ed-vue" role="tablist"><button type="button" role="tab" class="on" data-vue="edit">✍️ Modifier le texte</button><button type="button" role="tab" data-vue="final">👁️ Aperçu du document final</button></div>`
         + `<div class="ed-final" hidden><p class="petit">Le bordereau tel qu'il sera imprimé ou envoyé (exemple fictif ; chaque dossier ne reprend que les pièces de sa salle et de son type de demandeur).</p><div class="e-apercu ed-pages"></div><div class="e-mode"><button type="button" class="btn" data-a="impf">🖨️ Imprimer cet aperçu</button></div></div>`
         + `<div class="ed-zone"><div class="ed-feuille"><div class="ed-tete"><div class="ed-com">Commune de ${esc(nomCommune())}</div><div class="petit">${esc([bd.service, bd.adresse, bd.telephone, bd.email].filter(Boolean).join(" · ") || "Coordonnées : Paramètres → Convention → bordereau")}</div><div class="ed-titre">Bordereau d'envoi</div></div>`
-          + `<p><b>Pièces à nous retourner</b></p><div class="ep-ls">${l.map(ligne).join("")}</div><button type="button" class="btn ed-plus" data-a="plusp">+ Ajouter une pièce</button></div></div>`
+          + `<p><b>Pièces à nous retourner</b></p><div class="ep-ls">${l.map(ligne).join("")}</div><button type="button" class="btn ed-plus" data-a="plusp">+ Ajouter une pièce</button> <button type="button" class="btn ed-plus" data-a="compl">📷 Compléter avec une page oubliée</button></div></div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">${info ? "✏️ Retoucher dans la liste" : "Fermer sans garder"}</button><button type="button" class="btn prim" data-a="ok">💾 Enregistrer</button></div>`;
       const brancherE = r => {
         r.querySelectorAll("[data-edit]").forEach(el => {
@@ -2475,6 +2484,7 @@
         r.querySelectorAll(".ep-x").forEach(b => b.onclick = () => b.closest(".ep-l").remove());
       };
       brancherE(bx);
+      bx.querySelector('[data-a="compl"]').onclick = () => { l = lireE(); g0.fermer(); dessiner(); const b = q('[data-a="lire"]'); if (b) b.click(); };
       bx.querySelector('[data-a="plusp"]').onclick = () => { const d = document.createElement("div"); d.innerHTML = ligne({ nom: "", delai: 7 }, -1); const n = d.firstChild; bx.querySelector(".ep-ls").appendChild(n); brancherE(n); const s = n.querySelector(".ep-nom"); s.contentEditable = "true"; s.focus(); };
       let pagesF = [];
       bx.querySelectorAll("[data-vue]").forEach(b => b.onclick = async () => {
