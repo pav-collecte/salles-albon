@@ -1772,6 +1772,7 @@
     texte(d.commune, 25, false, "#555", M, W - 2 * M - lw); y += 2;
     texte(d.titre, 36, true, "#111", M, W - 2 * M - lw); y += 6;
     if (d.salle) texte("Salle « " + d.salle + " »", 24, false, "#333", M, W - 2 * M - lw);
+    if (d.sous) texte(d.sous, 20, false, "#555", M, W - 2 * M - lw);
     y = Math.max(y, M + 120) + 10; g.strokeStyle = "#ccc"; g.lineWidth = 1; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke(); y += 20;
     d.articles.forEach((a, i) => { place(80); texte("Article " + (i + 1) + (a.titre ? " — " + a.titre : ""), 23, true); y += 3; texte(a.texte, 21, false, "#222"); y += 14; });
     if (d.cachet || d.final) { place(260); y += 10; if (d.final) { texte(d.final, 21, false, "#111"); y += 10; }
@@ -2107,6 +2108,11 @@
     const logo = await logoEdl(), cachet = await cachetMairie();
     let sigG = null, sigD = null, apOuvert = true;   // relecture ouverte d'office (22/12)
     const court = "Convention";
+    /* 22/12 : le règlement intérieur de la salle est annexé à la convention et signé avec elle (une seule signature,
+       sur le téléphone, à distance ou sur papier) ; ses champs à compléter s'ajoutent à ceux de la convention. */
+    const rT = reglTexte(), rArts = reglPour(rT.articles, st.salle).filter(a => a.titre || a.texte);
+    const annexeOn = () => rArts.length > 0 && !C.sansRegl;
+    const pagesC = dn => pagesConv(dn).concat(dn.annexe ? pagesReglement(dn.annexe) : []);
     function lire() {
       const p = q("#c-part"); if (p) part = p.value.trim().slice(0, 3000);
       box.querySelectorAll("[data-ch]").forEach(x => { champs[x.dataset.ch] = x.value.trim().slice(0, 120); });
@@ -2119,7 +2125,10 @@
       return { papier, logo, cachet, court, commune: "Commune de " + nomCommune(), titre: remplirConv(tA ? tA.texte : conf.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
         // Options retenues : toujours visibles en tête, sauf si le modèle de la commune les cite déjà ({options}).
         options: v.options && v.options !== "aucune" && !JSON.stringify(conf).includes("{options}") ? v.options : "",
-        parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => !estTitre(a) && pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: mentionEx(remplirConv(conf.final, v), papier ? "papier" : mode === "commune" ? "commune" : "ecran"),
+        annexe: annexeOn() ? { logo, cachet: null, commune: "Commune de " + nomCommune(), court: "Règlement intérieur (annexe)", titre: remplirConv((st.salle && rT.titres[st.salle]) || rT.titre || REGL_TITRE, v).replace(/\s+/g, " ").trim(),
+          salle: reglPropre(rT.articles, st.salle) ? sa.nom : "", sous: "Annexe à la convention du " + jourTxt + " — " + (st.qui || "") + ", acceptée par la signature de la convention.",
+          articles: rArts.map(a => ({ titre: remplirConv(a.titre, v), texte: remplirConv(a.texte, v) })), version: "", final: "" } : null,
+        parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => !estTitre(a) && pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: mentionEx(remplirConv(conf.final, v), papier ? "papier" : mode === "commune" ? "commune" : "ecran") + (annexeOn() ? "\nLe règlement intérieur de la salle, annexé, est accepté par la signature de la présente convention." : ""),
         gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } }; };
     const vignettes = pages => `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page de la convention">`).join("")}</div>`;
     const nomFichier = quoi => "Convention " + quoi + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
@@ -2129,7 +2138,8 @@
         + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (⚙️ Paramètres › Modèle de convention). Ce qui manque reste en pointillés.</p>`
         + `<section class="c-bloc"><div class="c-bloc-t"><span>1</span> Compléter la convention</div>`
         + (casUtile ? `<div class="champ"><span>Type de convention${C.cas ? "" : " (choisi d'après le demandeur : vérifiez)"}</span><div class="rg-t">${CAS_CONV.map(x => `<button type="button" class="chip-t${cas === x[0] ? " on" : ""}" data-cas="${x[0]}">${esc(x[1])}</button>`).join("")}</div></div>` : "")
-        + (() => { const ap = conf.articles.filter(a => pourCas(a, cas, st.salle)), lbs = champsDe([conf.parties, conf.final].concat(ap.map(a => a.titre + " " + a.texte)));
+        + (rArts.length ? `<label class="coche c-annexe"><input type="checkbox" id="c-annexe"${annexeOn() ? " checked" : ""}${C.fait ? " disabled" : ""}><span>📎 Annexer le règlement intérieur de la salle (${rArts.length} articles) : il est signé avec la convention</span></label>` : "")
+        + (() => { const ap = conf.articles.filter(a => pourCas(a, cas, st.salle)), lbs = champsDe([conf.parties, conf.final].concat(ap.map(a => a.titre + " " + a.texte), annexeOn() ? rArts.map(a => a.titre + " " + a.texte) : []));
             return lbs.length ? `<div class="explic"><b>À compléter avant la signature</b><p class="petit">Laissés vides, ces champs restent en pointillés pour être remplis à la main sur papier.</p><div class="ch-champs">${lbs.map(lb => `<label class="champ"><span>${esc(lb)}</span><input type="${/date/i.test(lb) && !/heure/i.test(lb) ? "date" : /heure/i.test(lb) && !/date/i.test(lb) ? "time" : "text"}" data-ch="${esc(lb)}" value="${esc(champs[lb] || "")}" maxlength="120"></label>`).join("")}</div></div>` : ""; })()
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
         + `<details class="c-apd"${apOuvert ? " open" : ""}><summary>👁️ Relire la convention pré-remplie</summary><div id="c-ap"></div></details>`
@@ -2152,8 +2162,9 @@
       // Aperçu replié par défaut : la signature reste juste sous les conditions, sans faire défiler les pages.
       // Relecture avec les signatures déjà tracées (22/12 : l'aperçu les montrait vides)
       const sigImg = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
-      const apd = q(".c-apd"), majAp = async () => { if (!apd.open) return; const imgs = mode === "papier" ? null : { g: await sigImg(sigG, "#c-sg"), d: await sigImg(sigD, "#c-sd") }; q("#c-ap").innerHTML = vignettes(pagesConv(donnees(mode === "papier", imgs))); };
+      const apd = q(".c-apd"), majAp = async () => { if (!apd.open) return; const imgs = mode === "papier" ? null : { g: await sigImg(sigG, "#c-sg"), d: await sigImg(sigD, "#c-sd") }; q("#c-ap").innerHTML = vignettes(pagesC(donnees(mode === "papier", imgs))); };
       apd.addEventListener("toggle", () => { apOuvert = apd.open; if (apd.open) { lire(); majAp(); } }); majAp();
+      const ca = q("#c-annexe"); if (ca) ca.onchange = () => { lire(); if (ca.checked) delete C.sansRegl; else C.sansRegl = true; dessiner(); };
       let tm = 0; q("#c-part").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { lire(); majAp(); }, 500); });
       box.querySelectorAll("[data-ch]").forEach(x => x.addEventListener("change", () => { lire(); majAp(); }));
       if (mode === "ecran") { sigG = zoneCommune(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
@@ -2164,11 +2175,11 @@
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-cas]").forEach(b => b.onclick = () => { lire(); cas = b.dataset.cas; C.cas = cas; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
-      const bvg = q('[data-a="vierge"]'); if (bvg) bvg.onclick = () => { lire(); imprimerPages(deuxExemplaires(() => pagesConv(donnees(true)))); };
+      const bvg = q('[data-a="vierge"]'); if (bvg) bvg.onclick = () => { lire(); imprimerPages(deuxExemplaires(() => pagesC(donnees(true)))); };
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire();
-        if (mode === "papier") return imprimerPages(deuxExemplaires(() => pagesConv(donnees(true))));
+        if (mode === "papier") return imprimerPages(deuxExemplaires(() => pagesC(donnees(true))));
         const sig = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
-        imprimerPages(pagesConv(donnees(false, { g: await sig(sigG, "#c-sg"), d: await sig(sigD, "#c-sd") }))); });
+        imprimerPages(pagesC(donnees(false, { g: await sig(sigG, "#c-sg"), d: await sig(sigD, "#c-sd") }))); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
@@ -2197,7 +2208,7 @@
       const img = id => { const cv = q(id), i = new Image(); i.src = cv.toDataURL("image/png"); return new Promise(ok => { i.onload = () => ok(i); }); };
       const b = q('[data-a="ok"]'); b.disabled = true; dire2("⏳ Préparation de la convention signée…");
       try {
-        const imgs = { g: await img("#c-sg"), d: await img("#c-sd") }, pages = pagesConv(donnees(false, imgs));
+        const imgs = { g: await img("#c-sg"), d: await img("#c-sd") }, pages = pagesC(donnees(false, imgs));
         const p = await ctx.envoyerPj(new File([await pdfDePages(pages)], nomFichier(""), { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Convention signée", x, et)); jaugeFlot(null);
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
         remplacer(p.id); garder(true, "ecran");
@@ -2221,7 +2232,7 @@
       try {
         const cv = q("#c-sg"), im = new Image(); im.src = cv.toDataURL("image/png"); await new Promise(ok => { im.onload = ok; });
         const dn = donnees(false, { g: im }); dn.dem = { nom: nomD, img: null };
-        const p = await ctx.envoyerPj(new File([await pdfDePages(pagesConv(dn))], nomFichier("signee commune "), { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Convention signée par la commune", x, et)); jaugeFlot(null);
+        const p = await ctx.envoyerPj(new File([await pdfDePages(pagesC(dn))], nomFichier("signee commune "), { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Convention signée par la commune", x, et)); jaugeFlot(null);
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
         if (C.pjVierge && C.pjVierge !== p.id) { const k = st.pj.findIndex(x => x.id === C.pjVierge); if (k >= 0) st.pj.splice(k, 1); } C.pjVierge = p.id;
         garder(false, "commune"); const res = await ctx.sauver(); if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err"); }
@@ -2235,7 +2246,7 @@
     async function aSigner() {
       lire(); const b = q('[data-a="asigner"]'); b.disabled = true; dire2("⏳ Préparation…");
       try {
-        const p = await ctx.envoyerPj(new File([await pdfDePages(pagesConv(donnees(true)))], nomFichier("a signer "), { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Convention à signer", x, et)); jaugeFlot(null);
+        const p = await ctx.envoyerPj(new File([await pdfDePages(pagesC(donnees(true)))], nomFichier("a signer "), { type: "application/pdf" }), (x, et) => jaugeFlot("📄 Convention à signer", x, et)); jaugeFlot(null);
         if (!p) { b.disabled = false; return dire2("Envoi du document impossible.", "err"); }
         if (C.pjVierge && C.pjVierge !== p.id) { const k = st.pj.findIndex(x => x.id === C.pjVierge); if (k >= 0) st.pj.splice(k, 1); } C.pjVierge = p.id;
         garder(false, "papier"); const res = await ctx.sauver(); if (!res || res.erreur) { b.disabled = false; return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err"); }
