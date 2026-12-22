@@ -1162,17 +1162,23 @@
     setTimeout(() => { try { fr0.contentWindow.focus(); fr0.contentWindow.print(); } catch (e) { toast(e.message); } setTimeout(() => fr0.remove(), 60000); }, 400);
   }
   // Zone de signature au doigt ou à la souris.
+  /* 22/12 : la zone de signature est verrouillée tant qu'on n'a pas touché « ✍️ Signer ici » : on peut faire défiler la page par-dessus
+     sans laisser de trait. « Effacer » la rouvre. */
   function zoneSignature(cv) {
     const g = cv.getContext("2d"); let trace = false, vide = true, touche = false;
+    let w = cv.parentNode; if (!w.classList || !w.classList.contains("sig-w")) { w = document.createElement("div"); w.className = "sig-w"; cv.parentNode.insertBefore(w, cv); w.appendChild(cv); }
+    const ouv = document.createElement("button"); ouv.type = "button"; ouv.className = "sig-on"; w.appendChild(ouv);
+    const verrou = on => { cv.classList.toggle("verr", on); ouv.hidden = !on; ouv.textContent = vide ? "✍️ Toucher ici pour signer" : "✍️ Modifier la signature"; ouv.classList.toggle("coin", !vide); };
+    ouv.onclick = () => verrou(false); verrou(true);
     const ajuster = () => { const r = cv.getBoundingClientRect(); cv.width = Math.max(200, Math.round(r.width * 2)); cv.height = Math.round(cv.width * 162 / 472); g.lineWidth = 4; g.lineCap = g.lineJoin = "round"; g.strokeStyle = "#13325b"; };
     ajuster();
     const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
-    cv.addEventListener("pointerdown", e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); trace = true; vide = false; touche = true; const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .1, y); g.stroke(); });
+    cv.addEventListener("pointerdown", e => { if (cv.classList.contains("verr")) return; e.preventDefault(); cv.setPointerCapture(e.pointerId); trace = true; vide = false; touche = true; const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .1, y); g.stroke(); });
     cv.addEventListener("pointermove", e => { if (!trace) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); });
     ["pointerup", "pointercancel"].forEach(t => cv.addEventListener(t, () => { trace = false; }));
-    return { vide: () => vide, touche: () => touche, effacer: () => { g.clearRect(0, 0, cv.width, cv.height); vide = true; touche = true; },
+    return { vide: () => vide, touche: () => touche, effacer: () => { g.clearRect(0, 0, cv.width, cv.height); vide = true; touche = true; verrou(false); },
       // Signature déjà faite (reprise pour une modification) : redessinée telle quelle
-      charger: url => new Promise(ok => { const i = new Image(); i.onload = () => { g.drawImage(i, 0, 0, cv.width, cv.height); vide = false; ok(); }; i.onerror = () => ok(); i.src = url; }),
+      charger: url => new Promise(ok => { const i = new Image(); i.onload = () => { g.drawImage(i, 0, 0, cv.width, cv.height); vide = false; verrou(true); ok(); }; i.onerror = () => ok(); i.src = url; }),
       // Image réduite (gardée dans le dossier, quelques kilo-octets)
       // Image compacte (1 à 2 Ko) : réduite, en deux couleurs (trait ou rien), pour tenir dans le dossier
       compacte: () => { if (vide) return ""; const c = document.createElement("canvas"); c.width = 300; c.height = 103; const k = c.getContext("2d"); k.drawImage(cv, 0, 0, c.width, c.height);
@@ -1679,13 +1685,15 @@
       const doc = C.pj && st.pj.find(x => x.id === C.pj);
       box.innerHTML = `<h2>${esc(titreDoc("conv"))}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}${C.fait ? ` · <b>signée le ${esc(fr(deIso(C.fait), { day: "numeric", month: "short" }))}</b>${doc ? ` <button type="button" class="lien" data-a="voir">📄 voir</button>` : ""}` : ""}</p>`
         + `<p class="petit">Pré-remplie avec la réservation à partir du modèle de la commune (⚙️ Paramètres › Modèle de convention). Ce qui manque reste en pointillés.</p>`
+        + `<section class="c-bloc"><div class="c-bloc-t"><span>1</span> Compléter la convention</div>`
         + (casUtile ? `<div class="champ"><span>Type de convention${C.cas ? "" : " (choisi d'après le demandeur : vérifiez)"}</span><div class="rg-t">${CAS_CONV.map(x => `<button type="button" class="chip-t${cas === x[0] ? " on" : ""}" data-cas="${x[0]}">${esc(x[1])}</button>`).join("")}</div></div>` : "")
         + (() => { const ap = conf.articles.filter(a => pourCas(a, cas, st.salle)), lbs = champsDe([conf.parties, conf.final].concat(ap.map(a => a.titre + " " + a.texte)));
             return lbs.length ? `<div class="explic"><b>À compléter avant la signature</b><p class="petit">Laissés vides, ces champs restent en pointillés pour être remplis à la main sur papier.</p><div class="ch-champs">${lbs.map(lb => `<label class="champ"><span>${esc(lb)}</span><input type="${/date/i.test(lb) && !/heure/i.test(lb) ? "date" : /heure/i.test(lb) && !/date/i.test(lb) ? "time" : "text"}" data-ch="${esc(lb)}" value="${esc(champs[lb] || "")}" maxlength="120"></label>`).join("")}</div></div>` : ""; })()
         + `<label class="champ"><span>Conditions particulières pour cette réservation (facultatif, ajoutées en dernier article)</span><textarea id="c-part" maxlength="3000" rows="2">${esc(part)}</textarea></label>`
         + `<details class="c-apd"${apOuvert ? " open" : ""}><summary>👁️ Relire la convention pré-remplie</summary><div id="c-ap"></div></details>`
-        + `<div class="c-sig-t">Comment la faire signer ?</div><div class="c-cartes">`
-          + [["ecran", "✍️ Sur place", "Commune et demandeur signent ensemble sur cet appareil."], ["commune", "✉️ En ligne", "La commune signe ici ; le demandeur reçoit le PDF par e-mail, le signe et le renvoie."], ["papier", "🖨️ Sur papier", "On imprime, on signe à la main, puis on joint le scan ou une photo."]]
+        + `</section>`
+        + `<section class="c-bloc c-bloc-sig"><div class="c-bloc-t"><span>2</span> Signer</div><div class="c-sig-t">Comment ?</div><div class="c-cartes">`
+          + [["ecran", "📱 Sur ce téléphone", "Commune et demandeur signent ensemble, du doigt, sur cet écran (ou une tablette)."], ["commune", "✉️ À distance, par e-mail", "La commune signe ici ; le demandeur reçoit le PDF par e-mail, le signe et le renvoie avec son lien."], ["papier", "🖨️ Sur papier", "On imprime, on signe à la main, puis on joint le scan ou une photo."]]
             .map(([m, t, d]) => `<button type="button" class="c-carte${mode === m ? " on" : ""}" data-mode="${m}" aria-pressed="${mode === m}"><b>${t}</b><small>${d}</small></button>`).join("") + `</div>`
         + (mode === "commune" ? `<div class="explic"><b>Signature en deux temps</b><p>1. Vous signez ici pour la commune. 2. La convention, signée par la commune, part par e-mail au demandeur en PDF : il la signe à son tour et la renvoie (par son lien de dépôt des pièces ou par e-mail). 3. Joignez la convention signée par les deux parties dès son retour : la pièce est cochée.</p></div>`
             + `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
@@ -1696,6 +1704,7 @@
             + `<div><label class="champ"><span>L'utilisateur</span><input type="text" id="c-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom du signataire"></label><canvas class="sig" id="c-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
           : `<p class="petit">1. Imprimez la convention (ou envoyez-la par e-mail). 2. Faites-la signer à la main. 3. Joignez le scan ou la photo de la convention signée : elle est rangée dans le dossier et la pièce est cochée.${C.aSigner ? ` <b>Envoyée à signer à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}.</b>` : ""}</p>`
             + `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer à signer</button><button type="button" class="btn" data-a="asigner">✉️ Envoyer à signer</button><label class="btn prim">📎 Joindre la convention signée<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`)
+        + `</section>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "commune" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention avec la signature de la commune déjà tracée">🖨️ Imprimer</button>` : ""}${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention telle qu'elle est à l'écran, avec les signatures déjà tracées">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">✅ Valider</button>` : ""}</div>`;
       // Aperçu replié par défaut : la signature reste juste sous les conditions, sans faire défiler les pages.
