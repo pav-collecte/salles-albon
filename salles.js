@@ -1510,11 +1510,11 @@
       catch (e) { m.className = "msg err"; m.textContent = e.message; }
     };
   }
-  async function reglagesEdl() {
+  async function reglagesEdl(sid0) {
     const c0 = edlConf(), Mo = await import("./modeles-salles.js");
     let l = c0.points.map(p => Object.assign({}, p)), tx = { intro: c0.intro, mention: c0.mention, mention_sortie: c0.mention_sortie, logo: c0.logo };
     // Listes propres à une salle (21/12) : écrites en texte, une ligne par point, « ## » pour une pièce, « | nombre | défaut connu ».
-    let cible = "commune"; const txs = {}; Object.keys(c0.salles || {}).forEach(k => { if (DATA.salles.some(x => x.id === k)) txs[k] = Mo.pointsVersTexte((c0.salles[k] || {}).points); });
+    let cible = sid0 || "commune"; const txs = {}; Object.keys(c0.salles || {}).forEach(k => { if (DATA.salles.some(x => x.id === k)) txs[k] = Mo.pointsVersTexte((c0.salles[k] || {}).points); });
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const lireR = () => {
       const tt = q("#r-txt"); if (tt && cible !== "commune") txs[cible] = tt.value;
@@ -1568,53 +1568,139 @@
     }
     dessiner();
   }
-  /* ── Règlement intérieur des salles (⚙️ Paramètres → Documents) : PDF publié sur le site public de l'appli,
-     une copie par version (l'ancienne reste en ligne pour les demandes qui l'ont acceptée). Sert sur la page de demande
-     (case « J'ai lu le règlement »), dans l'e-mail d'acceptation, sur la page de dépôt et dans la convention ({reglement}). ── */
+  /* ── Règlement intérieur (⚙️ Paramètres → Documents). 22/12 : comme la convention — un texte avec des articles communs
+     et des articles propres à une salle, lu depuis les photos du règlement papier, ou un PDF tout fait. À l'enregistrement,
+     l'appli fabrique le PDF de chaque salle (et le commun) et le met en ligne sur le site de l'appli (public, comme le règlement
+     affiché en mairie ; une copie par version). Il sert sur la page de demande (case « J'ai lu le règlement »), dans l'e-mail
+     d'acceptation, sur la page de dépôt, dans la convention ({reglement}) et le bordereau. ── */
   const frJour = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? d.split("-").reverse().join("/") : "";
-  const reglementConf = () => { const g = (DATA.reglages || {}).reglement || {}; return { chemin: g.chemin || "", nom: g.nom || "", le: g.le || "", par: g.par || "", taille: g.taille || 0,
-    lien: g.lien || (g.chemin ? new URL(g.chemin, location.href).href : ""), source: g.source || (g.chemin ? "pdf" : ""), depotSite: g.depotSite !== false }; };
-  const texteReglement = () => { const g = reglementConf(); return g.chemin ? "règlement intérieur des salles de la commune (version du " + frJour(g.le) + ")" : "règlement intérieur des salles de la commune"; };
-  function reglagesReglement(apres) {
-    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
+  const reglementConf = sid => { const g0 = (DATA.reglages || {}).reglement || {}, gs = sid ? (g0.salles || {})[sid] : null, propre = !!(gs && gs.chemin), g = propre ? gs : g0;
+    return { chemin: g.chemin || "", nom: g.nom || "", le: g.le || "", par: g.par || "", taille: g.taille || 0, texte: !!g.texte, propre,
+      lien: propre ? new URL(gs.chemin, location.href).href : g0.lien || (g0.chemin ? new URL(g0.chemin, location.href).href : ""), source: propre ? "pdf" : g0.source || (g0.chemin ? "pdf" : ""), depotSite: g0.depotSite !== false }; };
+  const texteReglement = sid => { const g = reglementConf(sid); return (g.propre ? "règlement intérieur de la salle" : "règlement intérieur des salles de la commune") + (g.chemin ? " (version du " + frJour(g.le) + ")" : ""); };
+  const REGL_TITRE = "Règlement intérieur des salles municipales";
+  const reglTexte = () => { const t = (DATA.reglages || {}).reglementTexte || {}; return { titre: t.titre || "", articles: Array.isArray(t.articles) ? t.articles : [], titres: t.titres && typeof t.titres === "object" ? t.titres : {} }; };
+  const sallesDe = a => Array.isArray(a.salles) ? a.salles : [];
+  const reglPour = (arts, sid) => arts.filter(a => !sallesDe(a).length || (sid && sallesDe(a).includes(sid)));
+  const reglPropre = (arts, sid) => arts.some(a => sallesDe(a).includes(sid));
+  // Pages A4 du règlement : en-tête (logo, commune, titre, salle), articles, cachet de la mairie en fin de document.
+  function pagesReglement(d) {
+    const W = 1240, H = 1754, M = 100, pages = []; let c, g, y;
+    const page = () => { c = document.createElement("canvas"); c.width = W * 2; c.height = H * 2; g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = pages.length > 1 ? 110 : M - 10; };
+    const police = (t, gras) => { g.font = (gras ? "600 " : "") + t + "px Helvetica, Arial, sans-serif"; };
+    const lignes = (txt, larg) => { const out = []; String(txt || "").split("\n").forEach(par => { let l = ""; par.split(/\s+/).forEach(m => { const t = l ? l + " " + m : m; if (g.measureText(t).width > larg && l) { out.push(l); l = m; } else l = t; }); out.push(l); }); return out; };
+    const bas = H - M - 30, place = h => { if (y + h > bas) page(); };
+    const texte = (t, taille, gras, coul, x, larg) => { x = x || M; larg = larg || W - 2 * M; police(taille, gras); const lh = taille * 1.36;
+      lignes(t, larg).forEach(l => { place(lh); police(taille, gras); g.fillStyle = coul || "#111"; g.fillText(l, x, y); y += lh; }); };
+    page(); let lw = 0;
+    if (d.logo) { const k = Math.min(200 / d.logo.width, 130 / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, y, lw, d.logo.height * k); lw += 20; }
+    texte(d.commune, 25, false, "#555", M, W - 2 * M - lw); y += 2;
+    texte(d.titre, 36, true, "#111", M, W - 2 * M - lw); y += 6;
+    if (d.salle) texte("Salle « " + d.salle + " »", 24, false, "#333", M, W - 2 * M - lw);
+    y = Math.max(y, M + 120) + 10; g.strokeStyle = "#ccc"; g.lineWidth = 1; g.beginPath(); g.moveTo(M, y); g.lineTo(W - M, y); g.stroke(); y += 20;
+    d.articles.forEach((a, i) => { place(80); texte("Article " + (i + 1) + (a.titre ? " — " + a.titre : ""), 23, true); y += 3; texte(a.texte, 21, false, "#222"); y += 14; });
+    if (d.cachet || d.final) { place(260); y += 10; if (d.final) { texte(d.final, 21, false, "#111"); y += 10; }
+      police(21, true); g.fillStyle = "#111"; g.fillText("Pour la commune", W - M - 420, y);
+      if (d.cachet) { const t = 190, k = t / Math.max(d.cachet.width, d.cachet.height); g.save(); g.globalAlpha = .92; g.translate(W - M - 260, y + 130); g.rotate(-0.12); g.drawImage(d.cachet, -d.cachet.width * k / 2, -d.cachet.height * k / 2, d.cachet.width * k, d.cachet.height * k); g.restore(); } }
+    pages.forEach((p, i) => { const k = p.getContext("2d"); k.textBaseline = "top"; k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#777";
+      k.fillText(d.court + (d.salle ? " · " + d.salle : "") + (d.version ? " · version du " + d.version : "") + " · page " + (i + 1) + "/" + pages.length, M, H - 62);
+      if (i > 0) { if (d.logo) { const r = Math.min(110 / d.logo.width, 56 / d.logo.height); k.drawImage(d.logo, W - M - d.logo.width * r, 22, d.logo.width * r, d.logo.height * r); } k.font = "18px Helvetica, Arial, sans-serif"; k.fillStyle = "#555"; k.fillText(d.commune + " — " + d.court + " (suite)", M, 40); } });
+    return pages;
+  }
+  async function donneesReglement(t, sid) {
+    const sa = DATA.salles.find(x => x.id === sid), arts = reglPour(t.articles, sid).filter(a => a.titre || a.texte);
+    const rc = s => String(s || "").replace(/\{commune\}/g, nomCommune()).replace(/\{salle\}/g, sa ? sa.nom : "");
+    return { logo: await logoEdl(), cachet: await cachetMairie(), commune: "Commune de " + nomCommune(), court: "Règlement intérieur", titre: rc((sid && t.titres[sid]) || t.titre || REGL_TITRE),
+      salle: sa && reglPropre(t.articles, sid) ? sa.nom : "", articles: arts.map(a => ({ titre: rc(a.titre), texte: rc(a.texte) })), version: fr(new Date(), { day: "numeric", month: "long", year: "numeric" }), final: "" };
+  }
+  const blobB64 = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => rej(new Error("Fichier illisible.")); r.readAsDataURL(b); });
+  // Met en ligne un PDF de règlement (commun si sid vide) et l'enregistre dans les réglages.
+  async function publierReglement(blob, nom, sid, texte) {
+    const j = await api("reglement-deposer", { nom, contenu64: await blobB64(blob) });
+    const p = j.pj || {}; if (!p.chemin || !p.sha) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+    const k = await api("reglages-dossier", { reglement: Object.assign({ nom: p.nom, taille: p.taille, chemin: p.chemin, sha: p.sha }, sid ? { salle: sid } : {}, texte ? { texte: true } : {}), pieces: piecesListe() });
+    if (!k.reglement) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+    DATA.reglages = Object.assign({}, DATA.reglages, { reglement: Object.assign({}, (DATA.reglages || {}).reglement, k.reglement, sid ? {} : { lien: new URL(p.chemin, location.href).href, source: "pdf" }) });
+  }
+  function reglagesReglement(apres, sid0) {
+    const t0 = reglTexte(); let t = { titre: t0.titre, titres: Object.assign({}, t0.titres) }, l = t0.articles.map(a => Object.assign({}, a)), sel = sid0 || "";
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
+    const nomS = id => (DATA.salles.find(x => x.id === id) || {}).nom || "";
+    const lireR = () => { const ti = q("#rg-titre"); if (ti) { if (sel) { if (ti.value.trim()) t.titres[sel] = ti.value.trim(); else delete t.titres[sel]; } else t.titre = ti.value.trim(); }
+      box.querySelectorAll("[data-at]").forEach(e => { l[+e.dataset.at].titre = e.value.trim(); }); box.querySelectorAll("[data-ax]").forEach(e => { l[+e.dataset.ax].texte = e.value.trim(); }); };
+    const visible = a => sel ? (!sallesDe(a).length || sallesDe(a).includes(sel)) : !sallesDe(a).length;
+    const grandir = ta => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; };
+    const bascule = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
+    async function apercu() { lireR(); const pages = pagesReglement(await donneesReglement({ titre: t.titre, titres: t.titres, articles: l }, sel));
+      const g = fenetre(`<h2>👁️ ${esc(sel ? nomS(sel) : "Règlement commun")}</h2><p class="sous">Aperçu (enregistrez pour le mettre en ligne).</p><div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join("")}</div><div class="actions"><button type="button" class="btn" data-i="1">🖨️ Imprimer</button><button type="button" class="btn prim" data-x="1">Fermer</button></div>`);
+      g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer; g.querySelector("[data-i]").onclick = () => imprimerPages(pages); }
     function dessiner(msg, cl) {
-      const g = reglementConf(), console_ = g.source === "lien";
-      box.innerHTML = `<h2>📜 Règlement intérieur des salles</h2>`
-        + `<p class="sous">Le PDF déposé ici est mis en ligne sur le site de l'appli (il est public, comme le règlement affiché en mairie). Il sert automatiquement :</p>`
-        + `<ul class="regl-l"><li>sur la <b>page de demande en ligne</b> : case « J'ai lu le règlement » avec le lien ;</li><li>dans l'<b>e-mail d'acceptation</b> d'une demande ;</li><li>sur la <b>page de dépôt des documents</b> du demandeur ;</li><li>dans la <b>convention</b> : mot <b>{reglement}</b> (article « Règlement intérieur » du modèle de départ).</li></ul>`
-        + (g.chemin ? `<div class="regl-act"><b>📄 ${esc(g.nom || "Règlement.pdf")}</b><small>Version du ${esc(frJour(g.le))}${g.par ? " · déposée par " + esc(g.par) : ""}${g.taille ? " · " + Math.max(1, Math.round(g.taille / 1024)) + " Ko" : ""}</small>`
-            + `<div class="dos-btns"><a class="lien" href="${esc(g.lien)}" target="_blank" rel="noopener">👁 Voir le PDF en ligne</a> <button type="button" class="btn" data-a="copier" title="Copier le lien public du règlement">📋 Copier le lien</button></div></div>`
-          : console_ ? `<p class="petit">Pour l'instant, le lien réglé dans la console est utilisé : <a href="${esc(g.lien)}" target="_blank" rel="noopener">${esc(g.lien)}</a>. Déposez le PDF pour le gérer ici (il passera avant ce lien).</p>`
-          : `<p class="petit">Aucun règlement pour l'instant : la page de demande n'affiche pas de case à cocher.</p>`)
-        + `<label class="champ"><span>${g.chemin ? "Remplacer par une nouvelle version (PDF)" : "Déposer le règlement (PDF, 8 Mo au plus)"}</span><input type="file" id="r-fic" accept="application/pdf,.pdf"></label>`
-        + `<p class="petit">Une nouvelle version s'applique aux demandes suivantes ; chaque demande garde la version qu'elle a acceptée. Le PDF est en ligne environ une minute après l'envoi.</p>`
+      const g = reglementConf(sel), nv = l.filter(visible).length, propres = sel ? l.filter(a => sallesDe(a).includes(sel)).length : 0;
+      const etat = g.chemin ? `<div class="regl-act"><b>📄 ${g.propre ? "Règlement de cette salle" : sel ? "Cette salle utilise le règlement commun" : "Règlement commun"}</b><small>${g.texte ? "fabriqué depuis le texte" : esc(g.nom || "PDF déposé")} · version du ${esc(frJour(g.le))}${g.par ? " · " + esc(g.par) : ""}</small>`
+          + `<div class="dos-btns"><a class="lien" href="${esc(g.lien)}" target="_blank" rel="noopener">👁 Voir le PDF en ligne</a> <button type="button" class="btn" data-a="copier">📋 Copier le lien</button></div></div>`
+        : g.source === "lien" ? `<p class="petit">Lien réglé dans la console : <a href="${esc(g.lien)}" target="_blank" rel="noopener">${esc(g.lien)}</a>. Un texte ou un PDF enregistré ici passe avant.</p>`
+        : `<p class="petit">Aucun règlement en ligne${sel ? " pour cette salle" : ""} : la page de demande n'affiche pas de case à cocher.</p>`;
+      box.innerHTML = `<h2>📜 Règlement intérieur</h2><p class="sous">Comme la convention : des articles communs à toutes les salles, et des articles propres à une salle. Enregistrer fabrique le PDF de chaque salle et le met en ligne (page de demande, e-mail d'acceptation, page de dépôt, convention).</p>`
+        + `<div class="explic"><b>Règlement de</b><div class="rg-t"><button type="button" class="chip-t${!sel ? " on" : ""}" data-vs="">Toutes les salles (commun)</button>${DATA.salles.map(x => `<button type="button" class="chip-t${sel === x.id ? " on" : ""}" data-vs="${esc(x.id)}">🏠 ${esc(x.nom)}${reglPropre(l, x.id) || reglementConf(x.id).propre ? " ✓" : ""}</button>`).join("")}</div>`
+          + `${etat}<div class="e-mode"><button type="button" class="btn" data-a="lire">📷 Depuis un règlement papier</button><button type="button" class="btn" data-a="apercu"${nv ? "" : " disabled"}>👁️ Aperçu / imprimer</button><span class="petit" style="align-self:center">${sel ? nv + " articles pour cette salle" + (propres ? ", dont " + propres + " propres" : " (tous communs)") : nv + " articles communs"}</span></div></div>`
+        + `<label class="champ"><span>Titre${sel ? " pour cette salle" : ""}</span><input type="text" id="rg-titre" maxlength="150" value="${esc(sel ? t.titres[sel] || "" : t.titre)}" placeholder="${esc(sel ? (t.titre || REGL_TITRE) : REGL_TITRE)}"></label>`
+        + l.map((a, i) => `<div class="cv-a"${visible(a) ? "" : " hidden"}><div class="rg-l"><b>Article</b><input type="text" data-at="${i}" value="${esc(a.titre)}" maxlength="120" placeholder="Titre de l'article">`
+            + `<button type="button" class="pj-x" data-am="${i}|-1" aria-label="Monter"${i ? "" : " disabled"}>↑</button><button type="button" class="pj-x" data-am="${i}|1" aria-label="Descendre"${i < l.length - 1 ? "" : " disabled"}>↓</button><button type="button" class="pj-x" data-ad="${i}" aria-label="Supprimer l'article">✕</button></div>`
+            + `<textarea data-ax="${i}" maxlength="4000" rows="2">${esc(a.texte)}</textarea>`
+            + `<details class="cv-pour"><summary class="petit">Pour : ${sallesDe(a).length ? esc(sallesDe(a).map(nomS).filter(Boolean).join(", ")) : "toutes les salles"}</summary><div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${sallesDe(a).includes(x.id) ? " on" : ""}" data-asal="${i}|${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div><small class="petit">Rien de coché = l'article vaut pour toutes les salles.</small></details></div>`).join("")
+        + `<button type="button" class="btn" data-a="plus">+ Ajouter un article${sel ? " pour " + esc(nomS(sel)) : " commun"}</button>`
+        + `<details class="cv-bd"><summary><b>📄 Ou déposer un PDF tout fait</b> <span class="petit">(${sel ? "pour " + esc(nomS(sel)) : "règlement commun"})</span></summary><label class="champ"><span>PDF, 8 Mo au plus</span><input type="file" id="r-fic" accept="application/pdf,.pdf"></label>`
+          + `<button type="button" class="btn" data-a="pdf" disabled>Mettre ce PDF en ligne</button>${g.chemin && (g.propre || !sel) ? ` <button type="button" class="btn dang" data-a="retirer">${sel ? "Ne plus utiliser de règlement propre à cette salle" : "Ne plus utiliser le règlement commun"}</button>` : ""}</details>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
-        + `<div class="actions">${g.chemin ? `<button type="button" class="btn dang" data-a="retirer" title="Ne plus utiliser ce PDF (il reste en ligne pour les demandes qui l'ont accepté)">Ne plus l'utiliser</button>` : ""}<button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok" disabled>Envoyer le PDF</button></div>`;
-      const fic = q("#r-fic"), ok = q('[data-a="ok"]');
-      fic.onchange = () => { ok.disabled = !fic.files.length; };
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer et mettre en ligne</button></div>`;
+      box.querySelectorAll("textarea").forEach(ta => { ta.addEventListener("input", () => grandir(ta)); setTimeout(() => grandir(ta), 0); });
+      box.querySelectorAll("[data-vs]").forEach(b => b.onclick = () => { lireR(); sel = b.dataset.vs; dessiner(); });
+      box.querySelectorAll("[data-ad]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.ad, 1); dessiner(); });
+      box.querySelectorAll("[data-am]").forEach(b => b.onclick = () => { lireR(); const [i, s] = b.dataset.am.split("|").map(Number); let j = i + s; while (j >= 0 && j < l.length && !visible(l[j])) j += s; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; dessiner(); });
+      box.querySelectorAll("[data-asal]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.asal.split("|"); l[+i].salles = bascule(sallesDe(l[+i]), c); if (!l[+i].salles.length) delete l[+i].salles; dessiner(); const d = box.querySelectorAll(".cv-pour")[+i]; if (d) d.open = true; });
+      q('[data-a="plus"]').onclick = () => { lireR(); l.push(Object.assign({ titre: "", texte: "" }, sel ? { salles: [sel] } : {})); dessiner(); const e = box.querySelector(`[data-at="${l.length - 1}"]`); if (e) e.focus(); };
+      q('[data-a="apercu"]').onclick = () => apercu();
       q('[data-a="x"]').onclick = () => { f.fermer(); if (apres) apres(); };
       const bc = q('[data-a="copier"]'); if (bc) bc.onclick = () => { try { navigator.clipboard.writeText(g.lien); toast("Lien du règlement copié."); } catch (e) { toast(g.lien); } };
-      const br = q('[data-a="retirer"]'); if (br) br.onclick = async () => {
-        if (br.dataset.conf !== "1") { br.dataset.conf = "1"; br.textContent = "Confirmer : ne plus l'utiliser"; return; }
-        br.disabled = true;
-        try { const j = await api("reglages-dossier", { reglement: { retirer: true }, pieces: piecesListe() }); if (!j.reglement) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
-          DATA.reglages = Object.assign({}, DATA.reglages, { reglement: { depotSite: g.depotSite } }); await charger(true).catch(() => {}); dessiner("Le règlement n'est plus utilisé.", "ok"); }
-        catch (e) { br.disabled = false; dessiner(e.message, "err"); }
-      };
-      ok.onclick = async () => {
-        const fl = fic.files[0]; if (!fl) return;
+      q('[data-a="lire"]').onclick = () => { lireR(); lireDocument("reglement", p => {
+        const sa = salleParNom(p.salle) || DATA.salles.find(x => x.id === sel), arts = (Array.isArray(p.articles) ? p.articles : []).filter(a => a && (a.titre || a.texte));
+        arts.forEach(a => l.push(Object.assign({ titre: String(a.titre || "").replace(/\s*:\s*$/, "").slice(0, 120), texte: String(a.texte || "").slice(0, 4000) }, sa ? { salles: [sa.id] } : {})));
+        if (p.titre) { if (sa) t.titres[sa.id] = String(p.titre).slice(0, 150); else t.titre = String(p.titre).slice(0, 150); }
+        sel = sa ? sa.id : "";
+        dessiner("✅ " + arts.length + " articles lus" + (sa ? " pour « " + sa.nom + " »" : " (communs à toutes les salles)") + ", ajoutés en bas. Relisez-les, vérifiez « Pour : … », retirez les doublons, puis « Enregistrer et mettre en ligne »." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
+      }); };
+      const fic = q("#r-fic"), bp = q('[data-a="pdf"]'); fic.onchange = () => { bp.disabled = !fic.files.length; };
+      bp.onclick = async () => { const fl = fic.files[0]; if (!fl) return;
         if (!/\.pdf$/i.test(fl.name) && fl.type !== "application/pdf") return dessiner("Choisissez un fichier PDF.", "err");
         if (fl.size > 8 * 1024 * 1024) return dessiner("Fichier trop lourd : 8 Mo au plus.", "err");
-        ok.disabled = true; ok.textContent = "Envoi…";
+        bp.disabled = true; bp.textContent = "Envoi…";
+        try { await publierReglement(fl, /\.pdf$/i.test(fl.name) ? fl.name : fl.name + ".pdf", sel, false); dessiner("✅ PDF en ligne dans une minute environ" + (sel ? " pour « " + nomS(sel) + " »." : "."), "ok"); }
+        catch (e) { dessiner(e.message, "err"); } };
+      const br = q('[data-a="retirer"]'); if (br) br.onclick = async () => {
+        if (br.dataset.conf !== "1") { br.dataset.conf = "1"; br.textContent = "Confirmer"; return; }
+        br.disabled = true;
+        try { const j = await api("reglages-dossier", { reglement: Object.assign({ retirer: true }, sel ? { salle: sel } : {}), pieces: piecesListe() }); if (!j.reglement) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          DATA.reglages = Object.assign({}, DATA.reglages, { reglement: Object.assign({ depotSite: g.depotSite }, j.reglement) }); await charger(true).catch(() => {}); dessiner(sel ? "Cette salle reprend le règlement commun." : "Le règlement commun n'est plus utilisé.", "ok"); }
+        catch (e) { br.disabled = false; dessiner(e.message, "err"); } };
+      q('[data-a="ok"]').onclick = async () => {
+        lireR(); l = l.filter(a => a.titre || a.texte); const bo = q('[data-a="ok"]'); bo.disabled = true;
+        const T = { titre: t.titre, titres: t.titres, articles: l }, avant = reglTexte();
+        // PDF à refaire : le commun et chaque salle dont le texte a changé (ou qui n'a pas encore son PDF fabriqué depuis le texte).
+        const sig = (tt, sid) => JSON.stringify([sid ? tt.titres[sid] || "" : "", tt.titre, reglPour(tt.articles, sid)]);
+        const cibles = [""].concat(DATA.salles.filter(x => reglPropre(l, x.id)).map(x => x.id)).filter(sid => reglPour(l, sid).length && (sig(T, sid) !== sig(avant, sid) || !(sid ? reglementConf(sid).propre && reglementConf(sid).texte : reglementConf().chemin && reglementConf().texte)));
+        const aRetirer = DATA.salles.filter(x => !reglPropre(l, x.id) && reglementConf(x.id).propre && reglementConf(x.id).texte).map(x => x.id);
         try {
-          const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, "")); r.onerror = () => rej(new Error("Fichier illisible.")); r.readAsDataURL(fl); });
-          const nom = /\.pdf$/i.test(fl.name) ? fl.name : fl.name + ".pdf";
-          const j = await api("reglement-deposer", { nom, contenu64: b64 });
-          const p = j.pj || {}; if (!p.chemin || !p.sha) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
-          const k = await api("reglages-dossier", { reglement: { nom: p.nom, taille: p.taille, chemin: p.chemin, sha: p.sha }, pieces: piecesListe() });
-          if (!k.reglement || !k.reglement.chemin) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
-          DATA.reglages = Object.assign({}, DATA.reglages, { reglement: Object.assign({ lien: new URL(p.chemin, location.href).href, source: "pdf" }, k.reglement) });
-          dessiner("✅ Règlement enregistré : il est en ligne dans une minute environ.", "ok");
+          dessiner("⏳ Enregistrement du texte…");
+          const j = await api("reglages-dossier", { reglementTexte: T, pieces: piecesListe() });
+          if (!j.reglementTexte) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          DATA.reglages = Object.assign({}, DATA.reglages, { reglementTexte: j.reglementTexte });
+          for (const [k, sid] of cibles.entries()) {
+            dessiner("⏳ Mise en ligne du règlement " + (sid ? "de « " + nomS(sid) + " »" : "commun") + " (" + (k + 1) + "/" + cibles.length + ")…");
+            const blob = new Blob([await pdfDePages(pagesReglement(await donneesReglement(j.reglementTexte, sid)))], { type: "application/pdf" });
+            await publierReglement(blob, "Reglement interieur" + (sid ? " " + nomS(sid) : "") + ".pdf", sid, true);
+          }
+          for (const sid of aRetirer) { const r = await api("reglages-dossier", { reglement: { retirer: true, salle: sid }, pieces: piecesListe() }); DATA.reglages = Object.assign({}, DATA.reglages, { reglement: Object.assign({}, DATA.reglages.reglement, r.reglement) }); }
+          dessiner("✅ Règlement enregistré" + (cibles.length ? " : " + cibles.length + " PDF mis en ligne (" + cibles.map(s => s ? nomS(s) : "commun").join(", ") + "), visibles dans une minute environ." : " (aucun PDF à refaire)."), "ok");
         } catch (e) { dessiner(e.message, "err"); }
       };
     }
@@ -1706,11 +1792,11 @@
   async function donneesBordereau(r, fi, pieces) {
     const c = convConf(), b0 = c.bordereau || {}, rc = t => String(t || "").replace(/\{commune\}/g, nomCommune());
     const bd = { service: rc(b0.service) || "Responsable des salles — mairie de " + nomCommune(), adresse: rc(b0.adresse), telephone: rc(b0.telephone), email: rc(b0.email), ordre: rc(b0.ordre), signataire: rc(b0.signataire) || "Le responsable des salles", note: rc(b0.note) };
-    const regl = reglementConf(), joints = [[titreDoc("conv"), 2, "Signer et nous retourner un exemplaire dans les 8 jours" + (bd.ordre ? ", avec le chèque d'acompte à l'ordre de « " + bd.ordre + " »" : "") + "."]];
-    if (regl.chemin || regl.lien) joints.push(["Règlement intérieur des salles", 1, "À lire et à conserver."]);
+    const regl = reglementConf(r.salle), joints = [[titreDoc("conv"), 2, "Signer et nous retourner un exemplaire dans les 8 jours" + (bd.ordre ? ", avec le chèque d'acompte à l'ordre de « " + bd.ordre + " »" : "") + "."]];
+    if (regl.chemin || regl.lien) joints.push([regl.propre ? "Règlement intérieur de la salle" : "Règlement intérieur des salles", 1, "À lire et à conserver."]);
     joints.push(["Attestation sur l'honneur", 1, "À signer et à nous retourner."]);
     return { logo: await logoEdl(), commune: "Commune de " + nomCommune(), bd, joints, demandeur: r.qui || "", contact: (fi && fi.contact) || "", adresse: (fi && fi.adresse) || "", salle: salle(r.salle).nom,
-      date: r.date ? fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "", reglement: texteReglement(), faitLe: "Le " + fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
+      date: r.date ? fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "", reglement: texteReglement(r.salle), faitLe: "Le " + fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
       pieces: pieces.filter(p => !p.ok && !/convention/i.test(p.id + " " + p.nom)).map(p => p.nom + (p.du ? " — avant le " + fr(deIso(p.du), { day: "numeric", month: "long" }) : "")) };
   }
   // Pages A4 de la convention (même rendu que l'état des lieux : logo, paraphes sur chaque page sauf la dernière, signatures à la fin).
@@ -2012,7 +2098,7 @@
     };
   }
   const salleParNom = n => { const k = nomCle(n || ""); if (!k) return null; return DATA.salles.find(x => nomCle(x.nom) === k) || DATA.salles.find(x => k.includes(nomCle(x.nom)) || nomCle(x.nom).includes(k)) || null; };
-  function reglagesConvention() {
+  function reglagesConvention(sid0) {
     const c0 = convConf(); let t = { titre: c0.titre, parties: c0.parties, final: c0.final }, l = c0.articles.map(a => Object.assign({}, a)), bd = Object.assign({}, c0.bordereau);
     const BD = [["service", "Service et contact (en tête du bordereau)", "Responsable des salles — mairie de {commune}"], ["adresse", "Adresse", ""], ["telephone", "Téléphone", ""], ["email", "E-mail", ""], ["ordre", "Chèques à l'ordre de", "Régie des salles"], ["signataire", "Signature (fonction, sans nom de personne)", "Le responsable des salles"], ["note", "Nota en bas du bordereau", ""]];
     const pour = a => { const c = (a.cas || []).map(x => (CAS_CONV.find(y => y[0] === x) || [])[1]).filter(Boolean), sl = (a.salles || []).map(x => (DATA.salles.find(y => y.id === x) || {}).nom).filter(Boolean);
@@ -2022,12 +2108,12 @@
       box.querySelectorAll("[data-at]").forEach(e => { l[+e.dataset.at].titre = e.value.trim(); }); box.querySelectorAll("[data-ax]").forEach(e => { l[+e.dataset.ax].texte = e.value.trim(); }); };
     const grandir = ta => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; };
     // « Voir la convention de » (21/12) : n'affiche que les articles d'une salle et d'un type de demandeur, avec l'aperçu du document.
-    let voirS = "", voirC = "";
+    let voirS = sid0 || "", voirC = "";
     const visible = a => (!voirS || pourCas(Object.assign({}, a, { cas: [] }), "", voirS)) && (!voirC || !Array.isArray(a.cas) || !a.cas.length || a.cas.includes(voirC));
     async function apercuModele() {
       lireR(); const sa = DATA.salles.find(x => x.id === voirS) || DATA.salles[0] || { nom: "Salle", capacite: "" }, cas = voirC || "part-hab";
       const v = { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: "samedi 14 mars 2027", debut: "18:00", fin: "23:59", horaires: "18:00 – 23:59", objet: "Anniversaire",
-        demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "", telephone: "", email: "", tarif: "250,00 €", acompte: "75,00 €", solde: "175,00 €", options: "aucune", caution: "", reglement: texteReglement(),
+        demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "", telephone: "", email: "", tarif: "250,00 €", acompte: "75,00 €", solde: "175,00 €", options: "aucune", caution: "", reglement: texteReglement(sa.id),
         cas: (CAS_CONV.find(x => x[0] === cas) || [])[2] || "", aujourdhui: "____ / ____ / ________" };
       const pages = pagesConv({ papier: true, logo: await logoEdl(), cachet: await cachetMairie(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv((l.find(a => estTitre(a) && pourCas(a, cas, sa.id)) || { texte: t.titre }).texte, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "",
         parties: remplirConv(t.parties, v), articles: l.filter(a => !estTitre(a) && pourCas(a, cas, sa.id)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: "", final: remplirConv(t.final, v), gest: {}, dem: {} });
@@ -2471,6 +2557,7 @@
     let vue = (R().defauts || {}).vue || "mois", statut = (R().defauts || {}).statut || "option", alerte = (R().alertes || {}).email || "", copie = ((R().alertes || {}).copie || []).join(", ");
     const lireP = () => { vue = q("#p-vue").value; statut = q("#p-statut").value; alerte = q("#p-alerte").value.trim().toLowerCase(); copie = q("#p-copie").value.trim().toLowerCase(); };
     const bloc = (ico, titre, corps) => `<section class="par-b"><h3>${ico} ${titre}</h3>${corps}</section>`;
+    let docS = "";
     const ligneBtn = (cle, titre, detail) => `<button type="button" class="par-l" data-p="${cle}"><span><b>${titre}</b><small>${detail}</small></span><i>›</i></button>`;
     function dessiner(msg, cl) {
       const np = piecesListe().length, nedl = edlListe().length, nart = convConf().articles.length;
@@ -2484,12 +2571,19 @@
           + `<button type="button" class="btn" data-salle="">+ Ajouter une salle</button>`)
         + bloc("📋", "Dossier",
           ligneBtn("pieces", "Pièces à fournir", np + " pièce" + (np > 1 ? "s" : "") + ", délais et types de demandeurs"))
-        + bloc("📝", "Documents",
-          ligneBtn("edl", "État des lieux", nedl + " points vérifiés" + (Object.keys(edlConf().salles || {}).length ? ", listes propres à " + Object.keys(edlConf().salles).length + " salle" + (Object.keys(edlConf().salles).length > 1 ? "s" : "") : "") + ", photos, textes, logo")
-          + ligneBtn("tampon", "🔴 Tampon de la mairie", ((DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste sur les conventions et états des lieux" : (CACHET_IMG ? "tampon provisoire (repris d'un document) · déposez le vôtre" : "aucun · déposez l'image du tampon")) + (representant() ? " · représentant : " + esc(representant()) : " · représentant à indiquer"))
-          + ligneBtn("reglement", "Règlement intérieur des salles", (() => { const g = reglementConf(); return g.chemin ? "PDF du " + frJour(g.le) + " · page de demande, e-mail d'acceptation, dépôt, convention" : g.lien ? "lien de la console · déposez le PDF pour le gérer ici" : "aucun · déposez le PDF (page de demande, e-mails, convention)"; })())
-          + ligneBtn("convention", "Modèle de convention", nart + " articles, pré-remplis avec la réservation")
-          + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés"))
+        // 22/12 : documents par salle — on choisit la salle, chaque document s'ouvre directement sur ce qui la concerne.
+        + bloc("📝", "Documents", (() => {
+          const sa = DATA.salles.find(x => x.id === docS), nS = sa ? sa.nom : "", ca = convConf().articles, rt = reglTexte();
+          const nConv = docS ? ca.filter(a => !estTitre(a) && (!Array.isArray(a.salles) || !a.salles.length || a.salles.includes(docS))).length : ca.length, pConv = docS ? ca.filter(a => Array.isArray(a.salles) && a.salles.includes(docS)).length : 0;
+          const ed = edlConf(), propreEdl = docS && (ed.salles || {})[docS], g = reglementConf(docS || ""), nR = reglPour(rt.articles, docS).length, pR = docS ? rt.articles.filter(a => sallesDe(a).includes(docS)).length : 0;
+          return `<div class="rg-t doc-s"><button type="button" class="chip-t${!docS ? " on" : ""}" data-docs="">Toutes les salles</button>${DATA.salles.map(x => `<button type="button" class="chip-t${docS === x.id ? " on" : ""}" data-docs="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>`
+            + `<p class="petit" style="margin:4px 0 6px">${docS ? "Documents de <b>" + esc(nS) + "</b> : ce qui est propre à cette salle, sinon le commun." : "Choisissez une salle pour voir et régler ses propres documents."}</p>`
+            + ligneBtn("edl", "État des lieux", docS ? (propreEdl ? edlListe(docS).length + " points · liste propre à la salle" : "liste commune (" + edlListe().length + " points) · touchez pour une liste propre") : nedl + " points vérifiés" + (Object.keys(ed.salles || {}).length ? ", listes propres à " + Object.keys(ed.salles).length + " salle" + (Object.keys(ed.salles).length > 1 ? "s" : "") : "") + ", photos, textes, logo")
+            + ligneBtn("reglement", "Règlement intérieur", (docS ? (pR || g.propre ? "propre à la salle" : "règlement commun") : "commun" + (DATA.salles.some(x => reglementConf(x.id).propre) ? " + propres à " + DATA.salles.filter(x => reglementConf(x.id).propre).length + " salle(s)" : ""))
+              + (nR ? " · " + nR + " articles" + (pR ? " dont " + pR + " propres" : "") : "") + (g.chemin ? " · en ligne (version du " + frJour(g.le) + ")" : g.lien ? " · lien de la console" : " · aucun en ligne") + " · 📷 depuis le papier")
+            + ligneBtn("convention", "Convention", docS ? nConv + " articles pour cette salle" + (pConv ? ", dont " + pConv + " propres" : " (tous communs)") : nart + " articles, pré-remplis avec la réservation")
+            + ligneBtn("tampon", "🔴 Tampon de la mairie", ((DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste" : (CACHET_IMG ? "tampon provisoire · déposez le vôtre" : "aucun · déposez l'image du tampon")) + (representant() ? " · représentant : " + esc(representant()) : "") + " · commun à toutes les salles")
+            + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés · commun"); })())
         + bloc("📁", "Documents sur le Drive", (() => { const dv = R().drive || {}, parts = dv.partages || [];
           return `<p class="petit" style="margin-top:0">Conventions signées, états des lieux, photos et pièces déposées sont rangés dans le dossier <b>« ${esc(dv.nom || "PAV Salles")} »</b> du Drive PAV. Contacts, réservations et modèles sont dans le classeur Google de la commune.</p>`
             + (dv.dossier ? `<div class="dos-btns"><a class="lien" href="https://drive.google.com/drive/folders/${encodeURIComponent(dv.dossier)}" target="_blank" rel="noopener">📂 Ouvrir le dossier Drive</a></div>` : `<p class="petit">Le dossier est créé au premier document joint.</p>`)
@@ -2504,7 +2598,8 @@
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
       box.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireP(); ficheSalle(DATA.salles.find(x => x.id === b.dataset.salle) || null, () => dessiner()); });
-      const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: reglagesEdl, reglement: () => reglagesReglement(() => dessiner()), convention: reglagesConvention, courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
+      box.querySelectorAll("[data-docs]").forEach(b => b.onclick = () => { lireP(); docS = b.dataset.docs; dessiner(); const s0 = box.querySelector(".doc-s"); if (s0) s0.scrollIntoView({ block: "nearest" }); });
+      const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: () => reglagesEdl(docS), reglement: () => reglagesReglement(() => dessiner(), docS), convention: () => reglagesConvention(docS), courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
       q('[data-a="x"]').onclick = f.fermer;
       const bpa = q('[data-a="partager"]'); if (bpa) bpa.onclick = async () => {
@@ -2950,7 +3045,7 @@
             vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
               return { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
                 debut: st.debut, fin: st.fin, horaires: st.debut + " – " + st.fin, objet: st.objet || "", demandeur: st.qui || "", contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "",
-                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", reglement: texteReglement(), tarif: fa > 0 ? euros(fa) : "gratuit", tarifNb: fa,
+                telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", reglement: texteReglement(st.salle), tarif: fa > 0 ? euros(fa) : "gratuit", tarifNb: fa,
                 acompte: fa > 0 ? euros(Math.round(fa * 30) / 100) : "", solde: fa > 0 ? euros(fa - Math.round(fa * 30) / 100) : "", caution: num(c.montant) ? euros(c.montant) : "", options: optionsDe(st).length ? optionsDe(st).map(libOption).join(", ") : "aucune" }; },
             varsMail: p => varsCourriel(Object.assign({}, st, { date: jr }), p, "conv"),
             depot: async () => { if (HORS_LIGNE || !st.id || String(st.id).startsWith("att-")) return "";
