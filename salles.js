@@ -1201,6 +1201,8 @@
   /* 🔴 Zone « Pour la commune » avec le tampon de la mairie (22/12) : un appui sur « Apposer le tampon » le pose (bruit de tampon), un autre le retire.
      Même interface que zoneSignature ; « tampon » est gardé dans le dossier à la place d'une image. Sans tampon réglé : signature au doigt. */
   const zoneCommune = cv => CACHET_IMG ? zoneTampon(cv) : zoneSignature(cv);
+  // Représentant de la commune (⚙️ Paramètres → Tampon de la mairie) : pré-rempli dans « Pour la commune »
+  const representant = () => String(((DATA.reglages || {}).tampon || {}).representant || "");
   function zoneTampon(cv) {
     const g = cv.getContext("2d"); let pose = false, touche = false;
     const bloc = cv.parentNode, ef = bloc && bloc.querySelector('[data-ef="g"]'); if (ef) ef.hidden = true;
@@ -1230,7 +1232,7 @@
     const groupes = () => { const g = []; tous.forEach(p => { if (p.rub) g.push({ r: p, l: [] }); else { if (!g.length) g.push({ r: { id: "_", nom: "Général" }, l: [] }); g[g.length - 1].l.push(p); } }); return g.filter(x => x.l.length); };
     const resume = l => { const n = l.filter(aSignaler).length, vides = l.filter(p => !items[p.id].e).length; return n ? `⚠️ ${n} à signaler` : vides ? `${vides} à vérifier` : `✓ RAS · ${l.length}`; };
     let constat = !!(D.edl && D.edl.sortie && D.edl.sortie.constat);
-    let obs = E.obs || "", nomG = E.gest || "", nomD = E.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, E.sign);   // signatures reprises pour « refaire »
+    let obs = E.obs || "", nomG = E.gest || representant(), nomD = E.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, E.sign);   // signatures reprises pour « refaire »
     let envA = (E.envoi || {}).a || (fi && fi.email) || "", envOn = !!envA;
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -1684,7 +1686,7 @@
     const facture0 = num((ctx.vars() || {}).tarifNb), casUtile = conf.articles.some(a => Array.isArray(a.cas) && a.cas.length) || /\{cas\}/.test(conf.titre);
     let cas = C.cas || casAuto(fi, facture0);
     let champs = Object.assign({}, C.champs);
-    let mode = CONV_MODE_INIT || C.mode || "ecran", part = C.part || "", nomG = C.gest || "", nomD = C.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, C.sign);
+    let mode = CONV_MODE_INIT || C.mode || "ecran", part = C.part || "", nomG = C.gest || representant(), nomD = C.dem || (fi && fi.contact) || st.qui || "", sigs = Object.assign({}, C.sign);
     let envA = (C.envoi || C.aSigner || {}).a || (fi && fi.email) || ((D.demande || {}).email) || "";
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -1722,11 +1724,11 @@
         + `<section class="c-bloc c-bloc-sig"><div class="c-bloc-t"><span>2</span> Signer</div><div class="c-sig-t">Comment ?</div><div class="c-cartes">`
           + [["ecran", "📱 Sur ce téléphone", "Commune et demandeur signent ensemble, du doigt, sur cet écran (ou une tablette)."], ["commune", "✉️ À distance, par e-mail", "La commune signe ici ; le demandeur reçoit le PDF par e-mail, le signe et le renvoie avec son lien."], ["papier", "🖨️ Sur papier", "On imprime, on signe à la main, puis on joint le scan ou une photo."]]
             .map(([m, t, d]) => `<button type="button" class="c-carte${mode === m ? " on" : ""}" data-mode="${m}" aria-pressed="${mode === m}"><b>${t}</b><small>${d}</small></button>`).join("") + `</div>`
-        + (mode === "commune" ? `<div class="explic"><b>Signature en deux temps</b><p>1. Vous signez ici pour la commune. 2. La convention, signée par la commune, part par e-mail au demandeur en PDF : il la signe à son tour et la renvoie (par son lien de dépôt des pièces ou par e-mail). 3. Joignez la convention signée par les deux parties dès son retour : la pièce est cochée.</p></div>`
+        + (mode === "commune" ? `<div class="explic"><b>Signature en deux temps</b><p>${CACHET_IMG ? "1. Vous apposez le tampon de la mairie (c'est la signature de la commune). " : "1. Vous signez ici pour la commune. "}2. La convention, signée par la commune, part par e-mail au demandeur en PDF : il la signe à son tour et la renvoie (par son lien de dépôt des pièces ou par e-mail). 3. Joignez la convention signée par les deux parties dès son retour : la pièce est cochée.</p></div>`
             + `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>L'utilisateur (signera de son côté)</span><input type="text" id="c-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom du signataire"></label><p class="petit">Sa case de signature reste vide sur le PDF.</p></div></div>`
             + (C.aSigner && C.aSigner.commune ? `<p class="msg ok">✉️ Signée par la commune et envoyée à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}. Joignez la convention signée par les deux parties dès son retour.</p>` : "")
-            + `<div class="e-mode"><button type="button" class="btn prim" data-a="commune" title="Ranger la convention signée par la commune dans le dossier et l'envoyer au demandeur pour sa signature">✍️ Signer pour la commune et envoyer</button><label class="btn">📎 Joindre la convention signée par les deux<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`
+            + `<div class="e-mode"><button type="button" class="btn prim" data-a="commune" title="Ranger la convention signée par la commune dans le dossier et l'envoyer au demandeur pour sa signature">${CACHET_IMG ? "✉️ Envoyer au demandeur pour sa signature" : "✍️ Signer pour la commune et envoyer"}</button><label class="btn">📎 Joindre la convention signée par les deux<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`
           : mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>L'utilisateur</span><input type="text" id="c-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom du signataire"></label><canvas class="sig" id="c-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
           : `<p class="petit">1. Imprimez la convention (ou envoyez-la par e-mail). 2. Faites-la signer à la main. 3. Joignez le scan ou la photo de la convention signée : elle est rangée dans le dossier et la pièce est cochée.${C.aSigner ? ` <b>Envoyée à signer à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}.</b>` : ""}</p>`
@@ -1862,12 +1864,18 @@
         + `<div class="tp-ap"><canvas id="tp-c" width="360" height="360"></canvas></div>`
         + `<p class="petit">Tamponnez une feuille blanche, prenez-la en photo bien à plat (ou scannez-la), puis choisissez l'image : le fond blanc est retiré tout seul.</p>`
         + `<div class="e-mode"><label class="btn">📷 Choisir l'image du tampon<input type="file" id="tp-f" accept="image/*" hidden></label><button type="button" class="btn" data-a="son">🔊 Essayer</button></div>`
+        + `<label class="champ" style="margin-top:14px"><span>Représentant de la commune (nom et qualité)</span><input type="text" id="tp-rep" maxlength="80" value="${esc(representant())}" placeholder="Ex. Laetitia Martin, adjointe au maire"></label>`
+        + `<p class="petit">Rempli d'office dans « Pour la commune » des conventions et états des lieux : il ne reste qu'à apposer le tampon (modifiable au cas par cas).</p><div class="e-mode"><button type="button" class="btn" data-a="rep">Enregistrer le représentant</button></div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok"${pret ? "" : " disabled"}>Enregistrer ce tampon</button></div>`;
       const c = q("#tp-c"), g = c.getContext("2d"); g.clearRect(0, 0, 360, 360); const im = pret || CACHET_IMG;
       if (im) { const k = Math.min(330 / im.width, 330 / im.height); g.drawImage(im, (360 - im.width * k) / 2, (360 - im.height * k) / 2, im.width * k, im.height * k); }
       else { g.fillStyle = "#999"; g.font = "16px sans-serif"; g.textAlign = "center"; g.fillText("Aucun tampon", 180, 185); }
       q('[data-a="x"]').onclick = f.fermer; q('[data-a="son"]').onclick = sonTampon;
+      q('[data-a="rep"]').onclick = async () => { const v = q("#tp-rep").value.trim(), b = q('[data-a="rep"]'); b.disabled = true;
+        try { const k = await api("reglages-dossier", { tampon: { representant: v }, pieces: piecesListe() }); if (!k.tampon) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          DATA.reglages = Object.assign({}, DATA.reglages, { tampon: k.tampon }); dessiner(v ? "✅ Représentant enregistré : « " + esc(v) + " » sera pré-rempli." : "Représentant retiré.", "ok"); if (apres) apres();
+        } catch (e) { b.disabled = false; dessiner(esc(e.message), "err"); } };
       q("#tp-f").onchange = async () => { const fl = q("#tp-f").files[0]; if (!fl) return;
         try { const i = await new Promise((ok, ko) => { const x = new Image(); x.onload = () => ok(x); x.onerror = () => ko(new Error("Image illisible.")); x.src = URL.createObjectURL(fl); });
           // Réduit à 600 px, fond clair rendu transparent, recadré au plus près de l'encre
@@ -2390,7 +2398,7 @@
           ligneBtn("pieces", "Pièces à fournir", np + " pièce" + (np > 1 ? "s" : "") + ", délais et types de demandeurs"))
         + bloc("📝", "Documents",
           ligneBtn("edl", "État des lieux", nedl + " points vérifiés" + (Object.keys(edlConf().salles || {}).length ? ", listes propres à " + Object.keys(edlConf().salles).length + " salle" + (Object.keys(edlConf().salles).length > 1 ? "s" : "") : "") + ", photos, textes, logo")
-          + ligneBtn("tampon", "🔴 Tampon de la mairie", (DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste sur les conventions et états des lieux" : CACHET_IMG ? "tampon provisoire (repris d'un document) · déposez le vôtre" : "aucun · déposez l'image du tampon")
+          + ligneBtn("tampon", "🔴 Tampon de la mairie", ((DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste sur les conventions et états des lieux" : (CACHET_IMG ? "tampon provisoire (repris d'un document) · déposez le vôtre" : "aucun · déposez l'image du tampon")) + (representant() ? " · représentant : " + esc(representant()) : " · représentant à indiquer"))
           + ligneBtn("reglement", "Règlement intérieur des salles", (() => { const g = reglementConf(); return g.chemin ? "PDF du " + frJour(g.le) + " · page de demande, e-mail d'acceptation, dépôt, convention" : g.lien ? "lien de la console · déposez le PDF pour le gérer ici" : "aucun · déposez le PDF (page de demande, e-mails, convention)"; })())
           + ligneBtn("convention", "Modèle de convention", nart + " articles, pré-remplis avec la réservation")
           + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés"))
