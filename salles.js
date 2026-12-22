@@ -339,6 +339,7 @@
     try {
       const j = await api("lister", { du, au });
       DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {}, demandes: j.demandes || [] }; TOUT_T = 0; majDemandes();
+      if (SESSION && SESSION.gestion) cachetMairie();
       HORS_LIGNE = false; marquerReseau(); await ATTENTE.appliquer();   // les enregistrements en attente restent visibles
       { const v = ((DATA.reglages || {}).defauts || {}).vue; if (!VUE_CHOISIE && v && v !== VUE) { VUE = v; setTimeout(() => charger(), 0); } }
       ecrire("pav-salles-donnees", JSON.stringify({ code: CODE, quand: new Date().toISOString(), du, au, data: DATA }));
@@ -923,7 +924,17 @@
   const logoEdl = () => { const l = [MODELES().logo || edlConf().logo || P("logo") || (CONF.commune || {}).logo].filter(Boolean).concat(logoCollecte()), cle = l.join("|");
     return LOGOS[cle] || (LOGOS[cle] = (async () => { for (const u of l) { const i = await chargerLogo(u); if (i) return i; } return null; })()); };
   // Cachet de la mairie (21/12) : cachet.png posé sur le site de la commune ; laissé de côté s'il n'existe pas.
-  let CACHET = null; const cachetMairie = () => CACHET || (CACHET = chargerLogo(new URL("cachet.png", location.href.split("#")[0].split("?")[0]).href));
+  /* 🔴 Tampon de la mairie (22/12) : réglage de la commune (⚙️ Paramètres → Tampon de la mairie, image publiée sur le site de l'appli),
+     sinon cachet.png posé sur le site. Gardé aussi en mémoire (CACHET_IMG) pour les fenêtres qui s'ouvrent sans attendre. */
+  let CACHET = null, CACHET_IMG = null;
+  const tamponUrl = () => { const t = (DATA.reglages || {}).tampon, base = location.href.split("#")[0].split("?")[0]; return new URL(t && /^tampon\//.test(t.chemin || "") ? t.chemin : "cachet.png", base).href; };
+  const cachetMairie = () => CACHET || (CACHET = chargerLogo(tamponUrl()).then(i => (CACHET_IMG = i)));
+  // Coup de tampon : petit bruit sourd fabriqué sur place (aucun fichier son)
+  function sonTampon() { try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; const a = sonTampon.a || (sonTampon.a = new A()); if (a.state === "suspended") a.resume();
+    const t = a.currentTime, o = a.createOscillator(), g = a.createGain(); o.type = "sine"; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + .12);
+    g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + .18); o.connect(g).connect(a.destination); o.start(t); o.stop(t + .2);
+    const n = a.createBuffer(1, a.sampleRate * .06, a.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const b = a.createBufferSource(), gb = a.createGain(); b.buffer = n; gb.gain.value = .35; b.connect(gb).connect(a.destination); b.start(t); if (navigator.vibrate) navigator.vibrate(30); } catch {} }
   // Logo en petite image intégrée (pour l'en-tête du courriel quand aucun logo n'est réglé côté serveur).
   let LOGO_DATA = null;
   const logoData = () => LOGO_DATA || (LOGO_DATA = logoEdl().then(i => { if (!i) return ""; try {
@@ -1175,7 +1186,9 @@
     const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
     cv.addEventListener("pointerdown", e => { if (cv.classList.contains("verr")) return; e.preventDefault(); cv.setPointerCapture(e.pointerId); trace = true; vide = false; touche = true; const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .1, y); g.stroke(); });
     cv.addEventListener("pointermove", e => { if (!trace) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); });
-    ["pointerup", "pointercancel"].forEach(t => cv.addEventListener(t, () => { trace = false; }));
+    // Protégée dès qu'on a fini de signer : reverrouillée 1,5 s après le dernier trait (un passage du doigt ne l'abîme plus)
+    let tv = 0; ["pointerup", "pointercancel"].forEach(t => cv.addEventListener(t, () => { trace = false; clearTimeout(tv); tv = setTimeout(() => { if (!trace && !vide) verrou(true); }, 1500); }));
+    cv.addEventListener("pointerdown", () => clearTimeout(tv));
     return { vide: () => vide, touche: () => touche, effacer: () => { g.clearRect(0, 0, cv.width, cv.height); vide = true; touche = true; verrou(false); },
       // Signature déjà faite (reprise pour une modification) : redessinée telle quelle
       charger: url => new Promise(ok => { const i = new Image(); i.onload = () => { g.drawImage(i, 0, 0, cv.width, cv.height); vide = false; verrou(true); ok(); }; i.onerror = () => ok(); i.src = url; }),
@@ -1184,6 +1197,20 @@
       compacte: () => { if (vide) return ""; const c = document.createElement("canvas"); c.width = 300; c.height = 103; const k = c.getContext("2d"); k.drawImage(cv, 0, 0, c.width, c.height);
         const im = k.getImageData(0, 0, c.width, c.height), d = im.data; for (let i = 0; i < d.length; i += 4) { const on = d[i + 3] > 70; d[i] = 19; d[i + 1] = 50; d[i + 2] = 91; d[i + 3] = on ? 255 : 0; }
         k.putImageData(im, 0, 0); return c.toDataURL("image/png"); } };
+  }
+  /* 🔴 Zone « Pour la commune » avec le tampon de la mairie (22/12) : un appui sur « Apposer le tampon » le pose (bruit de tampon), un autre le retire.
+     Même interface que zoneSignature ; « tampon » est gardé dans le dossier à la place d'une image. Sans tampon réglé : signature au doigt. */
+  const zoneCommune = cv => CACHET_IMG ? zoneTampon(cv) : zoneSignature(cv);
+  function zoneTampon(cv) {
+    const g = cv.getContext("2d"); let pose = false, touche = false;
+    const bloc = cv.parentNode, ef = bloc && bloc.querySelector('[data-ef="g"]'); if (ef) ef.hidden = true;
+    cv.classList.add("tp-z"); const bt = document.createElement("button"); bt.type = "button"; bt.className = "btn tp-b"; cv.after(bt);
+    const dess = () => { const r = cv.getBoundingClientRect(); cv.width = Math.max(200, Math.round(r.width * 2)); cv.height = Math.round(cv.width * 162 / 472); g.clearRect(0, 0, cv.width, cv.height);
+      if (pose && CACHET_IMG) { const h = cv.height * .94, k = h / CACHET_IMG.height, w = CACHET_IMG.width * k; g.save(); g.translate(cv.width * .62, cv.height / 2); g.rotate(-.1); g.globalAlpha = .93; g.drawImage(CACHET_IMG, -w / 2, -h / 2, w, h); g.restore(); }
+      bt.textContent = pose ? "Retirer le tampon" : "🔴 Apposer le tampon de la mairie"; bt.classList.toggle("prim", !pose); cv.classList.toggle("pose", pose); };
+    bt.onclick = () => { pose = !pose; touche = true; if (pose) { sonTampon(); cv.classList.remove("coup"); void cv.offsetWidth; cv.classList.add("coup"); } dess(); cv.dispatchEvent(new Event("pointerup")); };
+    dess();
+    return { tampon: true, vide: () => !pose, touche: () => touche, effacer: () => { pose = false; touche = true; dess(); }, charger: v => { pose = !!v; dess(); return Promise.resolve(); }, compacte: () => pose ? "tampon" : "" };
   }
   /* Fenêtre de l'état des lieux. ctx : { st (réservation en cours), sens, jour, fiche, envoyerPj(file), apres() } */
   function etatDesLieux(ctx) {
@@ -1261,7 +1288,7 @@
             : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-rempli</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">Valider et ranger dans le dossier</button>` : ""}</div>`;
-      if (mode === "ecran") { sigG = zoneSignature(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); // anciennes signatures lourdes : recompactées au passage
+      if (mode === "ecran") { sigG = zoneCommune(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); // anciennes signatures lourdes : recompactées au passage
         if (sigs.g) sigG.charger(sigs.g).then(() => { if (sigs.g.length > 4000) sigs.g = sigG.compacte(); }); if (sigs.d) sigD.charger(sigs.d).then(() => { if (sigs.d.length > 4000) sigs.d = sigD.compacte(); }); }
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-ei]").forEach(b => b.onclick = () => { lire(); const v = items[b.dataset.ei]; v.e = v.e === b.dataset.e ? "" : b.dataset.e; box.querySelectorAll(`[data-ei="${b.dataset.ei}"]`).forEach(x => x.classList.toggle("on", x.dataset.e === v.e)); majRub(b); });
@@ -1631,7 +1658,7 @@
     const hb = S(150), bloc = (x, titre, s, cachet) => { police(S(22), true); g.fillStyle = "#111"; g.fillText(titre, x, y); police(S(19)); g.fillStyle = "#555"; g.fillText(cachet ? "Signature et cachet de la mairie" : "« Lu et approuvé »", x, y + S(28)); police(S(20)); g.fillStyle = "#111"; g.fillText(s.nom || "Nom : ____________________", x, y + S(54));
       g.strokeStyle = "#999"; g.lineWidth = 1.5; g.strokeRect(x, y + S(84), 440, hb); if (s.img) g.drawImage(s.img, x + 4, y + S(84) + 4, 432, hb - 8);
       // Cachet de la mairie posé en bas à droite du cadre de la commune, un peu en débord comme un vrai tampon
-      if (cachet && d.cachet) { const t = S(190), k = t / Math.max(d.cachet.width, d.cachet.height); g.save(); g.globalAlpha = .92; g.translate(x + 440 - t * .55, y + S(84) + hb - t * .45); g.rotate(-0.12); g.drawImage(d.cachet, -d.cachet.width * k / 2, -d.cachet.height * k / 2, d.cachet.width * k, d.cachet.height * k); g.restore(); } };
+      if (cachet && d.cachet && d.gest.tamponSeul) { const t = S(190), k = t / Math.max(d.cachet.width, d.cachet.height); g.save(); g.globalAlpha = .92; g.translate(x + 440 - t * .55, y + S(84) + hb - t * .45); g.rotate(-0.12); g.drawImage(d.cachet, -d.cachet.width * k / 2, -d.cachet.height * k / 2, d.cachet.width * k, d.cachet.height * k); g.restore(); } };
     bloc(M, "Pour la commune", d.gest, true); bloc(W / 2 + 10, "L'utilisateur", d.dem);
     pages.forEach((p, i) => {
       const k = p.getContext("2d"); k.textBaseline = "top";
@@ -1663,7 +1690,7 @@
     const sa = salle(st.salle), jourTxt = fr(deIso(ctx.jour), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     box.innerHTML = `<h2>${esc(titreDoc("conv"))}</h2><p class="sous">⏳ Préparation…</p>`;
     const logo = await logoEdl(), cachet = await cachetMairie();
-    let sigG = null, sigD = null, apOuvert = false;
+    let sigG = null, sigD = null, apOuvert = true;   // relecture ouverte d'office (22/12)
     const court = "Convention";
     function lire() {
       const p = q("#c-part"); if (p) part = p.value.trim().slice(0, 3000);
@@ -1714,8 +1741,8 @@
       apd.addEventListener("toggle", () => { apOuvert = apd.open; if (apd.open) { lire(); majAp(); } }); majAp();
       let tm = 0; q("#c-part").addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { lire(); majAp(); }, 500); });
       box.querySelectorAll("[data-ch]").forEach(x => x.addEventListener("change", () => { lire(); majAp(); }));
-      if (mode === "ecran") { sigG = zoneSignature(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
-      if (mode === "commune") { sigG = zoneSignature(q("#c-sg")); sigD = null; if (sigs.g) sigG.charger(sigs.g); }
+      if (mode === "ecran") { sigG = zoneCommune(q("#c-sg")); sigD = zoneSignature(q("#c-sd")); if (sigs.g) sigG.charger(sigs.g); if (sigs.d) sigD.charger(sigs.d); }
+      if (mode === "commune") { sigG = zoneCommune(q("#c-sg")); sigD = null; if (sigs.g) sigG.charger(sigs.g); }
       if (sigs.g || sigs.d) setTimeout(majAp, 300);   // signatures reprises : l'aperçu les montre une fois redessinées
       let ts = 0; box.querySelectorAll("canvas.sig").forEach(cv => ["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, () => { clearTimeout(ts); ts = setTimeout(majAp, 400); })));
       box.querySelectorAll("[data-ef]").forEach(b => b.addEventListener("click", () => setTimeout(majAp, 50)));
@@ -1750,7 +1777,7 @@
     function remplacer(id) { if (C.pj && C.pj !== id) { const k = st.pj.findIndex(x => x.id === C.pj); if (k >= 0) st.pj.splice(k, 1); } C.pj = id; }
     async function valider() {
       lire();
-      if (sigG.vide() || sigD.vide()) return dire2("Les deux signatures sont nécessaires (commune et utilisateur).", "err");
+      if (sigG.vide() || sigD.vide()) return dire2(sigG.tampon ? (sigG.vide() ? "Apposez le tampon de la mairie" : "Faites signer l'utilisateur") + " avant de valider." : "Les deux signatures sont nécessaires (commune et utilisateur).", "err");
       if (!nomD) return dire2("Indiquez le nom du signataire pour l'utilisateur.", "err");
       const img = id => { const cv = q(id), i = new Image(); i.src = cv.toDataURL("image/png"); return new Promise(ok => { i.onload = () => ok(i); }); };
       const b = q('[data-a="ok"]'); b.disabled = true; dire2("⏳ Préparation de la convention signée…");
@@ -1773,7 +1800,7 @@
         const k = m.message.search(/\n\s*(Cordialement|Bien cordialement|Bien à vous)/i); m.message = k > 0 ? m.message.slice(0, k) + txt + m.message.slice(k) : m.message + txt; } catch {}
     }
     async function signerCommune() {
-      lire(); if (!sigG || sigG.vide()) return dire2("Signez d'abord pour la commune, dans le cadre « Pour la commune ».", "err");
+      lire(); if (!sigG || sigG.vide()) return dire2(sigG && sigG.tampon ? "Apposez d'abord le tampon de la mairie, dans le cadre « Pour la commune »." : "Signez d'abord pour la commune, dans le cadre « Pour la commune ».", "err");
       if (!nomG) return dire2("Indiquez le nom et la qualité du signataire pour la commune.", "err");
       const b = q('[data-a="commune"]'); b.disabled = true; dire2("⏳ Préparation de la convention signée par la commune…");
       try {
@@ -1826,6 +1853,45 @@
     dessiner();
   }
   /* Modèle de convention de la commune (⚙️ Paramètres). */
+  /* 🔴 Réglage du tampon de la mairie (22/12) : photo ou scan du tampon ; le fond blanc devient transparent, l'image est réduite,
+     puis publiée sur le site de l'appli (jamais dans la base). « Essayer » joue le bruit du tampon. */
+  async function reglagesTampon(apres) {
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); let pret = null;
+    const dessiner = (msg, cl) => {
+      box.innerHTML = `<h2>🔴 Tampon de la mairie</h2><p class="sous">Il est apposé d'un geste (« Apposer le tampon ») dans le cadre « Pour la commune » des conventions et des états des lieux, avec un bruit de tampon.</p>`
+        + `<div class="tp-ap"><canvas id="tp-c" width="360" height="360"></canvas></div>`
+        + `<p class="petit">Tamponnez une feuille blanche, prenez-la en photo bien à plat (ou scannez-la), puis choisissez l'image : le fond blanc est retiré tout seul.</p>`
+        + `<div class="e-mode"><label class="btn">📷 Choisir l'image du tampon<input type="file" id="tp-f" accept="image/*" hidden></label><button type="button" class="btn" data-a="son">🔊 Essayer</button></div>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok"${pret ? "" : " disabled"}>Enregistrer ce tampon</button></div>`;
+      const c = q("#tp-c"), g = c.getContext("2d"); g.clearRect(0, 0, 360, 360); const im = pret || CACHET_IMG;
+      if (im) { const k = Math.min(330 / im.width, 330 / im.height); g.drawImage(im, (360 - im.width * k) / 2, (360 - im.height * k) / 2, im.width * k, im.height * k); }
+      else { g.fillStyle = "#999"; g.font = "16px sans-serif"; g.textAlign = "center"; g.fillText("Aucun tampon", 180, 185); }
+      q('[data-a="x"]').onclick = f.fermer; q('[data-a="son"]').onclick = sonTampon;
+      q("#tp-f").onchange = async () => { const fl = q("#tp-f").files[0]; if (!fl) return;
+        try { const i = await new Promise((ok, ko) => { const x = new Image(); x.onload = () => ok(x); x.onerror = () => ko(new Error("Image illisible.")); x.src = URL.createObjectURL(fl); });
+          // Réduit à 600 px, fond clair rendu transparent, recadré au plus près de l'encre
+          const k = Math.min(1, 600 / Math.max(i.width, i.height)), cv = document.createElement("canvas"); cv.width = Math.round(i.width * k); cv.height = Math.round(i.height * k);
+          const cg = cv.getContext("2d"); cg.drawImage(i, 0, 0, cv.width, cv.height); URL.revokeObjectURL(i.src);
+          const d = cg.getImageData(0, 0, cv.width, cv.height), p = d.data; let x0 = cv.width, y0 = cv.height, x1 = 0, y1 = 0;
+          // Teinte du papier mesurée sur la photo (lumière de la pièce) : tout ce qui en est proche devient transparent
+          const ls = []; for (let o = 0; o < p.length; o += 4 * 7) ls.push(.3 * p[o] + .59 * p[o + 1] + .11 * p[o + 2]); ls.sort((a, b) => a - b); const fond = ls[Math.floor(ls.length * .7)] || 230;
+          for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) { const o = (y * cv.width + x) * 4, l = .3 * p[o] + .59 * p[o + 1] + .11 * p[o + 2], a = Math.max(0, Math.min(255, (fond - 35 - l) * 4));
+            p[o + 3] = Math.min(p[o + 3], a); if (p[o + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+          if (x1 <= x0 || y1 <= y0) throw new Error("Aucun tampon visible sur l'image : photographiez-le sur fond blanc.");
+          cg.putImageData(d, 0, 0); const r = document.createElement("canvas"); r.width = x1 - x0 + 8; r.height = y1 - y0 + 8; r.getContext("2d").drawImage(cv, x0 - 4, y0 - 4, r.width, r.height, 0, 0, r.width, r.height);
+          pret = r; dessiner("Aperçu prêt : s'il vous convient, enregistrez-le.", "ok"); sonTampon();
+        } catch (e) { dessiner(esc(e.message), "err"); } };
+      q('[data-a="ok"]').onclick = async () => { if (!pret) return; const b = q('[data-a="ok"]'); b.disabled = true; b.textContent = "Envoi…";
+        try { const j = await api("tampon-deposer", { type: "image/png", contenu64: pret.toDataURL("image/png").split(",")[1] });
+          const pj = j.pj || {}; if (!pj.chemin) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          const k = await api("reglages-dossier", { tampon: { chemin: pj.chemin }, pieces: piecesListe() }); if (!k.tampon || !k.tampon.chemin) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          DATA.reglages = Object.assign({}, DATA.reglages, { tampon: k.tampon }); CACHET = null; CACHET_IMG = pret; setTimeout(() => { CACHET = null; cachetMairie(); }, 90000);
+          pret = null; dessiner("✅ Tampon enregistré : il sera apposé sur les prochains documents (en ligne dans une minute environ).", "ok"); if (apres) apres();
+        } catch (e) { b.disabled = false; b.textContent = "Enregistrer ce tampon"; dessiner(esc(e.message), "err"); } };
+    };
+    await cachetMairie(); dessiner();
+  }
   /* 📷 Lire un document papier (21/12) : photos ou PDF envoyés à Claude par le serveur, qui renvoie une proposition (convention, état des lieux
      ou pièces à fournir). Rien n'est enregistré : la proposition revient dans l'éditeur, à relire avant « Enregistrer ». Les images ne sont pas gardées. */
   function lireDocument(sorte, apres) {
@@ -2324,6 +2390,7 @@
           ligneBtn("pieces", "Pièces à fournir", np + " pièce" + (np > 1 ? "s" : "") + ", délais et types de demandeurs"))
         + bloc("📝", "Documents",
           ligneBtn("edl", "État des lieux", nedl + " points vérifiés" + (Object.keys(edlConf().salles || {}).length ? ", listes propres à " + Object.keys(edlConf().salles).length + " salle" + (Object.keys(edlConf().salles).length > 1 ? "s" : "") : "") + ", photos, textes, logo")
+          + ligneBtn("tampon", "🔴 Tampon de la mairie", (DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste sur les conventions et états des lieux" : CACHET_IMG ? "tampon provisoire (repris d'un document) · déposez le vôtre" : "aucun · déposez l'image du tampon")
           + ligneBtn("reglement", "Règlement intérieur des salles", (() => { const g = reglementConf(); return g.chemin ? "PDF du " + frJour(g.le) + " · page de demande, e-mail d'acceptation, dépôt, convention" : g.lien ? "lien de la console · déposez le PDF pour le gérer ici" : "aucun · déposez le PDF (page de demande, e-mails, convention)"; })())
           + ligneBtn("convention", "Modèle de convention", nart + " articles, pré-remplis avec la réservation")
           + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés"))
@@ -2341,7 +2408,7 @@
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
       box.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireP(); ficheSalle(DATA.salles.find(x => x.id === b.dataset.salle) || null, () => dessiner()); });
-      const ouvrir = { pieces: reglagesDossier, edl: reglagesEdl, reglement: () => reglagesReglement(() => dessiner()), convention: reglagesConvention, courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
+      const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: reglagesEdl, reglement: () => reglagesReglement(() => dessiner()), convention: reglagesConvention, courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
       q('[data-a="x"]').onclick = f.fermer;
       const bpa = q('[data-a="partager"]'); if (bpa) bpa.onclick = async () => {

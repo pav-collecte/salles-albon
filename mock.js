@@ -122,6 +122,7 @@
       return { ok: true };
     }
     // 📷 Lecture d'un document papier : en démonstration, une proposition fixe (le vrai serveur l'envoie à Claude).
+    if (q.action === "tampon-deposer") return { ok: true, pj: { chemin: "tampon/tampon-20261222-demo01.png", public: true } };
     if (q.action === "document-lire") { if (!(q.fichiers || []).length) return { ok: false, motif: "Joignez une ou plusieurs photos (JPEG, PNG) ou un PDF du document." };
       const P = { convention: { titre: "Convention de location de la salle « {salle} » par un particulier de la commune (max 50 personnes)", parties: "", salle: "Salle Florence Arthaud", cas: "part-hab", final: "", remarques: "",
           articles: [{ titre: "Coût de la location", texte: "À verser le jour de la remise des clés avec la caution de {caution} : tarif d'après le tableau joint (annexe 1)." }, { titre: "Consignes particulières", texte: "Horaires d'arrêt impératif de toute manifestation à 02 h 00." }] },

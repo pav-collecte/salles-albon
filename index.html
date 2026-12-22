@@ -489,6 +489,13 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .sig-on { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; padding: 10px 16px; border-radius: 999px; border: 1.5px solid #13325b; background: #fff; color: #13325b; font: inherit; font-weight: 600; cursor: pointer; }
 .sig-on.coin { inset: auto 6px 6px auto; margin: 0; padding: 5px 10px; font-size: 13px; }
 /* Convention en deux blocs : 1 compléter, 2 signer */
+.tp-z { border: 1.5px solid #d5dbe3 !important; background: #fff; max-width: 420px; touch-action: pan-y; }
+.tp-z.pose { border-color: #b3261e66 !important; }
+.tp-z.coup { animation: tpcoup .28s ease-out; }
+@keyframes tpcoup { 0% { transform: scale(1.06); filter: brightness(.9); } 60% { transform: scale(.985); } 100% { transform: none; } }
+.tp-b { margin-top: 8px; } .tp-b.prim { background: #b3261e; border-color: #b3261e; }
+.tp-ap { display: flex; justify-content: center; padding: 8px; background: repeating-conic-gradient(#f1f3f6 0% 25%, #fff 0% 50%) 50% / 20px 20px; border-radius: 12px; margin: 8px 0; }
+.tp-ap canvas { width: 180px; height: 180px; }
 .c-bloc { border: 1px solid var(--soft); border-radius: 14px; padding: 12px 14px; margin: 12px 0; background: #fff; }
 .c-bloc-sig { border: 2px solid #13325b; background: #f6f9fd; }
 .c-bloc-t { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; color: #13325b; margin-bottom: 8px; }
