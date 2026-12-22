@@ -1706,7 +1706,7 @@
             + `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer à signer</button><button type="button" class="btn" data-a="asigner">✉️ Envoyer à signer</button><label class="btn prim">📎 Joindre la convention signée<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`)
         + `</section>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "commune" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention avec la signature de la commune déjà tracée">🖨️ Imprimer</button>` : ""}${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention telle qu'elle est à l'écran, avec les signatures déjà tracées">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">✅ Valider</button>` : ""}</div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn" data-a="brouillon" title="Garder ce qui est rempli (champs, conditions, type, noms, signatures déjà faites) pour finir plus tard">💾 Enregistrer</button>${mode === "commune" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention avec la signature de la commune déjà tracée">🖨️ Imprimer</button>` : ""}${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention telle qu'elle est à l'écran, avec les signatures déjà tracées">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">✅ Valider</button>` : ""}</div>`;
       // Aperçu replié par défaut : la signature reste juste sous les conditions, sans faire défiler les pages.
       // Relecture avec les signatures déjà tracées (22/12 : l'aperçu les montrait vides)
       const sigImg = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
@@ -1730,6 +1730,10 @@
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
+      // 22/12 : préparer la convention à l'avance — brouillon enregistré dans le dossier, repris tel quel à la prochaine ouverture
+      q('[data-a="brouillon"]').onclick = async () => { const b = q('[data-a="brouillon"]'); lire(); C.brouillon = auj; garder(false); b.disabled = true; dire2("⏳ Enregistrement…");
+        const res = await ctx.sauver(); b.disabled = false; if (!res || res.erreur) return dire2("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err");
+        dire2("💾 Enregistrée : vous la retrouverez telle quelle dans le dossier pour la finir et la signer plus tard.", "ok"); };
       const as = q('[data-a="asigner"]'); if (as) as.onclick = aSigner;
       const sc1 = q('[data-a="commune"]'); if (sc1) sc1.onclick = signerCommune;
       const sc = q("#c-scan"); if (sc) sc.onchange = async () => { const fi2 = sc.files[0]; sc.value = ""; if (!fi2) return; lire(); dire2("⏳ Envoi…");
@@ -2681,9 +2685,10 @@
         + (vierge ? `<button type="button" class="dp-doc" data-dpv="${esc(vierge.id)}" title="Convention pré-remplie envoyée ou à envoyer pour signature">📄 à signer</button>` : "")
         + (cdoc ? `<button type="button" class="dp-doc" data-dsend="${esc(cdoc.id)}" data-sn="conv" aria-label="Envoyer la convention par e-mail">✉️</button>` : "")
         // 22/12 : supprimer la convention, même signée ou envoyée, pour recommencer
-        + (cv.fait || cv.pj || cv.pjVierge || cv.envoi || cv.aSigner || cv.sign ? `<button type="button" class="dp-doc" data-convx="1" title="Supprimer cette convention (même signée ou envoyée) pour en refaire une">🗑️ supprimer</button>` : "");
+        + (cv.fait || cv.pj || cv.pjVierge || cv.envoi || cv.aSigner || cv.sign || cv.brouillon ? `<button type="button" class="dp-doc" data-convx="1" title="Supprimer cette convention (même signée ou envoyée) pour en refaire une">🗑️ supprimer</button>` : "");
       const convNote = () => cv.envoi ? `<small class="petit dp-env">🔒 envoyée à ${esc(cv.envoi.a)} le ${esc(fr(deIso(cv.envoi.le), { day: "numeric", month: "short" }))} : verrouillée</small>`
-        : cv.aSigner && !cv.fait ? `<small class="petit dp-env">✉️ envoyée à signer à ${esc(cv.aSigner.a)} le ${esc(fr(deIso(cv.aSigner.le), { day: "numeric", month: "short" }))}</small>` : "";
+        : cv.aSigner && !cv.fait ? `<small class="petit dp-env">✉️ envoyée à signer à ${esc(cv.aSigner.a)} le ${esc(fr(deIso(cv.aSigner.le), { day: "numeric", month: "short" }))}</small>`
+        : cv.brouillon && !cv.fait ? `<small class="petit dp-env">💾 préparée le ${esc(fr(deIso(cv.brouillon), { day: "numeric", month: "short" }))}, à signer</small>` : "";
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
         + `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}</div>`
         + `<div class="dos-btns">${boutonTel(telDe(st, d, typeof ficheChoisie === "function" ? ficheChoisie() : null), st.qui)}<button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier complet</button>${["soldee", "annulee"].includes(st.statut) ? "" : `<button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button>`}</div>`
