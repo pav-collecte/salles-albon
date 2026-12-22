@@ -388,6 +388,14 @@ button.pj { cursor: pointer; } button.pj:hover { border-color: var(--brand); }
 .dp .dp-doc { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--brand); border-radius: 999px; padding: 6px 10px; font: inherit; font-size: .8rem; font-weight: 600; text-decoration: none; }
 .dp input[type=date] { padding: 2px 6px; font: inherit; font-size: .8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .dp.retard b { color: var(--alert); }
+/* Téléphone (22/12 : boutons par-dessus le nom de la pièce) : les boutons passent sur leur propre ligne, sous le nom et l'échéance */
+@media (max-width: 640px) {
+  .dp { grid-template-columns: minmax(0, 1fr) auto; }
+  .dp .dp-act { grid-column: 1 / -1; grid-row: 3; justify-content: flex-start; padding-left: 28px; margin-top: 4px; }
+  .dp > .pj-x { grid-column: 2; grid-row: 1; }
+  .dp .dp-env { grid-row: 4; }
+  .dp .dp-info { grid-column: 1 / -1; }
+}
 .dp-plus { display: flex; gap: 6px; margin-top: 6px; } .dp-plus input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: .88rem; background: var(--surface); color: var(--ink); }
 .dos-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px 10px; }
 .dos-g label { display: flex; flex-direction: column; gap: 2px; font-size: .78rem; color: var(--muted); margin: 0; }
