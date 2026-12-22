@@ -1525,6 +1525,60 @@
       box.querySelectorAll("[data-pp]").forEach(e => { l[+e.dataset.pp].photo = e.checked; });
       ["intro", "mention", "mention_sortie"].forEach(k => { const e = q("#r-" + k); if (e) tx[k] = e.value.trim(); });
     };
+    // 22/12 : l'état des lieux tel qu'il sortira, modifiable directement (pièces, points, nombres, défauts connus, textes) + aperçu final.
+    function editeurEdl(info) {
+      lireR(); const nomC = cible === "commune" ? "liste commune" : (DATA.salles.find(x => x.id === cible) || {}).nom || "";
+      const pts = cible === "commune" ? l : Mo.texteVersPoints(txs[cible] || "");
+      const g0 = fenetre(""), bx = g0.querySelector(".fen"); bx.classList.add("large");
+      const ligne = p => `<div class="eb-l"><span class="eb-nom" data-edit="1" data-ph="Point vérifié">${esc(p.nom)}</span><span class="eb-nb" data-edit="1" data-ph="nb">${esc(p.prevu || "")}</span><span class="eb-av" data-edit="1" data-ph="défaut connu">${esc(p.avant || "")}</span><button type="button" class="pj-x eb-x" aria-label="Retirer">✕</button></div>`;
+      const rub = (nom, lignes) => `<div class="eb-r"><div class="eb-rh"><span class="eb-rn" data-edit="1" data-ph="Pièce (ex. Cuisine)">${esc(nom)}</span><button type="button" class="pj-x eb-rx" aria-label="Retirer la pièce">✕</button></div><div class="eb-ls">${lignes.map(ligne).join("")}</div><button type="button" class="lien eb-plus">+ point</button></div>`;
+      const grp = []; let cur = null; pts.forEach(p => { if (p.rub) { cur = { nom: p.nom, l: [] }; grp.push(cur); } else { if (!cur) { cur = { nom: "", l: [] }; grp.push(cur); } cur.l.push(p); } });
+      if (!grp.length) grp.push({ nom: "Salle", l: [] });
+      const lireE = () => { const out = []; bx.querySelectorAll(".eb-r").forEach(r => { const n = texteEdit(r.querySelector(".eb-rn")).replace(/\s+/g, " ").trim(); if (n) out.push("## " + n);
+          r.querySelectorAll(".eb-l").forEach(x => { const [a, b, c] = [".eb-nom", ".eb-nb", ".eb-av"].map(s => texteEdit(x.querySelector(s)).replace(/[|\n]+/g, " ").trim()); if (a) out.push(a + (b || c ? " | " + b + (c ? " | " + c : "") : "")); }); });
+        return { texte: out.join("\n"), intro: texteEdit(bx.querySelector("[data-ed='intro']")).trim(), mention: texteEdit(bx.querySelector("[data-ed='mention']")).trim() }; };
+      bx.innerHTML = `<h2>${info ? "✅ " : "✍️ "}État des lieux · ${esc(nomC)}</h2><p class="sous">${info ? esc(info.msg) + " " : ""}Voici le document : touchez un texte pour le modifier. Une ligne = un point vérifié, avec le nombre prévu et un défaut déjà connu.</p>`
+        + (info && info.remarques ? `<p class="msg">🔎 Remarques de la lecture : ${esc(info.remarques)}</p>` : "")
+        + `<div class="ed-vue" role="tablist"><button type="button" role="tab" class="on" data-vue="edit">✍️ Modifier le texte</button><button type="button" role="tab" data-vue="final">👁️ Aperçu du document final</button></div>`
+        + `<div class="ed-final" hidden><p class="petit">Le document tel qu'il sera imprimé (état des lieux d'entrée, exemple fictif).</p><div class="e-apercu ed-pages"></div><div class="e-mode"><button type="button" class="btn" data-a="impf">🖨️ Imprimer cet aperçu</button></div></div>`
+        + `<div class="ed-zone"><div class="ed-feuille"><div class="ed-tete"><div class="ed-com">Commune de ${esc(nomCommune())}</div><div class="ed-titre">${esc(SENS_EDL.entree)}</div><div class="ed-li"><b>Salle</b><span>${esc(cible === "commune" ? "(toutes les salles sans liste propre)" : nomC)}</span></div></div>`
+          + `<div class="ed-ax ed-intro" data-edit="1" data-ed="intro" data-ph="Texte en tête du document">${htmlEdit(tx.intro)}</div>`
+          + `<div class="eb-tete"><span>Point vérifié</span><span>Nb</span><span>Défaut connu</span><span></span></div><div class="eb-rs">${grp.map(g => rub(g.nom, g.l)).join("")}</div>`
+          + `<button type="button" class="btn ed-plus" data-a="rub">+ Ajouter une pièce</button>`
+          + `<div class="ed-ax ed-fin" data-edit="1" data-ed="mention" data-ph="Mention avant les signatures">${htmlEdit(tx.mention)}</div>`
+          + `<div class="ed-sig"><div><b>Pour la commune</b><span>Signature</span></div><div><b>L'utilisateur</b><span>Signature</span></div></div></div></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">${info ? "✏️ Retoucher dans la liste" : "Fermer sans garder"}</button><button type="button" class="btn prim" data-a="ok">💾 Enregistrer</button></div>`;
+      const brancherE = r => {
+        r.querySelectorAll("[data-edit]").forEach(el => {
+          el.addEventListener("click", ev => { if (el.isContentEditable) return; el.contentEditable = "true"; el.focus(); const rg = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null; if (rg && el.contains(rg.startContainer)) { const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(rg); } });
+          el.addEventListener("blur", () => { el.contentEditable = "false"; });
+          el.addEventListener("paste", ev => { ev.preventDefault(); document.execCommand("insertText", false, (ev.clipboardData || window.clipboardData).getData("text/plain")); });
+          if (!el.dataset.ed) el.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); const l0 = el.closest(".eb-l"); if (l0) { const d = document.createElement("div"); d.innerHTML = ligne({ nom: "" }); const n = d.firstChild; l0.after(n); brancherE(n); const s = n.querySelector(".eb-nom"); s.contentEditable = "true"; s.focus(); } } });
+        });
+        r.querySelectorAll(".eb-x").forEach(b => b.onclick = () => b.closest(".eb-l").remove());
+        r.querySelectorAll(".eb-rx").forEach(b => b.onclick = () => { if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Retirer la pièce ?"; b.classList.add("dang"); return; } b.closest(".eb-r").remove(); });
+        r.querySelectorAll(".eb-plus").forEach(b => b.onclick = () => { const d = document.createElement("div"); d.innerHTML = ligne({ nom: "" }); const n = d.firstChild; b.previousElementSibling.appendChild(n); brancherE(n); const s = n.querySelector(".eb-nom"); s.contentEditable = "true"; s.focus(); });
+      };
+      brancherE(bx);
+      bx.querySelector('[data-a="rub"]').onclick = () => { const d = document.createElement("div"); d.innerHTML = rub("", []); const n = d.firstChild; bx.querySelector(".eb-rs").appendChild(n); brancherE(n); const s = n.querySelector(".eb-rn"); s.contentEditable = "true"; s.focus(); };
+      let pagesF = [];
+      bx.querySelectorAll("[data-vue]").forEach(b => b.onclick = async () => {
+        bx.querySelectorAll("[data-vue]").forEach(x => x.classList.toggle("on", x === b)); const fin = b.dataset.vue === "final";
+        bx.querySelector(".ed-zone").hidden = fin; bx.querySelector(".ed-final").hidden = !fin; if (!fin) return;
+        const z = bx.querySelector(".ed-pages"); z.innerHTML = `<p class="petit">⏳ Préparation de l'aperçu…</p>`;
+        try { const r = lireE(), ps = Mo.texteVersPoints(r.texte), sa = DATA.salles.find(x => x.id === cible);
+          pagesF = pagesEdl({ constat: null, rub: ps.some(p => p.rub), sens: "entree", papier: true, commune: "Commune de " + nomCommune(), salle: sa ? sa.nom : "Salle", date: "samedi 14 mars 2027", horaires: "18:00 – 23:59",
+            demandeur: "Exemple Dupont", contact: "", intro: r.intro, mention: mentionEdl(r.mention, true), photos: null, logo: await logoEdl(),
+            items: ps.map(p => p.rub ? { rub: true, nom: p.nom } : { nom: p.nom, compte: !!p.compte, e: "", n: p.prevu || "", o: p.avant || "", nph: 0, entree: "" }), obs: "", faitLe: "____ / ____ / ________", caution: "", gest: { nom: "" }, dem: { nom: "" } });
+          z.innerHTML = pagesF.map(c => `<img src="${c.toDataURL("image/jpeg", .8)}" alt="Page du document">`).join("");
+        } catch (e) { z.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; } });
+      bx.querySelector('[data-a="impf"]').onclick = () => { if (pagesF.length) imprimerPages(pagesF); };
+      bx.querySelector('[data-a="x"]').onclick = () => g0.fermer();
+      bx.querySelector('[data-a="ok"]').onclick = () => { const r = lireE(); g0.fermer(); tx.intro = r.intro; tx.mention = r.mention;
+        if (cible === "commune") { const ps = Mo.texteVersPoints(r.texte).filter(p => !p.rub); l = ps.map((p, k) => Object.assign({}, l.find(x => x.nom === p.nom) || { id: "e" + Date.now().toString(36) + k, photo: false }, { nom: p.nom, compte: !!p.compte }, p.prevu ? { prevu: p.prevu } : {}, p.avant ? { avant: p.avant } : {})); }
+        else txs[cible] = r.texte;
+        dessiner(); const b = q('[data-a="ok"]'); if (b) b.click(); };
+    }
     function dessiner(msg, cl) {
       const nb = k => (Mo.texteVersPoints(txs[k] || "").filter(p => !p.rub)).length;
       box.innerHTML = `<h2>États des lieux</h2><p class="sous">Points vérifiés à l'entrée (remise des clés) et à la sortie (retour des clés), et textes du document. Chaque salle peut avoir sa propre liste, rangée par pièce ; sinon elle prend la liste commune.</p>`
@@ -1535,7 +1589,7 @@
           : l.map((p, i) => `<div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Point vérifié"><label class="rg-d"><input type="checkbox" data-pc="${i}"${p.compte ? " checked" : ""}> nombre</label><label class="rg-d"><input type="checkbox" data-pp="${i}"${p.photo ? " checked" : ""}> photos</label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter un point</button>`)
         + (MODELES().logo ? `<div class="champ" style="margin-top:12px"><span>Logo de la commune (en haut à droite du document)</span><div class="r-logo"><img src="${MODELES().logo}" alt="Logo"><span class="petit">Réglé dans la console (fiche de la commune) : le même logo sert aux e-mails, aux documents et aux pages publiques.</span></div></div>` : `<div class="champ" style="margin-top:12px"><span>Logo de la commune (en haut à droite du document)</span><div class="r-logo">${tx.logo ? `<img src="${tx.logo}" alt="Logo">` : `<span class="petit">Aucun logo choisi ici : celui de la commune (appli ou site de collecte) est utilisé s'il existe.</span>`}<label class="btn">🖼️ Choisir une image<input type="file" id="r-logo" accept="image/png,image/jpeg,image/webp" hidden></label>${tx.logo ? `<button type="button" class="lien" data-a="sanslogo">Retirer</button>` : ""}</div></div>`)
-        + `<div class="e-mode" style="margin-top:12px"><button type="button" class="btn" data-a="txpapier">📋 Textes du document papier (remise des clés, copie interdite, constat)</button></div>`
+        + `<div class="e-mode" style="margin-top:12px"><button type="button" class="btn prim" data-a="visuel">✍️ Voir et modifier le document</button><button type="button" class="btn" data-a="txpapier">📋 Textes du document papier (remise des clés, copie interdite, constat)</button></div>`
         + `<label class="champ"><span>Texte en tête du document</span><textarea id="r-intro" maxlength="1500" rows="2">${esc(tx.intro)}</textarea></label>`
         + `<label class="champ"><span>Mention avant les signatures — entrée</span><textarea id="r-mention" maxlength="1500" rows="3">${esc(tx.mention)}</textarea></label>`
         + `<label class="champ"><span>Mention avant les signatures — sortie</span><textarea id="r-mention_sortie" maxlength="1500" rows="2">${esc(tx.mention_sortie)}</textarea></label>`
@@ -1549,9 +1603,12 @@
         txs[cible] = m.texte; dessiner("Modèle chargé : adaptez les lignes (nombres, défauts connus), puis enregistrez."); };
       const ld = q('[data-a="lire"]'); if (ld) ld.onclick = () => { lireR(); lireDocument("edl", p => {
         const sa = salleParNom(p.salle); if (sa && sa.id !== cible && !(txs[sa.id] || "").trim()) cible = sa.id;
-        txs[cible] = String(p.texte || "").slice(0, 20000); dessiner("✅ État des lieux lu : " + Mo.texteVersPoints(txs[cible]).filter(x => !x.rub).length + " points. Relisez la liste, puis enregistrez." + (p.remarques ? " Remarques : " + p.remarques : ""));
+        txs[cible] = String(p.texte || "").slice(0, 20000); const nL = Mo.texteVersPoints(txs[cible]).filter(x => !x.rub).length;
+        dessiner("✅ État des lieux lu : " + nL + " points. Relisez la liste, puis enregistrez." + (p.remarques ? " Remarques : " + p.remarques : ""));
+        editeurEdl({ msg: "État des lieux lu : " + nL + " points.", remarques: p.remarques || "" });
       }); };
       const vd = q('[data-a="vider"]'); if (vd) vd.onclick = () => { delete txs[cible]; dessiner("Cette salle reprendra la liste commune : enregistrez pour confirmer."); };
+      q('[data-a="visuel"]').onclick = () => editeurEdl();
       q('[data-a="txpapier"]').onclick = () => { lireR(); tx = Object.assign({}, tx, Mo.EDL_TEXTES_MODELE); dessiner("Textes repris : enregistrez pour les garder."); };
       const rl = q("#r-logo"); if (rl) rl.onchange = async () => { const fi = rl.files[0]; rl.value = ""; if (!fi) return; lireR(); try { tx.logo = await logoReduit(fi); dessiner(); } catch (e) { dessiner(e.message, "err"); } };
       const sl = q('[data-a="sanslogo"]'); if (sl) sl.onclick = () => { lireR(); tx.logo = ""; dessiner(); };
@@ -2392,6 +2449,47 @@
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     function lireR() { box.querySelectorAll("[data-pn]").forEach(e => { const p = l[+e.dataset.pn]; p.nom = e.value.trim(); }); box.querySelectorAll("[data-pd]").forEach(e => { l[+e.dataset.pd].delai = Math.max(0, Math.round(num(e.value))); });
       box.querySelectorAll("[data-pa]").forEach(e => { const v = e.value.trim().slice(0, 240); if (v) l[+e.dataset.pa].aide = v; else delete l[+e.dataset.pa].aide; }); }
+    // 22/12 : le bordereau tel qu'il sortira : pièces à retourner (nom, délai, consigne) modifiables sur la page + aperçu final.
+    function editeurPieces(info) {
+      lireR(); const g0 = fenetre(""), bx = g0.querySelector(".fen"); bx.classList.add("large");
+      const ligne = (p, i) => `<div class="ep-l" data-i="${i}"><span class="ep-nom" data-edit="1" data-ph="Nom de la pièce">${esc(p.nom || "")}</span><span class="ep-d">J-<span class="ep-dl" data-edit="1" data-ph="7">${esc(String(p.delai != null ? p.delai : 7))}</span></span><button type="button" class="pj-x ep-x" aria-label="Retirer">✕</button>`
+        + `<span class="ep-aide" data-edit="1" data-ph="Consigne pour le demandeur (facultatif)">${esc(p.aide || "")}</span></div>`;
+      const lireE = () => [...bx.querySelectorAll(".ep-l")].map(x => { const i = +x.dataset.i, nom = texteEdit(x.querySelector(".ep-nom")).replace(/\s+/g, " ").trim().slice(0, 80), d = parseInt(texteEdit(x.querySelector(".ep-dl")), 10), aide = texteEdit(x.querySelector(".ep-aide")).replace(/\s+/g, " ").trim().slice(0, 240);
+        const b = i >= 0 ? Object.assign({}, l[i]) : { id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), types: [], salles: [] };
+        b.nom = nom; b.delai = Number.isFinite(d) ? Math.max(0, Math.min(90, d)) : 7; if (aide) b.aide = aide; else delete b.aide; return b; }).filter(b => b.nom);
+      const bd = convConf().bordereau || {};
+      bx.innerHTML = `<h2>${info ? "✅ " : "✍️ "}Bordereau d'envoi</h2><p class="sous">${info ? esc(info.msg) + " " : ""}Voici les pièces à retourner telles qu'elles figurent sur le bordereau : touchez un texte pour le modifier. J-7 = à fournir 7 jours avant la réservation.</p>`
+        + (info && info.remarques ? `<p class="msg">🔎 Remarques de la lecture : ${esc(info.remarques)}</p>` : "")
+        + `<div class="ed-vue" role="tablist"><button type="button" role="tab" class="on" data-vue="edit">✍️ Modifier le texte</button><button type="button" role="tab" data-vue="final">👁️ Aperçu du document final</button></div>`
+        + `<div class="ed-final" hidden><p class="petit">Le bordereau tel qu'il sera imprimé ou envoyé (exemple fictif ; chaque dossier ne reprend que les pièces de sa salle et de son type de demandeur).</p><div class="e-apercu ed-pages"></div><div class="e-mode"><button type="button" class="btn" data-a="impf">🖨️ Imprimer cet aperçu</button></div></div>`
+        + `<div class="ed-zone"><div class="ed-feuille"><div class="ed-tete"><div class="ed-com">Commune de ${esc(nomCommune())}</div><div class="petit">${esc([bd.service, bd.adresse, bd.telephone, bd.email].filter(Boolean).join(" · ") || "Coordonnées : Paramètres → Convention → bordereau")}</div><div class="ed-titre">Bordereau d'envoi</div></div>`
+          + `<p><b>Pièces à nous retourner</b></p><div class="ep-ls">${l.map(ligne).join("")}</div><button type="button" class="btn ed-plus" data-a="plusp">+ Ajouter une pièce</button></div></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">${info ? "✏️ Retoucher dans la liste" : "Fermer sans garder"}</button><button type="button" class="btn prim" data-a="ok">💾 Enregistrer</button></div>`;
+      const brancherE = r => {
+        r.querySelectorAll("[data-edit]").forEach(el => {
+          el.addEventListener("click", ev => { if (el.isContentEditable) return; el.contentEditable = "true"; el.focus(); const rg = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null; if (rg && el.contains(rg.startContainer)) { const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(rg); } });
+          el.addEventListener("blur", () => { el.contentEditable = "false"; });
+          el.addEventListener("paste", ev => { ev.preventDefault(); document.execCommand("insertText", false, (ev.clipboardData || window.clipboardData).getData("text/plain")); });
+          el.addEventListener("keydown", ev => { if (ev.key === "Enter") ev.preventDefault(); });
+        });
+        r.querySelectorAll(".ep-x").forEach(b => b.onclick = () => b.closest(".ep-l").remove());
+      };
+      brancherE(bx);
+      bx.querySelector('[data-a="plusp"]').onclick = () => { const d = document.createElement("div"); d.innerHTML = ligne({ nom: "", delai: 7 }, -1); const n = d.firstChild; bx.querySelector(".ep-ls").appendChild(n); brancherE(n); const s = n.querySelector(".ep-nom"); s.contentEditable = "true"; s.focus(); };
+      let pagesF = [];
+      bx.querySelectorAll("[data-vue]").forEach(b => b.onclick = async () => {
+        bx.querySelectorAll("[data-vue]").forEach(x => x.classList.toggle("on", x === b)); const fin = b.dataset.vue === "final";
+        bx.querySelector(".ed-zone").hidden = fin; bx.querySelector(".ed-final").hidden = !fin; if (!fin) return;
+        const z = bx.querySelector(".ed-pages"); z.innerHTML = `<p class="petit">⏳ Préparation de l'aperçu…</p>`;
+        try { const sa = DATA.salles[0] || { id: "" }, jour = "2027-03-14", r = { qui: "Exemple Dupont", salle: sa.id, date: jour };
+          const ps = lireE().map(p => ({ id: p.id, nom: p.nom, ok: false, du: iso(ajJ(deIso(jour), -(p.delai || 0))) }));
+          pagesF = pagesBordereau(await donneesBordereau(r, { contact: "Exemple Dupont", adresse: "12 rue de l'Exemple" }, ps));
+          z.innerHTML = pagesF.map(c => `<img src="${c.toDataURL("image/jpeg", .8)}" alt="Page du document">`).join("");
+        } catch (e) { z.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; } });
+      bx.querySelector('[data-a="impf"]').onclick = () => { if (pagesF.length) imprimerPages(pagesF); };
+      bx.querySelector('[data-a="x"]').onclick = () => g0.fermer();
+      bx.querySelector('[data-a="ok"]').onclick = () => { l = lireE(); g0.fermer(); dessiner(); const b = q('[data-a="ok"]'); if (b) b.click(); };
+    }
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📋 Pièces à fournir</h2>`
         + `<p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
@@ -2401,7 +2499,7 @@
           + (DATA.salles.length > 1 ? `<div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${!p.salles.length || p.salles.includes(x.id) ? " on" : ""}" data-psal="${i}" data-s="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>` : "") + `</div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="lire">📷 Depuis un bordereau papier</button><button type="button" class="btn" data-a="papier">📋 Pièces du bordereau papier</button><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="lire">📷 Depuis un bordereau papier</button><button type="button" class="btn" data-a="visuel">✍️ Voir et modifier le bordereau</button><button type="button" class="btn" data-a="papier">📋 Pièces du bordereau papier</button><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-px]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.px, 1); dessiner(); });
       box.querySelectorAll("[data-pt]").forEach(b => b.onclick = () => {
         lireR(); const p = l[+b.dataset.pt], t = b.dataset.t; if (!p.types.length) p.types = TYPES.map(x => x[0]);
@@ -2415,7 +2513,9 @@
         const sa = salleParNom(p.salle), ty = TYPES.map(x => x[0]);
         const nv = (Array.isArray(p.pieces) ? p.pieces : []).filter(x => x && x.nom).map((x, i) => ({ id: "p" + Date.now().toString(36) + i, nom: String(x.nom).slice(0, 80), types: (Array.isArray(x.types) ? x.types : []).filter(t => ty.includes(t)), salles: sa && DATA.salles.length > 1 ? [sa.id] : [], delai: Math.max(0, Math.min(365, Math.round(Number(x.delai) || 0))) }));
         l = l.concat(nv); dessiner("✅ " + nv.length + " pièces lues" + (sa ? " pour « " + sa.nom + " »" : "") + ", ajoutées en bas. Retirez celles qui font doublon, puis enregistrez." + (p.bordereau && (p.bordereau.adresse || p.bordereau.ordre) ? " Coordonnées du bordereau lues (à reporter dans Modèle de convention → Bordereau d'envoi) : " + [p.bordereau.service, p.bordereau.adresse, p.bordereau.telephone, p.bordereau.email, p.bordereau.ordre ? "chèques à l'ordre de " + p.bordereau.ordre : ""].filter(Boolean).join(" · ") : ""));
+        editeurPieces({ msg: nv.length + " pièces lues" + (sa ? " pour « " + sa.nom + " »" : "") + ", ajoutées en bas.", remarques: p.remarques || "" });
       }); };
+      q('[data-a="visuel"]').onclick = () => editeurPieces();
       q('[data-a="papier"]').onclick = async () => { lireR(); const b = q('[data-a="papier"]'); if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Confirmer : remplacer la liste"; return; }
         const Mo = await import("./modeles-salles.js"); l = Mo.PIECES_MODELE.map(p => Object.assign({}, p, { types: p.types.slice(), salles: [] }));
         dessiner("Pièces du bordereau papier chargées. Pour une caution différente selon la salle, dupliquez « Chèque de caution » (ex. 1 000 € et 500 €) et cochez les salles. Enregistrez pour garder."); };
