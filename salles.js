@@ -113,7 +113,9 @@
     });
     const manque = pieces.filter(p => !p.ok);
     const autres = (Array.isArray(dos.deposes) ? dos.deposes : []).filter(x => !x.vu);   // « Autre document » déposé avec le lien, pas encore vu
-    return { pieces, manque, complet: !manque.length, retard: pieces.some(p => p.retard), aVerifier: pieces.filter(p => p.depose).length + autres.length, autres, dos };
+    // Convention renvoyée signée par le lien de dépôt, pas encore validée (quand la convention n'est pas une pièce demandée)
+    const cvd = dos.conv && dos.conv.depose && !dos.conv.fait && !pieces.some(p => p.depose && p.pj === dos.conv.depose.pj) ? dos.conv.depose : null;
+    return { pieces, manque, complet: !manque.length, retard: pieces.some(p => p.retard), aVerifier: pieces.filter(p => p.depose).length + autres.length + (cvd ? 1 : 0), autres, convDepose: cvd, dos };
   }
   const convPiece = pieces => pieces.find(p => p.id === "convention") || pieces.find(p => /convention/i.test(p.nom));
   const alerteDossier = r => gestion() && !annulee(r) && r.date >= iso(new Date()) && etatDossier(r).retard ? ` <span class="pj-ind" title="Pièce en retard dans le dossier">⚠️</span>` : "";
@@ -553,17 +555,40 @@
     if (!n) { if (b) b.remove(); return; }
     if (n <= DEP_VU && !b) return;   // déjà fermé pour cette session, rien de nouveau
     if (!b) { b = document.createElement("div"); b.id = "alerte-dep"; b.className = "alerte-dep"; b.setAttribute("role", "status"); const h = document.querySelector("header") || document.body.firstChild; h.parentNode.insertBefore(b, h.nextSibling); }
-    // Détail : qui a déposé, quel document (type de pièce), pour quelle réservation
+    /* Détail : qui a déposé, quel document, pour quelle réservation. 22/12 : contrôle et validation depuis le bandeau —
+       👁️ voir le document, ✅ valider (pièce cochée, convention signée), ou pour un « autre document » : le ranger comme convention signée ou comme une pièce. */
     const docs = [];
-    l.forEach(x => { const e = etatDossier(x.r), pjs = (() => { try { return JSON.parse(x.r.pj || "[]"); } catch { return []; } })();
-      e.pieces.filter(p => p.depose).forEach(p => docs.push({ qui: x.r.qui, type: p.nom, date: x.r.date, le: p.depose }));
-      e.autres.forEach(a => docs.push({ qui: x.r.qui, type: "Autre document" + (((pjs.find(f => f.id === a.pj) || {}).nom) ? " (" + (pjs.find(f => f.id === a.pj) || {}).nom + ")" : ""), date: x.r.date, le: a.le })); });
+    l.forEach(x => { const e = etatDossier(x.r), pjs = (() => { try { return JSON.parse(x.r.pj || "[]"); } catch { return []; } })(), nomPj = id => (pjs.find(f => f.id === id) || {}).nom || "";
+      const cv = e.dos.conv || {}, estConv = p => cv.depose && p.pj === cv.depose.pj;
+      e.pieces.filter(p => p.depose).forEach(p => docs.push({ r: x.r, e, sorte: estConv(p) ? "conv" : "piece", piece: p.id, pj: p.pj, qui: x.r.qui, type: estConv(p) ? "Convention signée" : p.nom, fichier: nomPj(p.pj), date: x.r.date, le: p.depose }));
+      if (e.convDepose) docs.push({ r: x.r, e, sorte: "conv", pj: e.convDepose.pj, qui: x.r.qui, type: "Convention signée", fichier: nomPj(e.convDepose.pj), date: x.r.date, le: e.convDepose.le });
+      e.autres.forEach(a => docs.push({ r: x.r, e, sorte: "autre", pj: a.pj, qui: x.r.qui, type: "Autre document", fichier: nomPj(a.pj), date: x.r.date, le: a.le })); });
     docs.sort((a, c) => String(c.le || "").localeCompare(String(a.le || "")));
-    const ligneDoc = d => `<li><b>${esc(d.qui)}</b> — ${esc(d.type)} <small>(réservation du ${esc(fr(deIso(d.date), { day: "numeric", month: "short" }))})</small></li>`;
-    b.innerHTML = `<span>📥 <b>${n} document${n > 1 ? "s" : ""} déposé${n > 1 ? "s" : ""}</b>, à vérifier :<ul class="alerte-l">${docs.slice(0, 3).map(ligneDoc).join("")}${docs.length > 3 ? `<li>… et ${docs.length - 3} autre${docs.length > 4 ? "s" : ""}</li>` : ""}</ul></span>`
-      + `<button type="button" class="lien" data-a="voir">Voir ${l.length > 1 ? "les dossiers" : "le dossier"}</button><button type="button" class="lien" data-a="fermer" aria-label="Fermer">✕</button>`;
+    const MAX = 5, ligneDoc = (d, i) => {
+      const conv = d.e.dos.conv || {}, choix = d.sorte === "autre" ? [!conv.fait ? `<option value="conv">Convention signée</option>` : ""].concat(d.e.pieces.filter(p => !p.ok).map(p => `<option value="p:${esc(p.id)}">${esc(p.nom)}</option>`)).concat(`<option value="vu">Garder comme autre document</option>`).join("") : "";
+      return `<li data-di="${i}"><div><b>${esc(d.qui)}</b> — ${esc(d.type)}${d.fichier ? ` <small>(${esc(d.fichier)})</small>` : ""} <small>· réservation du ${esc(fr(deIso(d.date), { day: "numeric", month: "short" }))}</small></div>`
+        + `<div class="dep-act"><button type="button" class="dp-doc" data-dv="${i}">👁️ voir</button>${d.sorte === "autre" ? `<select data-dr="${i}" aria-label="Ranger comme"><option value="">Ranger comme…</option>${choix}</select>` : ""}<button type="button" class="dp-doc dep-ok" data-dok="${i}"${d.sorte === "autre" ? " disabled" : ""}>✅ ${d.sorte === "conv" ? "c'est bon" : "valider"}</button><button type="button" class="dp-doc" data-dd="${i}" title="Ouvrir la réservation">📂</button></div></li>`; };
+    b.innerHTML = `<span>📥 <b>${n} document${n > 1 ? "s" : ""} déposé${n > 1 ? "s" : ""}</b>, à vérifier :<ul class="alerte-l">${docs.slice(0, MAX).map(ligneDoc).join("")}${docs.length > MAX ? `<li>… et ${docs.length - MAX} autre${docs.length > MAX + 1 ? "s" : ""}</li>` : ""}</ul></span>`
+      + `<button type="button" class="lien" data-a="voir">${l.length > 1 ? "Voir les dossiers" : "Voir le dossier"}</button><button type="button" class="lien" data-a="fermer" aria-label="Fermer">✕</button>`;
     b.querySelector('[data-a="voir"]').onclick = () => { if (l.length === 1) fiche(l[0].r, { date: l[0].r.date }); else { ONG = "dossiers"; rendre(); } };
     b.querySelector('[data-a="fermer"]').onclick = () => { DEP_VU = n; b.remove(); };
+    b.querySelectorAll("[data-dv]").forEach(x => x.onclick = async () => { const d = docs[+x.dataset.dv], p = pjListe(d.r).find(f => f.id === d.pj); if (!p) return toast("Document introuvable : ouvrez le dossier."); x.disabled = true; try { await ouvrirPj(d.r, p); } catch (er) { toast(er.message); } x.disabled = false; });
+    b.querySelectorAll("[data-dd]").forEach(x => x.onclick = () => { const d = docs[+x.dataset.dd]; fiche(d.r, { date: d.r.date }); });
+    b.querySelectorAll("[data-dr]").forEach(x => x.onchange = () => { const k = b.querySelector(`[data-dok="${x.dataset.dr}"]`); k.disabled = !x.value; k.textContent = x.value === "vu" ? "✅ vu" : "✅ valider"; });
+    b.querySelectorAll("[data-dok]").forEach(x => x.onclick = async () => {
+      const i = +x.dataset.dok, d = docs[i], dos = JSON.parse(JSON.stringify(lireDossier(d.r))), auj = iso(new Date()), sel = b.querySelector(`[data-dr="${i}"]`), v = d.sorte === "autre" ? (sel && sel.value) : d.sorte;
+      if (!v) return; const vu = () => { (dos.deposes || []).forEach(z => { if (z.pj === d.pj) z.vu = auj; }); };
+      const pieceConv = () => d.e.pieces.find(p => p.id === "convention" || /convention/i.test(p.nom));
+      const signee = () => { dos.conv = Object.assign({}, dos.conv, { pj: d.pj, fait: auj, mode: "papier" }); const pc = pieceConv(); if (pc) { dos.pieces = dos.pieces || {}; dos.pieces[pc.id] = Object.assign({}, dos.pieces[pc.id], { recu: auj, pj: d.pj }); } };
+      if (v === "piece") { dos.pieces = dos.pieces || {}; dos.pieces[d.piece] = Object.assign({}, dos.pieces[d.piece], { recu: auj }); }
+      else if (v === "conv") { signee(); vu(); }
+      else if (v === "vu") vu();
+      else if (v.startsWith("p:")) { const id = v.slice(2); dos.pieces = dos.pieces || {}; dos.pieces[id] = Object.assign({}, dos.pieces[id], { recu: auj, pj: d.pj }); vu(); }
+      x.disabled = true; x.textContent = "⏳";
+      try { const j = await api("reserver", { reservation: Object.assign({}, d.r, { dossier: dos }) }); majTout(j.reservation); rendre();
+        toast(v === "conv" ? "Convention signée validée pour " + d.r.qui + "." : v === "vu" ? "Document noté comme vu." : "Pièce validée et cochée pour " + d.r.qui + ".");
+      } catch (er) { x.disabled = false; x.textContent = "✅ valider"; toast("Pas enregistré : " + er.message); }
+    });
   }
   // Appli ouverte : nouveaux dépôts vérifiés toutes les 5 minutes (fenêtre visible seulement).
   setInterval(() => { if (gestion() && TOUT && !document.hidden && !HORS_LIGNE) chargerTout().catch(() => {}); }, 300000);
