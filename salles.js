@@ -1610,26 +1610,35 @@
     const champs = () => [...new Set([...box.querySelectorAll(".ed-ch")].map(x => x.dataset.ch))], points = () => box.querySelectorAll(".ed-pt").length;
     const majRec = () => { const r = box.querySelector(".ed-rec"); if (r) r.outerHTML = recap(); };
     const recap = () => `<div class="explic ed-rec"><b>🟨 À renseigner</b> <span class="petit">${champs().length ? "Champs remplis avant la signature : " + champs().map(c => "<b>" + esc(c) + "</b>").join(", ") + "." : "Aucun champ à renseigner avant la signature."}${points() ? " " + points() + " pointillé(s) à compléter à la main (surlignés)." : ""}</span></div>`;
-    const art = (b, n) => `<div class="ed-a" data-i="${b.i}"><div class="ed-ah"><span class="ed-n">Article ${n}</span><span class="ed-at" contenteditable="true" spellcheck="true" data-ph="Titre de l'article">${esc(b.titre || "")}</span><button type="button" class="pj-x ed-x" title="Retirer l'article" aria-label="Retirer l'article">✕</button></div>`
-      + `<div class="ed-ax" contenteditable="true" spellcheck="true" data-ph="Texte de l'article">${htmlEdit(b.texte, o.v)}</div></div>`;
+    const art = (b, n) => `<div class="ed-a" data-i="${b.i}"><div class="ed-ah"><span class="ed-n">Article ${n}</span><span class="ed-at" data-edit="1" spellcheck="true" data-ph="Titre de l'article">${esc(b.titre || "")}</span><button type="button" class="pj-x ed-x" title="Retirer l'article" aria-label="Retirer l'article">✕</button></div>`
+      + `<div class="ed-ax" data-edit="1" spellcheck="true" data-ph="Texte de l'article">${htmlEdit(b.texte, o.v)}</div></div>`;
     box.innerHTML = `<h2>${o.info ? "✅ " : "✍️ "}${esc(o.titre)}</h2><p class="sous">${o.info ? esc(o.info.msg) + " " : ""}Voici le document final : touchez le texte pour le modifier directement. ${o.v ? "🔵 Bleu : rempli avec la réservation (exemple fictif). " : ""}🟨 Jaune : à renseigner.</p>`
       + (o.info && o.info.remarques ? `<p class="msg">🔎 Remarques de la lecture : ${esc(o.info.remarques)}</p>` : "")
       + (o.rendu ? `<div class="ed-vue" role="tablist"><button type="button" role="tab" class="on" data-vue="edit">✍️ Modifier le texte</button><button type="button" role="tab" data-vue="final">👁️ Aperçu du document final</button></div>` : "")
       + `<div class="ed-final" hidden><p class="petit">Le document tel qu'il sera imprimé ou envoyé en PDF (exemple fictif) : les champs non renseignés restent en pointillés.</p><div class="e-apercu ed-pages"></div><div class="e-mode"><button type="button" class="btn" data-a="impf">🖨️ Imprimer cet aperçu</button></div></div>`
       + `<div class="ed-zone"><div class="ed-outils"><button type="button" class="btn" data-a="champ" title="Ajoute, à l'endroit du curseur, une case à remplir avant la signature (date, heure, nom…)">🟨 Insérer un champ à renseigner</button></div>`
       + recap()
-      + `<div class="ed-feuille"><div class="ed-tete"><div class="ed-com">${esc(o.enTete.commune)}</div><div class="ed-titre" contenteditable="true" data-ed="titre" spellcheck="true">${htmlEdit(o.enTete.titre, o.v)}</div>`
+      + `<div class="ed-feuille"><div class="ed-tete"><div class="ed-com">${esc(o.enTete.commune)}</div><div class="ed-titre" data-edit="1" data-ed="titre" spellcheck="true">${htmlEdit(o.enTete.titre, o.v)}</div>`
         + (o.enTete.lignes || []).map(([k, x]) => `<div class="ed-li"><b>${esc(k)}</b><span>${esc(x)}</span></div>`).join("") + `</div>`
-        + (o.intro !== undefined ? `<div class="ed-ax ed-intro" contenteditable="true" data-ed="intro" spellcheck="true">${htmlEdit(o.intro, o.v)}</div>` : "")
+        + (o.intro !== undefined ? `<div class="ed-ax ed-intro" data-edit="1" data-ed="intro" spellcheck="true">${htmlEdit(o.intro, o.v)}</div>` : "")
         + `<div class="ed-arts">${blocs.map((b, n) => art(b, n + 1)).join("")}</div>`
         + `<button type="button" class="btn ed-plus" data-a="plus">+ Ajouter un article${o.motNouveau ? " " + esc(o.motNouveau) : ""}</button>`
-        + (o.fin !== undefined ? `<div class="ed-ax ed-fin" contenteditable="true" data-ed="fin" spellcheck="true">${htmlEdit(o.fin, o.v)}</div>` : "")
+        + (o.fin !== undefined ? `<div class="ed-ax ed-fin" data-edit="1" data-ed="fin" spellcheck="true">${htmlEdit(o.fin, o.v)}</div>` : "")
         + (o.signatures ? `<div class="ed-sig"><div><b>Pour la commune</b><span>Signature et cachet</span></div><div><b>L'utilisateur</b><span>« Lu et approuvé »</span></div></div>` : "") + `</div></div>`
       + `<div class="msg" aria-live="polite"></div>`
       + `<div class="actions"><button type="button" class="btn" data-a="x">${o.info ? "✏️ Retoucher dans la liste" : "Fermer sans garder"}</button><button type="button" class="btn prim" data-a="ok">${esc(o.libelleOk || "💾 Enregistrer")}</button></div>`;
     const renum = () => box.querySelectorAll(".ed-a .ed-n").forEach((x, k) => { x.textContent = "Article " + (k + 1); });
     const brancher = racine => {
-      racine.querySelectorAll("[contenteditable='true']").forEach(el => {
+      racine.querySelectorAll("[data-edit]").forEach(el => {
+        /* 22/12 : le texte ne devient modifiable qu'au toucher (un tap, pas un défilement) : on fait défiler le document
+           sans ouvrir le clavier ni déplacer le curseur par erreur ; il redevient fixe quand on quitte la zone. */
+        el.addEventListener("click", ev => {
+          if (el.isContentEditable || ev.target.closest(".ed-ch, .ed-mot")) { if (!el.isContentEditable) { el.contentEditable = "true"; el.focus(); } return; }
+          el.contentEditable = "true"; el.focus();
+          const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null;
+          if (r && el.contains(r.startContainer)) { const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(r); }
+        });
+        el.addEventListener("blur", () => { el.contentEditable = "false"; });
         el.addEventListener("paste", ev => { ev.preventDefault(); const tx = (ev.clipboardData || window.clipboardData).getData("text/plain"); document.execCommand("insertText", false, tx); });
         el.addEventListener("focus", () => { derniere = el; });
         el.addEventListener("keyup", () => { const s = getSelection(); if (s.rangeCount) derniere = el; });
@@ -1643,7 +1652,7 @@
     brancher(box); majRec();
     let plage = null;
     document.addEventListener("selectionchange", function suivre() { if (!box.isConnected) return document.removeEventListener("selectionchange", suivre); const s = getSelection(); if (s.rangeCount && derniere && derniere.contains(s.anchorNode)) plage = s.getRangeAt(0).cloneRange(); });
-    box.querySelector('[data-a="plus"]').onclick = () => { const d = document.createElement("div"); d.innerHTML = art({ i: -1, titre: "", texte: "" }, box.querySelectorAll(".ed-a").length + 1); const a = d.firstChild; box.querySelector(".ed-arts").appendChild(a); brancher(a); a.querySelector(".ed-at").focus(); };
+    box.querySelector('[data-a="plus"]').onclick = () => { const d = document.createElement("div"); d.innerHTML = art({ i: -1, titre: "", texte: "" }, box.querySelectorAll(".ed-a").length + 1); const a = d.firstChild; box.querySelector(".ed-arts").appendChild(a); brancher(a); const at = a.querySelector(".ed-at"); at.contentEditable = "true"; at.focus(); };
     box.querySelector('[data-a="champ"]').onclick = () => {
       const zone = derniere && derniere.isConnected && !derniere.classList.contains("ed-at") && derniere.dataset.ed !== "titre" ? derniere : null;
       const m = box.querySelector(".msg");
@@ -1654,7 +1663,7 @@
       const sp = document.createElement("span"); sp.className = "ed-ch"; sp.contentEditable = "false"; sp.dataset.ch = lb; sp.textContent = lb;
       plage.deleteContents(); plage.insertNode(sp); const esp = document.createTextNode(" "); sp.after(esp);
       { const av = sp.previousSibling; if (av && av.nodeType === 3 && av.nodeValue && !/\s$/.test(av.nodeValue)) av.nodeValue += " "; else if (av && av.nodeType === 1 && !/\s$/.test(av.textContent)) sp.before(document.createTextNode(" ")); }
-      const s = getSelection(); s.removeAllRanges(); const r = document.createRange(); r.setStartAfter(esp); r.collapse(true); s.addRange(r); zone.focus(); majRec();
+      zone.contentEditable = "true"; zone.focus(); const s = getSelection(); s.removeAllRanges(); const r = document.createRange(); r.setStartAfter(esp); r.collapse(true); s.addRange(r); majRec();
       m.className = "msg ok"; m.textContent = "Champ « " + lb + " » ajouté : il sera demandé avant la signature.";
     };
     let pagesF = [];
