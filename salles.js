@@ -2121,6 +2121,15 @@
     const rT = reglTexte(), rArts = reglPour(rT.articles, st.salle).filter(a => a.titre || a.texte);
     const annexeOn = () => rArts.length > 0 && !C.sansRegl;
     const pagesC = dn => pagesConv(dn).concat(dn.annexe ? pagesReglement(dn.annexe) : []);
+    /* Attestation recopiée du règlement papier (« Je soussigné …, demeurant à …, à Albon le …/…/…, Signature ») :
+       dans l'annexe d'une réservation, les blancs sont remplis (nom, adresse, date de signature) et la ligne « Signature »
+       laisse place aux cadres de signature en fin de document (22/12). */
+    const PTS = "(?:…|\\.{2,}|_{3,})(?:[\\s/.…_]*(?:…|\\.{2,}|_{3,}))*";
+    const remplirAttestation = (t, v, papier) => papier ? t : String(t || "")
+      .replace(new RegExp("(soussign[ée]{1,2}(?:\\s*\\(e\\))?\\s*,?\\s*)" + PTS, "i"), (m, a) => a + (v.demandeur || v.contact || m.slice(a.length)))
+      .replace(new RegExp("(demeurant\\s*(?:à|au|a)?\\s*:?\\s*)" + PTS, "i"), (m, a) => a + (saisi(v.adresse) ? v.adresse : m.slice(a.length)))
+      .replace(new RegExp("(\\ble\\s*:?\\s*)" + PTS, "gi"), (m, a) => a + v.aujourdhui)
+      .replace(/^\s*Signature\s*[,:.]?\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
     function lire() {
       const p = q("#c-part"); if (p) part = p.value.trim().slice(0, 3000);
       box.querySelectorAll("[data-ch]").forEach(x => { champs[x.dataset.ch] = x.value.trim().slice(0, 120); });
@@ -2135,7 +2144,7 @@
         options: v.options && v.options !== "aucune" && !JSON.stringify(conf).includes("{options}") ? v.options : "",
         annexe: annexeOn() ? { logo, cachet: null, commune: "Commune de " + nomCommune(), court: "Règlement intérieur (annexe)", titre: remplirConv((st.salle && rT.titres[st.salle]) || rT.titre || REGL_TITRE, v).replace(/\s+/g, " ").trim(),
           salle: reglPropre(rT.articles, st.salle) ? sa.nom : "", sous: "Annexe à la convention du " + jourTxt + " — " + (st.qui || "") + ", acceptée par la signature de la convention.",
-          articles: rArts.map(a => ({ titre: remplirConv(a.titre, v), texte: remplirConv(a.texte, v) })), version: "", final: "",
+          articles: rArts.map(a => ({ titre: remplirConv(a.titre, v), texte: remplirAttestation(remplirConv(a.texte, v), v, papier) })), version: "", final: "",
           sign: { mention: "Lu et approuvé, signé avec la convention.", cachet, gest: { nom: papier ? "" : nomG, img: imgs && imgs.g, tamponSeul: !!(imgs && imgs.gTampon) }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } } } : null,
         parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => !estTitre(a) && pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: mentionEx(remplirConv(conf.final, v), papier ? "papier" : mode === "commune" ? "commune" : "ecran") + (annexeOn() ? "\nLe règlement intérieur de la salle, annexé, est accepté par la signature de la présente convention." : ""),
         gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } }; };
