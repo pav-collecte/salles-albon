@@ -1593,7 +1593,8 @@
     const lignes = (txt, larg) => { const out = []; String(txt || "").split("\n").forEach(par => { let l = ""; par.split(/\s+/).forEach(m => { const t = l ? l + " " + m : m; if (g.measureText(t).width > larg && l) { out.push(l); l = m; } else l = t; }); out.push(l); }); return out; };
     const bas = H - M - 30, place = h => { if (y + h > bas) page(); };
     const texte = (t, taille, gras, coul, x, larg) => { x = x || M; larg = larg || W - 2 * M; police(taille, gras); const lh = taille * 1.36;
-      lignes(t, larg).forEach(l => { place(lh); police(taille, gras); g.fillStyle = coul || "#111"; g.fillText(l, x, y); y += lh; }); };
+      lignes(t, larg).forEach(l => { place(lh); police(taille, gras); g.fillStyle = coul || "#111"; ecrireLigne(g, l, x, y, taille, ET); y += lh; }); };
+    const ET = {};
     page(); let lw = 0;
     if (d.logo) { const k = Math.min(200 / d.logo.width, 130 / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, y, lw, d.logo.height * k); lw += 20; }
     texte(d.commune, 25, false, "#555", M, W - 2 * M - lw); y += 2;
@@ -1633,9 +1634,16 @@
     const visible = a => sel ? (!sallesDe(a).length || sallesDe(a).includes(sel)) : !sallesDe(a).length;
     const grandir = ta => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; };
     const bascule = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
-    async function apercu() { lireR(); const pages = pagesReglement(await donneesReglement({ titre: t.titre, titres: t.titres, articles: l }, sel));
-      const g = fenetre(`<h2>👁️ ${esc(sel ? nomS(sel) : "Règlement commun")}</h2><p class="sous">Aperçu (enregistrez pour le mettre en ligne).</p><div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join("")}</div><div class="actions"><button type="button" class="btn" data-i="1">🖨️ Imprimer</button><button type="button" class="btn prim" data-x="1">Fermer</button></div>`);
-      g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer; g.querySelector("[data-i]").onclick = () => imprimerPages(pages); }
+    async function apercu(info) { lireR(); const dn = await donneesReglement({ titre: t.titre, titres: t.titres, articles: l }, sel);
+      const nPoints = (dn.articles.map(a => a.texte).join("\n").match(RE_POINTS) || []).length, montre = Object.assign({}, dn, { articles: dn.articles.map(a => ({ titre: a.titre, texte: surligner(a.texte) })) });
+      const pages = pagesReglement(montre);
+      const g = fenetre(`<h2>${info ? "✅ Règlement lu" : "👁️"} · ${esc(sel ? nomS(sel) : "Règlement commun")}</h2><p class="sous">${info ? esc(info.msg) + " Voici le document final, tel qu'il sera mis en ligne." : "Aperçu (enregistrez pour le mettre en ligne)."}</p>`
+        + (info || nPoints ? encadreChamps([], nPoints, info && info.remarques).replace("Aucun champ à renseigner avant la signature.", nPoints ? "" : "Rien à renseigner : le règlement est complet.") : "")
+        + `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join("")}</div>`
+        + `<div class="actions">${info ? `<button type="button" class="btn" data-x="1">✏️ Retoucher le texte</button><button type="button" class="btn prim" data-ok="1">💾 Enregistrer et mettre en ligne</button>` : `<button type="button" class="btn" data-i="1">🖨️ Imprimer</button><button type="button" class="btn prim" data-x="1">Fermer</button>`}</div>`);
+      g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer;
+      const gi = g.querySelector("[data-i]"); if (gi) gi.onclick = () => imprimerPages(pagesReglement(dn));
+      const go = g.querySelector("[data-ok]"); if (go) go.onclick = () => { g.fermer(); const b = q('[data-a="ok"]'); if (b) b.click(); }; }
     function dessiner(msg, cl) {
       const g = reglementConf(sel), nv = l.filter(visible).length, propres = sel ? l.filter(a => sallesDe(a).includes(sel)).length : 0;
       const etat = g.chemin ? `<div class="regl-act"><b>📄 ${g.propre ? "Règlement de cette salle" : sel ? "Cette salle utilise le règlement commun" : "Règlement commun"}</b><small>${g.texte ? "fabriqué depuis le texte" : esc(g.nom || "PDF déposé")} · version du ${esc(frJour(g.le))}${g.par ? " · " + esc(g.par) : ""}</small>`
@@ -1669,7 +1677,9 @@
         arts.forEach(a => l.push(Object.assign({ titre: String(a.titre || "").replace(/\s*:\s*$/, "").slice(0, 120), texte: String(a.texte || "").slice(0, 4000) }, sa ? { salles: [sa.id] } : {})));
         if (p.titre) { if (sa) t.titres[sa.id] = String(p.titre).slice(0, 150); else t.titre = String(p.titre).slice(0, 150); }
         sel = sa ? sa.id : "";
-        dessiner("✅ " + arts.length + " articles lus" + (sa ? " pour « " + sa.nom + " »" : " (communs à toutes les salles)") + ", ajoutés en bas. Relisez-les, vérifiez « Pour : … », retirez les doublons, puis « Enregistrer et mettre en ligne »." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
+        const msgL = arts.length + " articles lus" + (sa ? " pour « " + sa.nom + " »" : " (communs à toutes les salles)") + ", ajoutés en bas.";
+        dessiner("✅ " + msgL + " Relisez-les, vérifiez « Pour : … », retirez les doublons, puis « Enregistrer et mettre en ligne »." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
+        apercu({ msg: msgL, remarques: p.remarques || "" });
       }); };
       const fic = q("#r-fic"), bp = q('[data-a="pdf"]'); fic.onchange = () => { bp.disabled = !fic.files.length; };
       bp.onclick = async () => { const fl = fic.files[0]; if (!fl) return;
@@ -1757,9 +1767,31 @@
   /* Champs à compléter (22/12) : {champ:Libellé} dans le modèle devient une case à remplir avant la signature (date et heure d'un rendez-vous…) ;
      vide, il reste en pointillés pour être complété à la main sur papier. « date » ou « heure » dans le libellé donnent un sélecteur de date ou d'heure. */
   const CHAMP_RE = /\{champ:([^{}]{1,60})\}/g;
+  /* Aperçu d'un modèle (22/12) : les champs à renseigner et les pointillés du document sont surlignés en jaune.
+     Repères invisibles autour du passage à surligner (sans largeur : la coupure des lignes ne change pas). */
+  const CH_O = "\u2061", CH_F = "\u2062", RE_POINTS = /(?:…|\.{3,}|_{4,})+/g;
+  const surligner = t => String(t || "").replace(RE_POINTS, m => CH_O + m + CH_F);
+  function ecrireLigne(g, l, x, y, taille, et) {
+    if (!/[\u2061\u2062]/.test(l) && !et.dedans) { g.fillText(l, x, y); return; }
+    const coul = g.fillStyle; let cx = x;
+    l.split(/([\u2061\u2062])/).forEach(seg => {
+      if (seg === CH_O) { et.dedans = true; return; } if (seg === CH_F) { et.dedans = false; return; } if (!seg) return;
+      const w = g.measureText(seg).width;
+      if (et.dedans) { g.fillStyle = "#ffe27a"; g.fillRect(cx - 3, y - 3, w + 6, taille * 1.24); g.strokeStyle = "#c99700"; g.lineWidth = 1.5; g.strokeRect(cx - 3, y - 3, w + 6, taille * 1.24); g.fillStyle = "#5a3d00"; }
+      else g.fillStyle = coul;
+      g.fillText(seg, cx, y); cx += w; });
+    g.fillStyle = coul;
+  }
+  /* Encadré sous l'aperçu : champs à renseigner avant la signature, pointillés à compléter à la main, remarques de la lecture. */
+  function encadreChamps(champs, nPoints, remarques) {
+    return `<div class="explic ch-rec"><b>🟨 À renseigner (surligné en jaune dans le document)</b>`
+      + (champs.length ? `<p class="petit">Champs remplis avant la signature, dans la fenêtre de la convention :</p><ul class="petit">${champs.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : `<p class="petit">Aucun champ à renseigner avant la signature.</p>`)
+      + (nPoints ? `<p class="petit">${nPoints} pointillé${nPoints > 1 ? "s" : ""} laissé${nPoints > 1 ? "s" : ""} tel${nPoints > 1 ? "s" : ""} quel${nPoints > 1 ? "s" : ""} : à compléter à la main sur papier, ou à remplacer par un champ <b>{champ:Libellé}</b> dans le texte.</p>` : "")
+      + (remarques ? `<p class="petit">🔎 <b>Remarques de la lecture :</b> ${esc(remarques)}</p>` : "") + `</div>`;
+  }
   const champsDe = textes => [...new Set(textes.join("\n").match(CHAMP_RE) || [])].map(m => m.slice(7, -1).trim()).filter(Boolean);
   const valeurChamp = (lb, x) => { if (!saisi(x)) return ""; if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return fr(deIso(x), { weekday: "long", day: "numeric", month: "long", year: "numeric" }); if (/^\d{2}:\d{2}$/.test(x)) return x.replace(":", " h "); return String(x); };
-  const remplirConv = (t, v) => String(t || "").replace(CHAMP_RE, (m, lb) => valeurChamp(lb, ((v.champs || {})[lb.trim()]) || "") || "…………………")
+  const remplirConv = (t, v) => (v.montrer ? surligner(t) : String(t || "")).replace(CHAMP_RE, (m, lb) => valeurChamp(lb, ((v.champs || {})[lb.trim()]) || "") || (v.montrer ? CH_O + lb.trim() + CH_F : "…………………"))
     .replace(/\{([a-z_]+)\}/g, (m, k) => CONV_MOTS.includes(k) ? (saisi(v[k]) ? String(v[k]) : "…………………") : m);
   const titreDoc = sn => sn === "conv" ? convConf().titre.replace(/\s*«?\s*\{[a-z_]+\}\s*»?/g, " ").replace(/\s+/g, " ").trim() : SENS_EDL[sn];
   /* Bordereau d'envoi (21/12, document papier) : documents joints, pièces à retourner avec leurs dates, contact du responsable des salles ;
@@ -1837,7 +1869,8 @@
     const bas = H - M - 40, place = h => { if (y + h > bas) page(); };
     // Texte coupé ligne à ligne : un long article passe sur la page suivante sans déborder.
     const texte = (t, taille, gras, coul, x, larg) => { x = x || M; larg = larg || W - 2 * M; police(taille, gras); const lh = taille * 1.36;
-      lignes(t, larg).forEach(l => { place(lh); police(taille, gras); g.fillStyle = coul || "#111"; g.fillText(l, x, y); y += lh; }); };
+      lignes(t, larg).forEach(l => { place(lh); police(taille, gras); g.fillStyle = coul || "#111"; ecrireLigne(g, l, x, y, taille, ET); y += lh; }); };
+    const ET = {};
     page();
     let lw = 0;
     if (d.logo) { const k = Math.min(S(200) / d.logo.width, S(130) / d.logo.height); lw = d.logo.width * k; g.drawImage(d.logo, W - M - lw, y, lw, d.logo.height * k); lw += 20; }
@@ -2144,15 +2177,22 @@
     // « Voir la convention de » (21/12) : n'affiche que les articles d'une salle et d'un type de demandeur, avec l'aperçu du document.
     let voirS = sid0 || "", voirC = "";
     const visible = a => (!voirS || pourCas(Object.assign({}, a, { cas: [] }), "", voirS)) && (!voirC || !Array.isArray(a.cas) || !a.cas.length || a.cas.includes(voirC));
-    async function apercuModele() {
+    async function apercuModele(info) {
       lireR(); const sa = DATA.salles.find(x => x.id === voirS) || DATA.salles[0] || { nom: "Salle", capacite: "" }, cas = voirC || "part-hab";
       const v = { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: "samedi 14 mars 2027", debut: "18:00", fin: "23:59", horaires: "18:00 – 23:59", objet: "Anniversaire",
-        demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "", telephone: "", email: "", tarif: "250,00 €", acompte: "75,00 €", solde: "175,00 €", options: "aucune", caution: "", reglement: texteReglement(sa.id),
-        cas: (CAS_CONV.find(x => x[0] === cas) || [])[2] || "", aujourdhui: "____ / ____ / ________" };
+        demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "12 rue de l'Exemple", telephone: "06 00 00 00 00", email: "exemple@mail.fr", tarif: "250,00 €", acompte: "75,00 €", solde: "175,00 €", options: "aucune", caution: "500,00 €", reglement: texteReglement(sa.id),
+        cas: (CAS_CONV.find(x => x[0] === cas) || [])[2] || "", aujourdhui: "1er mars 2027", montrer: true };
+      const vus = l.filter(a => pourCas(a, cas, sa.id)), textes = [t.parties, t.final].concat(vus.map(a => a.texte));
+      const champs = champsDe(textes), nPoints = textes.join("\n").replace(CHAMP_RE, "").match(RE_POINTS) || [];
       const pages = pagesConv({ papier: true, logo: await logoEdl(), cachet: await cachetMairie(), court: "Convention", commune: "Commune de " + nomCommune(), titre: remplirConv((l.find(a => estTitre(a) && pourCas(a, cas, sa.id)) || { texte: t.titre }).texte, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: v.date, horaires: v.horaires, demandeur: v.demandeur, options: "",
         parties: remplirConv(t.parties, v), articles: l.filter(a => !estTitre(a) && pourCas(a, cas, sa.id)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: "", final: remplirConv(t.final, v), gest: {}, dem: {} });
-      const g = fenetre(`<h2>👁️ ${esc(sa.nom)} · ${esc((CAS_CONV.find(x => x[0] === cas) || [])[1] || "")}</h2><p class="sous">Exemple avec une réservation fictive (enregistrez d'abord pour garder vos modifications).</p><div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join("")}</div><div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
+      const g = fenetre(`<h2>${info ? "✅ Document lu" : "👁️"} · ${esc(sa.nom)} · ${esc((CAS_CONV.find(x => x[0] === cas) || [])[1] || "")}</h2>`
+        + `<p class="sous">${info ? esc(info.msg) + " Voici le document final, tel qu'il sera pré-rempli (réservation fictive pour l'exemple)." : "Exemple avec une réservation fictive (enregistrez d'abord pour garder vos modifications)."}</p>`
+        + encadreChamps(champs, nPoints.length, info && info.remarques)
+        + `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join("")}</div>`
+        + `<div class="actions">${info ? `<button type="button" class="btn" data-x="1">✏️ Retoucher le texte</button><button type="button" class="btn prim" data-ok="1">💾 Enregistrer ce modèle</button>` : `<button type="button" class="btn" data-x="1">Fermer</button>`}</div>`);
       g.querySelector(".fen").classList.add("large"); g.querySelector("[data-x]").onclick = g.fermer;
+      const go = g.querySelector("[data-ok]"); if (go) go.onclick = () => { g.fermer(); const b = q('[data-a="ok"]'); if (b) b.click(); };
     }
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📄 Modèle de convention</h2><p class="sous">Adaptez le texte à la convention de votre mairie. Il sert pour chaque réservation : pré-rempli, signé sur l'écran ou sur papier, rangé dans le dossier. Le logo est celui de l'état des lieux.</p>`
@@ -2190,7 +2230,9 @@
         arts.forEach(a => l.push(pour({ titre: String(a.titre || "").replace(/\s*:\s*$/, "").slice(0, 120), texte: String(a.texte || "").slice(0, 3000) })));
         if (!sa && !cas && p.titre) t.titre = String(p.titre).slice(0, 150);
         voirS = sa ? sa.id : ""; voirC = cas;
-        dessiner("✅ " + arts.length + " rubriques lues" + (sa ? " pour « " + sa.nom + " »" : "") + (cas ? " (" + (CAS_CONV.find(x => x[0] === cas) || [])[1] + ")" : "") + ", ajoutées en bas du modèle. Relisez-les, vérifiez « Pour : … » et retirez les anciens articles qui font doublon, puis enregistrez." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
+        const msgL = arts.length + " rubriques lues" + (sa ? " pour « " + sa.nom + " »" : "") + (cas ? " (" + (CAS_CONV.find(x => x[0] === cas) || [])[1] + ")" : "") + ", ajoutées en bas du modèle.";
+        dessiner("✅ " + msgL + " Relisez-les, vérifiez « Pour : … » et retirez les anciens articles qui font doublon, puis enregistrez." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
+        apercuModele({ msg: msgL, remarques: p.remarques || "" });
       }); };
       q('[data-a="papier"]').onclick = async () => { lireR(); const b = q('[data-a="papier"]');
         if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Confirmer : remplacer le modèle actuel"; return; }
