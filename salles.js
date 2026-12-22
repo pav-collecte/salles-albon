@@ -2775,6 +2775,14 @@
         + (v ? ` Avantage accordé : <b>${euros(av)}</b>${st.repetition !== "aucune" ? " par séance" : ""}.` : "") + (saisi(st.valeur) ? " Prix figé pour cette réservation." : " Le prix du tarif sera figé à l'enregistrement.");
     }
     /* ── Dossier : étapes, pièces à fournir, caution, clés ── */
+    // 22/12 : « autre document » déposé par le demandeur, rangé comme convention signée ou comme une pièce (cochée), depuis le dossier
+    function rangerDepose(pj, v) {
+      const a = iso(new Date()), D = st.dos; D.deposes = (D.deposes || []).map(x => x.pj === pj ? Object.assign({}, x, { vu: a }) : x);
+      const e = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos);
+      if (v === "conv") { D.conv = Object.assign({}, D.conv, { pj, fait: a, mode: "papier" }); const pc = convPiece(e.pieces); if (pc) { D.pieces = D.pieces || {}; D.pieces[pc.id] = Object.assign({}, D.pieces[pc.id], { recu: a, pj }); } }
+      else { D.pieces = D.pieces || {}; D.pieces[v] = Object.assign({}, D.pieces[v], { recu: a, pj }); }
+      majDos(); toast(v === "conv" ? "Rangé comme convention signée : enregistrez la réservation pour le garder." : "Rangé et coché : enregistrez la réservation pour le garder.");
+    }
     function majDos() {
       const ec = q("#f-edlc"); if (ec) ec.innerHTML = ["entree", "sortie"].map(sn => { const x = ((st.dos || {}).edl || {})[sn] || {};
         return `<label title="Se coche dès que l'état des lieux est fait"><input type="checkbox" disabled${x.fait ? " checked" : ""}> ${SENS_EDL[sn]}${x.fait ? ` <small>(${esc(fr(deIso(x.fait), { day: "numeric", month: "short" }))})</small>` : ""}</label>`; }).join("");
@@ -2814,7 +2822,7 @@
               + (doc ? `<button type="button" class="dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button><button type="button" class="dp-doc" data-dsend="${esc(doc.id)}" data-sn="${sn}" aria-label="Envoyer par e-mail">✉️</button>` : "") + `</span>` + `<span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>`
               + (x.envoi ? `<small class="petit dp-env">🔒 envoyé à ${esc(x.envoi.a)} le ${esc(fr(deIso(x.envoi.le), { day: "numeric", month: "short" }))} : verrouillé</small>` : "") + `</div>`; }).join("")
         + e.autres.map(x => { const doc = st.pj.find(y => y.id === x.pj); return doc ? `<div class="dp"><label><input type="checkbox" disabled> <b>${esc(doc.nom)}</b></label><span class="petit dp-info dp-dep">📥 autre document déposé par le demandeur le ${esc(fr(deIso(String(x.le).slice(0, 10)), { day: "numeric", month: "short" }))}</span>`
-            + `<span class="dp-act"><button type="button" class="dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button><button type="button" class="dp-doc" data-dvu="${esc(x.pj)}">✓ Vu</button></span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>` : ""; }).join("")
+            + `<span class="dp-act"><button type="button" class="dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button><button type="button" class="dp-doc" data-dvu="${esc(x.pj)}">✓ Vu</button><select class="dp-rg" data-drg="${esc(x.pj)}" aria-label="Ranger ce document comme"><option value="">Ranger comme…</option>${!(d.conv || {}).fait ? `<option value="conv">Convention signée</option>` : ""}${e.pieces.filter(p => !p.ok).map(p => `<option value="${esc(p.id)}">${esc(p.nom)}</option>`).join("")}</select></span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>` : ""; }).join("")
         + (retirees.length ? `<p class="petit">Retirée${retirees.length > 1 ? "s" : ""} de ce dossier : ${retirees.map(p => `<button type="button" class="lien" data-dpr="${esc(p.id)}">${esc(p.nom)} (remettre)</button>`).join(", ")}</p>` : "")
         + `<div class="dp-plus"><input type="text" id="f-dpn" maxlength="80" placeholder="Pièce ponctuelle (plan de table, autorisation de buvette…)"><button type="button" class="btn" data-a="dpplus">+ Ajouter</button></div>`
         + `<div class="dos-t">Caution</div><div class="dos-g"><label>Montant (€)<input type="text" inputmode="decimal" data-dc="montant" value="${esc(c.montant || "")}"></label><label>Reçue le<input type="date" data-dc="recue" value="${esc(c.recue || "")}"></label><label>Rendue le<input type="date" data-dc="rendue" value="${esc(c.rendue || "")}"></label><label>Encaissée le<input type="date" data-dc="encaissee" value="${esc(c.encaissee || "")}"></label></div>`
@@ -2824,6 +2832,7 @@
       const el = q("#f-dos"); if (!el) return;
       const d = () => st.dos, auj = () => iso(new Date());
       const avancer = cible => { const i = ETAPES.indexOf(st.statut), j = ETAPES.indexOf(cible); if (i >= 0 && j > i) { st.statut = cible; q("#f-statut").value = cible; } };
+      el.addEventListener("change", ev => { const sg = ev.target.closest && ev.target.closest("[data-drg]"); if (sg && sg.value) rangerDepose(sg.dataset.drg, sg.value); });
       el.addEventListener("click", ev => {
         const t = ev.target;
         const et = t.closest("[data-et]"); if (et) { st.statut = et.dataset.et; q("#f-statut").value = st.statut; lireF(); verifier(); return majDos(); }
@@ -2891,6 +2900,7 @@
             ecrire: o => { const sn = o.signee ? "conv" : "conv-a";
               if (st.pj.some(p => p.local) || String(st.id).startsWith("att-")) { ATTENTE.ajouter(st, { sens: sn, a: o.a, pj: o.pj.id, couleur: P("couleur") || "", objet: o.objet, message: o.message }).then(loc => { majTout(loc); toast("Hors ligne : l'e-mail partira au retour du réseau."); o.apres(o.a); }); return; }
               envoyerDocument({ resId: st.id, pj: o.pj, a: o.a, objet: o.objet, message: o.message, apres: async a => { if (o.signee) await noterEnvoi(sn, a, st.id); o.apres(a); } }); } }); }
+        const drg = t.closest("[data-drg]"); if (drg) return;
         const dvu = t.closest("[data-dvu]"); if (dvu) { d().deposes = (d().deposes || []).map(x => x.pj === dvu.dataset.dvu ? Object.assign({}, x, { vu: auj() }) : x); return majDos(); }
         const rr = t.closest("[data-dpr]"); if (rr) { d().retirees = (d().retirees || []).filter(i => i !== rr.dataset.dpr); return majDos(); }
         if (t.closest('[data-a="depot"]')) { lireF();
