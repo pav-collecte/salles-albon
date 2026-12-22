@@ -2005,11 +2005,13 @@
   function reglagesDossier() {
     let l = piecesListe().map(p => Object.assign({}, p, { types: (p.types || []).slice(), salles: (p.salles || []).slice() }));
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
-    function lireR() { box.querySelectorAll("[data-pn]").forEach(e => { const p = l[+e.dataset.pn]; p.nom = e.value.trim(); }); box.querySelectorAll("[data-pd]").forEach(e => { l[+e.dataset.pd].delai = Math.max(0, Math.round(num(e.value))); }); }
+    function lireR() { box.querySelectorAll("[data-pn]").forEach(e => { const p = l[+e.dataset.pn]; p.nom = e.value.trim(); }); box.querySelectorAll("[data-pd]").forEach(e => { l[+e.dataset.pd].delai = Math.max(0, Math.round(num(e.value))); });
+      box.querySelectorAll("[data-pa]").forEach(e => { const v = e.value.trim().slice(0, 240); if (v) l[+e.dataset.pa].aide = v; else delete l[+e.dataset.pa].aide; }); }
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📋 Pièces à fournir</h2>`
         + `<p class="sous">Appliquées aux dossiers selon le type de demandeur. Une pièce ajoutée vaut pour les dossiers ouverts ensuite ; dans un dossier, on peut aussi retirer une pièce ou en ajouter une ponctuelle.</p>`
         + l.map((p, i) => `<div class="rg-p"><div class="rg-l"><input type="text" data-pn="${i}" value="${esc(p.nom)}" maxlength="80" placeholder="Nom de la pièce"><label class="rg-d">J-<input type="number" min="0" max="365" data-pd="${i}" value="${esc(p.delai)}"></label><button type="button" class="pj-x" data-px="${i}" aria-label="Retirer ${esc(p.nom)}">✕</button></div>`
+          + `<input type="text" class="rg-aide" data-pa="${i}" value="${esc(p.aide || "")}" maxlength="240" placeholder="Consigne pour le demandeur sur sa page de dépôt (facultatif)">`
           + `<div class="rg-t">${TYPES.map(t => `<button type="button" class="chip-t${!p.types.length || p.types.includes(t[0]) ? " on" : ""}" data-pt="${i}" data-t="${t[0]}">${t[1]}</button>`).join("")}${p.id === "assurance" ? `<small>reçue d'office si le contact a une assurance valable</small>` : ""}</div>`
           + (DATA.salles.length > 1 ? `<div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${!p.salles.length || p.salles.includes(x.id) ? " on" : ""}" data-psal="${i}" data-s="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>` : "") + `</div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
@@ -2759,10 +2761,12 @@
       const convAct = () => (cv.envoi ? "" : `<button type="button" class="dp-doc" data-conv="1">📝 ${cv.fait ? "refaire" : "rédiger"}</button>`)
         + (vierge ? `<button type="button" class="dp-doc" data-dpv="${esc(vierge.id)}" title="Convention pré-remplie envoyée ou à envoyer pour signature">📄 à signer</button>` : "")
         + (cdoc ? `<button type="button" class="dp-doc" data-dsend="${esc(cdoc.id)}" data-sn="conv" aria-label="Envoyer la convention par e-mail">✉️</button>` : "")
+        + (cv.depose && !cv.fait && st.pj.some(x => x.id === cv.depose.pj) ? `<button type="button" class="dp-doc" data-dpv="${esc(cv.depose.pj)}">📄 voir la signée</button><button type="button" class="dp-doc" data-convok="1" title="La convention renvoyée est bien signée : elle devient la convention signée du dossier">✅ c'est bon</button>` : "")
         // 22/12 : supprimer la convention, même signée ou envoyée, pour recommencer
         + (cv.fait || cv.pj || cv.pjVierge || cv.envoi || cv.aSigner || cv.sign || cv.brouillon ? `<button type="button" class="dp-doc" data-convx="1" title="Supprimer cette convention (même signée ou envoyée) pour en refaire une">🗑️ supprimer</button>` : "");
       const convNote = () => cv.envoi ? `<small class="petit dp-env">🔒 envoyée à ${esc(cv.envoi.a)} le ${esc(fr(deIso(cv.envoi.le), { day: "numeric", month: "short" }))} : verrouillée</small>`
         : cv.aSigner && !cv.fait ? `<small class="petit dp-env">✉️ envoyée à signer à ${esc(cv.aSigner.a)} le ${esc(fr(deIso(cv.aSigner.le), { day: "numeric", month: "short" }))}</small>`
+        : cv.depose && !cv.fait ? `<small class="petit dp-env dp-dep">📥 renvoyée signée par le demandeur le ${esc(fr(deIso(cv.depose.le), { day: "numeric", month: "short" }))} : vérifiez-la puis « ✅ c'est bon »</small>`
         : cv.brouillon && !cv.fait ? `<small class="petit dp-env">💾 préparée le ${esc(fr(deIso(cv.brouillon), { day: "numeric", month: "short" }))}, à signer</small>` : "";
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
         + `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}</div>`
@@ -2830,6 +2834,11 @@
             const p = await envoyerPj(new File([await pdfDePages(pages)], nom, { type: "application/pdf" }), (x, et) => jaugeFlot("📨 Bordereau", x, et)); jaugeFlot(null); if (!p) return;
             const vieux = (d().bord || {}).pj; if (vieux && vieux !== p.id) { const k = st.pj.findIndex(x => x.id === vieux); if (k >= 0) st.pj.splice(k, 1); }
             d().bord = { pj: p.id, le: iso(new Date()) }; majDos(); const j = await enregistrer(null, true); if (j && !j.erreur) toast("Bordereau rangé dans le dossier : il part avec « Envoyer le dossier complet »."); })(); return; }
+        if (t.closest("[data-convok]")) { lireF(); const c = d().conv || {}; if (!c.depose) return;
+          // Convention renvoyée signée par le demandeur (lien de dépôt) : validée par la mairie, elle devient la convention signée du dossier
+          d().conv = Object.assign({}, c, { pj: c.depose.pj, fait: auj(), mode: "papier" });
+          const pcv = convPiece(etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces); if (pcv) { d().pieces = d().pieces || {}; d().pieces[pcv.id] = Object.assign({}, d().pieces[pcv.id], { recu: auj(), pj: c.depose.pj }); }
+          majDos(); (async () => { const j = await enregistrer(null, true); if (j && !j.erreur) toast("Convention signée validée et cochée dans le dossier."); })(); return; }
         const cx = t.closest("[data-convx]"); if (cx) { lireF();
           const cvx = d().conv || {};
           if (cx.dataset.conf !== "1") { cx.dataset.conf = "1"; cx.textContent = (cvx.envoi ? "⚠️ Déjà envoyée au demandeur : " : "") + "Confirmer la suppression"; cx.classList.add("dang"); setTimeout(() => { if (cx.isConnected && cx.dataset.conf === "1") { cx.dataset.conf = ""; cx.textContent = "🗑️ supprimer"; cx.classList.remove("dang"); } }, 6000); return; }
