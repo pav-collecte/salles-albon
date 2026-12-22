@@ -1346,7 +1346,7 @@
         le: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) } : null,
       rub: RUB,
       sens, papier, commune: "Commune de " + nomCommune(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin,
-      demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "", intro: conf.intro, mention: sens === "entree" ? conf.mention : conf.mention_sortie, photos: imgs && imgs.photos, logo: imgs && imgs.logo,
+      demandeur: st.qui, contact: fi ? [fi.contact, fi.telephone].filter(Boolean).join(" · ") : "", intro: conf.intro, mention: mentionEdl(sens === "entree" ? conf.mention : conf.mention_sortie, papier), photos: imgs && imgs.photos, logo: imgs && imgs.logo,
       items: tous.map(p => { if (p.rub) return { rub: true, nom: p.nom }; const v = vierge ? { e: "", n: p.prevu || "", o: p.avant || "", ph: [] } : items[p.id], en = vierge ? {} : (ent.items || {})[p.id] || {}; return { nom: p.nom, compte: !!p.compte, e: v.e, n: v.n, o: v.o, nph: (v.ph || []).filter(id => st.pj.some(x => x.id === id)).length, entree: sens === "sortie" ? [en.e ? lib(ETATS_EDL, en.e) : "", en.n ? "nb " + en.n : ""].filter(Boolean).join(" · ") : "" }; }),
       obs: vierge ? "" : obs, faitLe: papier ? "____ / ____ / ________" : fr(new Date(), { day: "numeric", month: "long", year: "numeric" }),
       caution: sens === "sortie" && num(c.montant) ? (caution.decision === "retenir" && num(caution.retenue) ? "Caution de " + euros(c.montant) + " : " + euros(caution.retenue) + " retenus" + (caution.motif ? " (" + caution.motif + ")" : "") + ", le reste rendu." : "Caution de " + euros(c.montant) + " : rendue en totalité.") : "",
@@ -1373,7 +1373,7 @@
         + (sens === "sortie" ? `<label class="rg-d e-cst"><input type="checkbox" id="e-constat"${constat || degats().length || (caution.decision === "retenir" && num(caution.retenue)) ? " checked" : ""}> 📝 Joindre un constat de détérioration (points « À revoir », coût retenu, signatures)</label>` : "")
         + (mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="e-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom de l'agent"></label><canvas class="sig" id="e-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>Le demandeur</span><input type="text" id="e-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom de la personne présente"></label><canvas class="sig" id="e-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
-            : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer pré-rempli</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
+            : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer les 2 exemplaires</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">Valider et ranger dans le dossier</button>` : ""}</div>`;
       if (mode === "ecran") { sigG = zoneCommune(q("#e-sg")); sigD = zoneSignature(q("#e-sd")); // anciennes signatures lourdes : recompactées au passage
@@ -1406,11 +1406,12 @@
       box.querySelectorAll("[data-epx]").forEach(b => b.onclick = () => { lire(); const [id, pid] = b.dataset.epx.split("|"); items[id].ph = (items[id].ph || []).filter(x => x !== pid); const k = st.pj.findIndex(x => x.id === pid); if (k >= 0) st.pj.splice(k, 1); garder(false); dessiner(); });
       box.querySelectorAll("[data-cau]").forEach(b => b.onclick = () => { lire(); caution.decision = b.dataset.cau; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
-      q('[data-a="vierge"]').onclick = async () => { lire(); dire2("⏳ Préparation…"); const dn = donnees(true, { logo: await logoEdl() }, true); dn.caution = ""; dn.constat = null; imprimerPages(pagesEdl(dn)); dire2(""); };
+      q('[data-a="vierge"]').onclick = async () => { lire(); dire2("⏳ Préparation…"); const dn = donnees(true, { logo: await logoEdl() }, true); dn.caution = ""; dn.constat = null; imprimerPages(deuxExemplaires(() => pagesEdl(dn))); dire2(""); };
       // Imprimer (21/12) : sur papier, le document pré-rempli à signer ; signé sur l'écran, ce qui est à l'écran, signatures comprises.
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…");
         const ecran = mode === "ecran", sig = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
-        imprimerPages(pagesEdl(donnees(!ecran, { photos: await photos(), logo: await logoEdl(), g: ecran ? await sig(sigG, "#e-sg") : null, d: ecran ? await sig(sigD, "#e-sd") : null }))); dire2(""); });
+        const dn = donnees(!ecran, { photos: await photos(), logo: await logoEdl(), g: ecran ? await sig(sigG, "#e-sg") : null, d: ecran ? await sig(sigD, "#e-sd") : null });
+        imprimerPages(ecran ? pagesEdl(dn) : deuxExemplaires(() => pagesEdl(dn))); dire2(""); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
       q('[data-a="x"]').onclick = () => { lire(); garder(false); f.fermer(); ctx.apres(false); };
       const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
@@ -1457,6 +1458,7 @@
       const doc = st.pj.find(x => x.id === E.pj), modele = modeleEnvoi(varsCourriel(Object.assign({}, st, { date: ctx.jour }), {}, sens));
       box.innerHTML = `<h2>${SENS_EDL[sens]}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}</p>`
         + `<p class="msg ok">✅ Rangé dans le dossier${res.enAttente ? " (sur l'appareil : envoi au retour du réseau)" : ""}. Relisez-le : vous pouvez encore le modifier tant qu'il n'est pas envoyé.</p>`
+        + (E.mode === "papier" ? "" : `<div class="explic"><b>Deux exemplaires, un seul document signé</b><p class="petit">📁 <b>Exemplaire de la commune</b> : sauvegardé numériquement dans le dossier.<br>✉️ <b>Exemplaire de l'utilisateur</b> : le même PDF, envoyé par e-mail ci-dessous.</p></div>`)
         + (pages ? `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .8)}" alt="Page du document">`).join("")}</div>` : doc ? `<p><button type="button" class="btn" data-a="voir">📄 Voir le document joint</button></p>` : "")
         + `<div class="champ"><span>Envoyer au signataire</span><input type="email" id="e-mail" maxlength="120" value="${esc(envA)}" placeholder="adresse e-mail du signataire"></div>`
         + `<div class="msg" aria-live="polite"></div>`
@@ -1802,6 +1804,26 @@
   // Pages A4 de la convention (même rendu que l'état des lieux : logo, paraphes sur chaque page sauf la dernière, signatures à la fin).
   /* Pages A4 de la convention. Une seule page si le texte peut y tenir en réduisant un peu les caractères (21/12 : comme le papier),
      sinon plusieurs pages au format normal. Cachet de la mairie (cachet.png du site de la commune) en bas, sur le bloc de la commune. */
+  /* 22/12 : deux exemplaires. Sur papier : deux originaux (un pour la commune, un pour l'utilisateur), imprimés d'un coup.
+     Signé sur l'écran ou à distance : un seul document signé, dont chaque partie reçoit le même PDF — la mention s'adapte. */
+  const RE_EX = /Fait en (?:deux|2) exemplaires(?: originaux)?\s*((?:à|a) [^,.;]+)?\s*(,\s*le [^.;]+)?\s*\./i;
+  const RE_EX2 = /en (?:deux|2) exemplaires(?: originaux)?/i;
+  function mentionEx(t, mode) {
+    t = String(t || "");
+    if (!RE_EX.test(t) && RE_EX2.test(t)) return t.replace(RE_EX2, mode === "papier" ? "en deux exemplaires originaux (un pour la commune, un pour l'utilisateur)"
+      : mode === "ecran" ? "en un exemplaire signé électroniquement, remis en PDF à chacune des parties" : "en un exemplaire signé par la commune puis par l'utilisateur, chacun en conservant une copie");
+    return t.replace(RE_EX, (m0, a, le) => { a = a ? " " + a.trim() : ""; le = le ? le.trim().replace(/^,\s*/, ", ") : "";
+      return mode === "papier" ? "Fait en deux exemplaires originaux" + a + le + ", un pour la commune et un pour l'utilisateur."
+        : mode === "ecran" ? "Signé électroniquement" + a + le + " ; un exemplaire PDF identique est remis à chacune des parties."
+        : "Fait" + (a || "") + le + " ; signé par la commune puis par l'utilisateur, chacun en conserve un exemplaire."; });
+  }
+  const mentionEdl = (t, papier) => RE_EX.test(t || "") || RE_EX2.test(t || "") ? mentionEx(t, papier ? "papier" : "ecran")
+    : (saisi(t) ? String(t).trim() + " " : "") + (papier ? "Établi en deux exemplaires originaux, un pour la commune et un pour l'utilisateur." : "Signé électroniquement ; un exemplaire PDF identique est remis à chacune des parties.");
+  // Impression en deux exemplaires : mêmes pages, avec « Exemplaire de la commune » / « Exemplaire de l'utilisateur » en bas de chaque page.
+  function deuxExemplaires(faire) {
+    return [["Exemplaire de l'utilisateur"], ["Exemplaire de la commune"]].flatMap(([lb]) => faire().map(c => { const k = c.getContext("2d"); k.save(); k.setTransform(1, 0, 0, 1, 0, 0); const R = c.width / 1240;
+      k.font = "600 " + Math.round(20 * R) + "px Helvetica, Arial, sans-serif"; k.fillStyle = "#13325b"; k.textAlign = "right"; k.textBaseline = "top"; k.fillText(lb, c.width - 100 * R, c.height - 38 * R); k.restore(); return c; }));
+  }
   function pagesConv(d) {
     for (const K of [1, .94, .88, .82]) { const p = pagesConvK(d, K); if (p.length === 1) return p; }
     return pagesConvK(d, 1);
@@ -1878,7 +1900,7 @@
       return { papier, logo, cachet, court, commune: "Commune de " + nomCommune(), titre: remplirConv(tA ? tA.texte : conf.titre, v).replace(/\s+/g, " ").trim(), salle: sa.nom, date: jourTxt, horaires: st.debut + " – " + st.fin, demandeur: st.qui || "",
         // Options retenues : toujours visibles en tête, sauf si le modèle de la commune les cite déjà ({options}).
         options: v.options && v.options !== "aucune" && !JSON.stringify(conf).includes("{options}") ? v.options : "",
-        parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => !estTitre(a) && pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: remplirConv(conf.final, v),
+        parties: remplirConv(conf.parties, v), articles: conf.articles.filter(a => !estTitre(a) && pourCas(a, cas, st.salle)).map(a => ({ titre: a.titre, texte: remplirConv(a.texte, v) })), part: remplirConv(part, v), final: mentionEx(remplirConv(conf.final, v), papier ? "papier" : mode === "commune" ? "commune" : "ecran"),
         gest: { nom: papier ? "" : nomG, img: imgs && imgs.g }, dem: { nom: papier ? "" : nomD, img: imgs && imgs.d } }; };
     const vignettes = pages => `<div class="e-apercu">${pages.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page de la convention">`).join("")}</div>`;
     const nomFichier = quoi => "Convention " + quoi + ctx.jour + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + ".pdf";
@@ -1903,8 +1925,8 @@
             + `<div class="e-mode"><button type="button" class="btn prim" data-a="commune" title="Ranger la convention signée par la commune dans le dossier et l'envoyer au demandeur pour sa signature">${CACHET_IMG ? "✉️ Envoyer au demandeur pour sa signature" : "✍️ Signer pour la commune et envoyer"}</button><label class="btn">📎 Joindre la convention signée par les deux<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`
           : mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="c-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom et qualité du signataire"></label><canvas class="sig" id="c-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>L'utilisateur</span><input type="text" id="c-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom du signataire"></label><canvas class="sig" id="c-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
-          : `<p class="petit">1. Imprimez la convention (ou envoyez-la par e-mail). 2. Faites-la signer à la main. 3. Joignez le scan ou la photo de la convention signée : elle est rangée dans le dossier et la pièce est cochée.${C.aSigner ? ` <b>Envoyée à signer à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}.</b>` : ""}</p>`
-            + `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer à signer</button><button type="button" class="btn" data-a="asigner">✉️ Envoyer à signer</button><label class="btn prim">📎 Joindre la convention signée<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`)
+          : `<p class="petit">1. Imprimez les <b>deux exemplaires</b> (un pour la commune, un pour l'utilisateur, marqués en bas de page) ou envoyez-la par e-mail. 2. Faites signer les deux à la main ; l'utilisateur garde le sien. 3. Joignez le scan ou la photo de l'exemplaire de la commune : il est rangé dans le dossier et la pièce est cochée.${C.aSigner ? ` <b>Envoyée à signer à ${esc(C.aSigner.a)} le ${esc(fr(deIso(C.aSigner.le), { day: "numeric", month: "short" }))}.</b>` : ""}</p>`
+            + `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer les 2 exemplaires</button><button type="button" class="btn" data-a="asigner">✉️ Envoyer à signer</button><label class="btn prim">📎 Joindre la convention signée<input type="file" id="c-scan" accept="image/*,.pdf" hidden></label></div>`)
         + `</section>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn" data-a="brouillon" title="Garder ce qui est rempli (champs, conditions, type, noms, signatures déjà faites) pour finir plus tard">💾 Enregistrer</button>${mode === "commune" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention avec la signature de la commune déjà tracée">🖨️ Imprimer</button>` : ""}${mode === "ecran" ? `<button type="button" class="btn" data-a="imprimer" title="Imprime la convention telle qu'elle est à l'écran, avec les signatures déjà tracées">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">✅ Valider</button>` : ""}</div>`;
@@ -1923,9 +1945,9 @@
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll("[data-cas]").forEach(b => b.onclick = () => { lire(); cas = b.dataset.cas; C.cas = cas; dessiner(); });
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
-      const bvg = q('[data-a="vierge"]'); if (bvg) bvg.onclick = () => { lire(); imprimerPages(pagesConv(donnees(true))); };
+      const bvg = q('[data-a="vierge"]'); if (bvg) bvg.onclick = () => { lire(); imprimerPages(deuxExemplaires(() => pagesConv(donnees(true)))); };
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire();
-        if (mode === "papier") return imprimerPages(pagesConv(donnees(true)));
+        if (mode === "papier") return imprimerPages(deuxExemplaires(() => pagesConv(donnees(true))));
         const sig = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
         imprimerPages(pagesConv(donnees(false, { g: await sig(sigG, "#c-sg"), d: await sig(sigD, "#c-sd") }))); });
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
@@ -2009,18 +2031,20 @@
       const doc = st.pj.find(x => x.id === C.pj), m = modeleEnvoi(ctx.varsMail(doc || {}));
       box.innerHTML = `<h2>${esc(titreDoc("conv"))}</h2><p class="sous">${esc(sa.nom)} · ${esc(jourTxt)} · ${esc(st.qui || "")}</p>`
         + `<p class="msg ok">✅ Rangée dans le dossier${ctx.pieceId ? ", pièce cochée" : ""}${res.enAttente ? " (sur l'appareil : envoi au retour du réseau)" : ""}. Relisez-la : vous pouvez encore la modifier tant qu'elle n'est pas envoyée.</p>`
+        + `<div class="explic"><b>Deux exemplaires, un seul document signé</b><p class="petit">📁 <b>Exemplaire de la commune</b> : sauvegardé numériquement dans le dossier (imprimez-le si vous voulez une copie pour le classeur).<br>✉️ <b>Exemplaire de l'utilisateur</b> : le même PDF, envoyé par e-mail ci-dessous.</p></div>`
         + (pages ? vignettes(pages) : doc ? `<p><button type="button" class="btn" data-a="voir">📄 Voir le document joint</button></p>` : "")
         + `<div class="champ"><span>Envoyer à l'utilisateur</span><input type="email" id="c-mail" maxlength="120" value="${esc(envA)}" placeholder="adresse e-mail"></div>`
         + `<div class="msg" aria-live="polite"></div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="modif">✏️ Modifier</button><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="env">✉️ Envoyer</button></div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="modif">✏️ Modifier</button><button type="button" class="btn" data-a="impc">🖨️ Copie pour le classeur</button><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="env">✉️ Envoyer son exemplaire</button></div>`;
       const vb = q('[data-a="voir"]'); if (vb) vb.onclick = () => ctx.voirPj(doc);
+      q('[data-a="impc"]').onclick = () => { if (pages) imprimerPages(pages); else if (doc) ctx.voirPj(doc); };
       q('[data-a="modif"]').onclick = () => dessiner("Tout est repris tel quel (conditions, signatures) : modifiez ce qu'il faut, puis validez de nouveau. Le nouveau document remplacera celui-ci.");
       q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
       q('[data-a="env"]').onclick = () => {
         envA = q("#c-mail").value.trim(); if (!doc) return dire2("Document introuvable.", "err");
         ctx.ecrire({ pj: doc, a: envA, objet: m.objet, message: m.message, signee: true, apres: a => {
           envA = a; box.querySelector(".actions").innerHTML = `<button type="button" class="btn prim" data-a="x">Fermer</button>`; q('[data-a="x"]').onclick = () => { f.fermer(); ctx.apres(false); };
-          dire2("✅ Envoyée à " + esc(a) + " : la convention est maintenant verrouillée.", "ok"); } });
+          dire2("✅ Exemplaire de l'utilisateur envoyé à " + esc(a) + ". L'exemplaire de la commune reste dans le dossier ; la convention est maintenant verrouillée.", "ok"); } });
       };
     }
     const dire2 = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
