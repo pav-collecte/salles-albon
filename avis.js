@@ -162,6 +162,7 @@
       "L'appli refuse les doubles réservations : si la salle est déjà prise, elle te dit par qui et à quelle heure.",
       "Nouveau : les habitants et associations peuvent demander une salle en ligne. ⚙️ Paramètres → « Demandes en ligne » : ouvre la page, copie son lien pour le site de la commune.",
       "Une demande en ligne arrive ? Un bandeau orange « 📨 Demande de réservation en ligne à traiter » s'affiche en haut : touche « Voir et répondre », accepte (option ou confirmée) ou refuse, le demandeur reçoit l'e-mail tout seul.",
+      "Après la lecture d'un document papier, il s'affiche tel qu'il sortira : touche le texte pour le corriger directement. En jaune, ce qui reste à renseigner ; « 🟨 Insérer un champ » ajoute une case (date, heure…) demandée avant la signature.",
       "Deux exemplaires ? Sur papier, « 🖨️ Imprimer les 2 exemplaires » sort l'exemplaire de la commune et celui de l'utilisateur. Signé sur l'écran : un seul document, gardé dans le dossier, et « ✉️ Envoyer son exemplaire » à l'utilisateur.",
       "Chaque salle a ses documents : ⚙️ Paramètres → Documents, choisis la salle, puis ouvre l'état des lieux, le règlement ou la convention. Le règlement se lit depuis les photos du papier (📷) et part en ligne en PDF tout seul.",
       "Un habitant a déposé un document ? Touche « 🔍 Vérifier » dans le bandeau 📥 (ou sur la ligne du dossier) : tu vois le document, tu dis ce que c'est, tu valides. Il est sauvegardé numériquement dans le dossier, et tu peux en imprimer une copie pour le classeur.",

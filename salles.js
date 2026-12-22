@@ -1570,6 +1570,96 @@
     }
     dessiner();
   }
+  /* ── Éditeur visuel (22/12) : le document tel qu'il sortira, modifiable directement sur la page.
+     Les mots remplacés par la réservation ({salle}…) sont des pastilles bleues (exemple fictif), les champs à renseigner
+     ({champ:Libellé}) des pastilles jaunes, les pointillés sont surlignés. Le texte modifié retourne dans le modèle. ── */
+  function htmlEdit(t, v) {
+    return esc(String(t || "")).replace(CHAMP_RE, (m, lb) => `<span class="ed-ch" contenteditable="false" data-ch="${esc(lb.trim())}" title="Champ à renseigner avant la signature">${esc(lb.trim())}</span>`)
+      .replace(/\{([a-z_]+)\}/g, (m, k) => v && CONV_MOTS.includes(k) ? `<span class="ed-mot" contenteditable="false" data-mot="${k}" title="Remplacé par la réservation : {${k}}">${esc(saisi(v[k]) ? String(v[k]) : "{" + k + "}")}</span>` : m)
+      .replace(RE_POINTS, m => `<mark class="ed-pt" title="À compléter à la main">${m}</mark>`).replace(/\n/g, "<br>");
+  }
+  function texteEdit(el) {
+    let out = "";
+    el.childNodes.forEach(n => {
+      if (n.nodeType === 3) out += n.nodeValue.replace(/\u00a0/g, " ");
+      else if (n.nodeName === "BR") out += "\n";
+      else if (n.dataset && n.dataset.ch) out += "{champ:" + n.dataset.ch + "}";
+      else if (n.dataset && n.dataset.mot) out += "{" + n.dataset.mot + "}";
+      else { if (/^(DIV|P)$/.test(n.nodeName) && out && !out.endsWith("\n")) out += "\n"; out += texteEdit(n); }
+    });
+    return out;
+  }
+  // Reporte dans la liste complète les articles modifiés sur le document : texte, ordre, retraits, ajouts (avec la salle/le type affichés).
+  function reporterEdit(l, visibles, blocs, nouveau) {
+    const gardes = new Set(blocs.filter(b => b.i >= 0).map(b => b.i)), retires = new Set(visibles.filter(i => !gardes.has(i)));
+    blocs.forEach(b => { if (b.i >= 0) Object.assign(l[b.i], { titre: b.titre, texte: b.texte }); });
+    const places = visibles.filter(i => gardes.has(i)), ordre = blocs.filter(b => b.i >= 0).map(b => l[b.i]), copie = l.slice();
+    places.forEach((p, k) => { copie[p] = ordre[k]; });
+    return copie.filter((a, i) => !retires.has(i)).concat(blocs.filter(b => b.i < 0).map(b => Object.assign({ titre: b.titre, texte: b.texte }, nouveau)));
+  }
+  /* o : { titre, sous, info:{msg, remarques}, enTete:{commune, titre, lignes:[[k,v]]}, intro, blocs:[{titre, texte}], fin, v, motNouveau, enregistrer(res), impression(res) }
+     res : { titre, intro, fin, blocs:[{i, titre, texte}] } — i = index d'origine, -1 pour un article ajouté. */
+  function editeurVisuel(o) {
+    const blocs = o.blocs.map((b, i) => Object.assign({ i }, b));
+    const f = fenetre(""), box = f.querySelector(".fen"); box.classList.add("large");
+    let derniere = null;
+    const lire = () => ({ titre: texteEdit(box.querySelector("[data-ed='titre']")).replace(/\s+/g, " ").trim(),
+      intro: o.intro !== undefined ? texteEdit(box.querySelector("[data-ed='intro']")).trim() : undefined,
+      fin: o.fin !== undefined ? texteEdit(box.querySelector("[data-ed='fin']")).trim() : undefined,
+      blocs: [...box.querySelectorAll(".ed-a")].map(a => ({ i: +a.dataset.i, titre: texteEdit(a.querySelector(".ed-at")).replace(/\s+/g, " ").trim(), texte: texteEdit(a.querySelector(".ed-ax")).replace(/\n{3,}/g, "\n\n").trim() })).filter(b => b.titre || b.texte) });
+    const champs = () => [...new Set([...box.querySelectorAll(".ed-ch")].map(x => x.dataset.ch))], points = () => box.querySelectorAll(".ed-pt").length;
+    const majRec = () => { const r = box.querySelector(".ed-rec"); if (r) r.outerHTML = recap(); };
+    const recap = () => `<div class="explic ed-rec"><b>🟨 À renseigner</b> <span class="petit">${champs().length ? "Champs remplis avant la signature : " + champs().map(c => "<b>" + esc(c) + "</b>").join(", ") + "." : "Aucun champ à renseigner avant la signature."}${points() ? " " + points() + " pointillé(s) à compléter à la main (surlignés)." : ""}</span></div>`;
+    const art = (b, n) => `<div class="ed-a" data-i="${b.i}"><div class="ed-ah"><span class="ed-n">Article ${n}</span><span class="ed-at" contenteditable="true" spellcheck="true" data-ph="Titre de l'article">${esc(b.titre || "")}</span><button type="button" class="pj-x ed-x" title="Retirer l'article" aria-label="Retirer l'article">✕</button></div>`
+      + `<div class="ed-ax" contenteditable="true" spellcheck="true" data-ph="Texte de l'article">${htmlEdit(b.texte, o.v)}</div></div>`;
+    box.innerHTML = `<h2>${o.info ? "✅ " : "✍️ "}${esc(o.titre)}</h2><p class="sous">${o.info ? esc(o.info.msg) + " " : ""}Voici le document final : touchez le texte pour le modifier directement. ${o.v ? "🔵 Bleu : rempli avec la réservation (exemple fictif). " : ""}🟨 Jaune : à renseigner.</p>`
+      + (o.info && o.info.remarques ? `<p class="msg">🔎 Remarques de la lecture : ${esc(o.info.remarques)}</p>` : "")
+      + `<div class="ed-outils"><button type="button" class="btn" data-a="champ" title="Ajoute, à l'endroit du curseur, une case à remplir avant la signature (date, heure, nom…)">🟨 Insérer un champ à renseigner</button>${o.impression ? `<button type="button" class="btn" data-a="imp">👁️ Voir l'impression</button>` : ""}</div>`
+      + recap()
+      + `<div class="ed-feuille"><div class="ed-tete"><div class="ed-com">${esc(o.enTete.commune)}</div><div class="ed-titre" contenteditable="true" data-ed="titre" spellcheck="true">${htmlEdit(o.enTete.titre, o.v)}</div>`
+        + (o.enTete.lignes || []).map(([k, x]) => `<div class="ed-li"><b>${esc(k)}</b><span>${esc(x)}</span></div>`).join("") + `</div>`
+        + (o.intro !== undefined ? `<div class="ed-ax ed-intro" contenteditable="true" data-ed="intro" spellcheck="true">${htmlEdit(o.intro, o.v)}</div>` : "")
+        + `<div class="ed-arts">${blocs.map((b, n) => art(b, n + 1)).join("")}</div>`
+        + `<button type="button" class="btn ed-plus" data-a="plus">+ Ajouter un article${o.motNouveau ? " " + esc(o.motNouveau) : ""}</button>`
+        + (o.fin !== undefined ? `<div class="ed-ax ed-fin" contenteditable="true" data-ed="fin" spellcheck="true">${htmlEdit(o.fin, o.v)}</div>` : "")
+        + (o.signatures ? `<div class="ed-sig"><div><b>Pour la commune</b><span>Signature et cachet</span></div><div><b>L'utilisateur</b><span>« Lu et approuvé »</span></div></div>` : "") + `</div>`
+      + `<div class="msg" aria-live="polite"></div>`
+      + `<div class="actions"><button type="button" class="btn" data-a="x">${o.info ? "✏️ Retoucher dans la liste" : "Fermer sans garder"}</button><button type="button" class="btn prim" data-a="ok">${esc(o.libelleOk || "💾 Enregistrer")}</button></div>`;
+    const renum = () => box.querySelectorAll(".ed-a .ed-n").forEach((x, k) => { x.textContent = "Article " + (k + 1); });
+    const brancher = racine => {
+      racine.querySelectorAll("[contenteditable='true']").forEach(el => {
+        el.addEventListener("paste", ev => { ev.preventDefault(); const tx = (ev.clipboardData || window.clipboardData).getData("text/plain"); document.execCommand("insertText", false, tx); });
+        el.addEventListener("focus", () => { derniere = el; });
+        el.addEventListener("keyup", () => { const s = getSelection(); if (s.rangeCount) derniere = el; });
+        el.addEventListener("input", () => setTimeout(majRec, 0));
+        if (el.classList.contains("ed-at") || el.dataset.ed === "titre") el.addEventListener("keydown", ev => { if (ev.key === "Enter") ev.preventDefault(); });
+      });
+      racine.querySelectorAll(".ed-x").forEach(b => b.onclick = () => { const a = b.closest(".ed-a");
+        if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Retirer ?"; b.classList.add("dang"); setTimeout(() => { if (b.isConnected) { b.dataset.conf = ""; b.textContent = "✕"; b.classList.remove("dang"); } }, 3000); return; }
+        a.remove(); renum(); majRec(); });
+    };
+    brancher(box); majRec();
+    let plage = null;
+    document.addEventListener("selectionchange", function suivre() { if (!box.isConnected) return document.removeEventListener("selectionchange", suivre); const s = getSelection(); if (s.rangeCount && derniere && derniere.contains(s.anchorNode)) plage = s.getRangeAt(0).cloneRange(); });
+    box.querySelector('[data-a="plus"]').onclick = () => { const d = document.createElement("div"); d.innerHTML = art({ i: -1, titre: "", texte: "" }, box.querySelectorAll(".ed-a").length + 1); const a = d.firstChild; box.querySelector(".ed-arts").appendChild(a); brancher(a); a.querySelector(".ed-at").focus(); };
+    box.querySelector('[data-a="champ"]').onclick = () => {
+      const zone = derniere && derniere.isConnected && !derniere.classList.contains("ed-at") && derniere.dataset.ed !== "titre" ? derniere : null;
+      const m = box.querySelector(".msg");
+      if (!zone || !plage) { m.className = "msg err"; m.textContent = "Touchez d'abord l'endroit du texte où placer le champ, puis ce bouton."; return; }
+      const lb = (prompt("Libellé du champ à renseigner (ex. Date de l'état des lieux avant, Heure de remise des clés) :", "") || "").replace(/[{}]/g, "").trim().slice(0, 60);
+      if (!lb) return;
+      { let n = plage.startContainer; while (n && n !== zone) { if (n.nodeType === 1 && (n.classList.contains("ed-ch") || n.classList.contains("ed-mot"))) { plage.setStartAfter(n); plage.collapse(true); break; } n = n.parentNode; } }
+      const sp = document.createElement("span"); sp.className = "ed-ch"; sp.contentEditable = "false"; sp.dataset.ch = lb; sp.textContent = lb;
+      plage.deleteContents(); plage.insertNode(sp); const esp = document.createTextNode(" "); sp.after(esp);
+      { const av = sp.previousSibling; if (av && av.nodeType === 3 && av.nodeValue && !/\s$/.test(av.nodeValue)) av.nodeValue += " "; else if (av && av.nodeType === 1 && !/\s$/.test(av.textContent)) sp.before(document.createTextNode(" ")); }
+      const s = getSelection(); s.removeAllRanges(); const r = document.createRange(); r.setStartAfter(esp); r.collapse(true); s.addRange(r); zone.focus(); majRec();
+      m.className = "msg ok"; m.textContent = "Champ « " + lb + " » ajouté : il sera demandé avant la signature.";
+    };
+    const bi = box.querySelector('[data-a="imp"]'); if (bi) bi.onclick = () => o.impression(lire());
+    box.querySelector('[data-a="x"]').onclick = () => f.fermer();
+    box.querySelector('[data-a="ok"]').onclick = () => { const r = lire(); f.fermer(); o.enregistrer(r); };
+    const p0 = box.querySelector(".ed-ch, .ed-pt"); if (p0) setTimeout(() => p0.scrollIntoView({ block: "center" }), 200);
+  }
   /* ── Règlement intérieur (⚙️ Paramètres → Documents). 22/12 : comme la convention — un texte avec des articles communs
      et des articles propres à une salle, lu depuis les photos du règlement papier, ou un PDF tout fait. À l'enregistrement,
      l'appli fabrique le PDF de chaque salle (et le commun) et le met en ligne sur le site de l'appli (public, comme le règlement
@@ -1634,6 +1724,16 @@
     const visible = a => sel ? (!sallesDe(a).length || sallesDe(a).includes(sel)) : !sallesDe(a).length;
     const grandir = ta => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; };
     const bascule = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
+    // 22/12 : le règlement tel qu'il sera mis en ligne, modifiable directement.
+    function editeurRegl(info) {
+      lireR(); const vis = l.map((a, i) => [a, i]).filter(([a]) => visible(a)).map(([, i]) => i);
+      const appliquer = r => { if (sel) { if (r.titre && r.titre !== (t.titre || REGL_TITRE)) t.titres[sel] = r.titre; else delete t.titres[sel]; } else t.titre = r.titre; l = reporterEdit(l, vis, r.blocs, sel ? { salles: [sel] } : {}); };
+      editeurVisuel({ titre: "Règlement · " + (sel ? nomS(sel) : "commun à toutes les salles"), info,
+        enTete: { commune: "Commune de " + nomCommune(), titre: (sel && t.titres[sel]) || t.titre || REGL_TITRE, lignes: sel && vis.some(i => sallesDe(l[i]).includes(sel)) ? [["Salle", nomS(sel)]] : [] },
+        blocs: vis.map(i => ({ i, titre: l[i].titre, texte: l[i].texte })), motNouveau: sel ? "(pour " + nomS(sel) + ")" : "(commun)", libelleOk: "💾 Enregistrer et mettre en ligne",
+        impression: r => { appliquer(r); dessiner(); apercu(); },
+        enregistrer: r => { appliquer(r); dessiner(); const b = q('[data-a="ok"]'); if (b) b.click(); } });
+    }
     async function apercu(info) { lireR(); const dn = await donneesReglement({ titre: t.titre, titres: t.titres, articles: l }, sel);
       const nPoints = (dn.articles.map(a => a.texte).join("\n").match(RE_POINTS) || []).length, montre = Object.assign({}, dn, { articles: dn.articles.map(a => ({ titre: a.titre, texte: surligner(a.texte) })) });
       const pages = pagesReglement(montre);
@@ -1652,7 +1752,7 @@
         : `<p class="petit">Aucun règlement en ligne${sel ? " pour cette salle" : ""} : la page de demande n'affiche pas de case à cocher.</p>`;
       box.innerHTML = `<h2>📜 Règlement intérieur</h2><p class="sous">Comme la convention : des articles communs à toutes les salles, et des articles propres à une salle. Enregistrer fabrique le PDF de chaque salle et le met en ligne (page de demande, e-mail d'acceptation, page de dépôt, convention).</p>`
         + `<div class="explic"><b>Règlement de</b><div class="rg-t"><button type="button" class="chip-t${!sel ? " on" : ""}" data-vs="">Toutes les salles (commun)</button>${DATA.salles.map(x => `<button type="button" class="chip-t${sel === x.id ? " on" : ""}" data-vs="${esc(x.id)}">🏠 ${esc(x.nom)}${reglPropre(l, x.id) || reglementConf(x.id).propre ? " ✓" : ""}</button>`).join("")}</div>`
-          + `${etat}<div class="e-mode"><button type="button" class="btn" data-a="lire">📷 Depuis un règlement papier</button><button type="button" class="btn" data-a="apercu"${nv ? "" : " disabled"}>👁️ Aperçu / imprimer</button><span class="petit" style="align-self:center">${sel ? nv + " articles pour cette salle" + (propres ? ", dont " + propres + " propres" : " (tous communs)") : nv + " articles communs"}</span></div></div>`
+          + `${etat}<div class="e-mode"><button type="button" class="btn" data-a="lire">📷 Depuis un règlement papier</button><button type="button" class="btn" data-a="apercu"${nv ? "" : " disabled"}>✍️ Voir et modifier le document</button><span class="petit" style="align-self:center">${sel ? nv + " articles pour cette salle" + (propres ? ", dont " + propres + " propres" : " (tous communs)") : nv + " articles communs"}</span></div></div>`
         + `<label class="champ"><span>Titre${sel ? " pour cette salle" : ""}</span><input type="text" id="rg-titre" maxlength="150" value="${esc(sel ? t.titres[sel] || "" : t.titre)}" placeholder="${esc(sel ? (t.titre || REGL_TITRE) : REGL_TITRE)}"></label>`
         + l.map((a, i) => `<div class="cv-a"${visible(a) ? "" : " hidden"}><div class="rg-l"><b>Article</b><input type="text" data-at="${i}" value="${esc(a.titre)}" maxlength="120" placeholder="Titre de l'article">`
             + `<button type="button" class="pj-x" data-am="${i}|-1" aria-label="Monter"${i ? "" : " disabled"}>↑</button><button type="button" class="pj-x" data-am="${i}|1" aria-label="Descendre"${i < l.length - 1 ? "" : " disabled"}>↓</button><button type="button" class="pj-x" data-ad="${i}" aria-label="Supprimer l'article">✕</button></div>`
@@ -1669,7 +1769,7 @@
       box.querySelectorAll("[data-am]").forEach(b => b.onclick = () => { lireR(); const [i, s] = b.dataset.am.split("|").map(Number); let j = i + s; while (j >= 0 && j < l.length && !visible(l[j])) j += s; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; dessiner(); });
       box.querySelectorAll("[data-asal]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.asal.split("|"); l[+i].salles = bascule(sallesDe(l[+i]), c); if (!l[+i].salles.length) delete l[+i].salles; dessiner(); const d = box.querySelectorAll(".cv-pour")[+i]; if (d) d.open = true; });
       q('[data-a="plus"]').onclick = () => { lireR(); l.push(Object.assign({ titre: "", texte: "" }, sel ? { salles: [sel] } : {})); dessiner(); const e = box.querySelector(`[data-at="${l.length - 1}"]`); if (e) e.focus(); };
-      q('[data-a="apercu"]').onclick = () => apercu();
+      q('[data-a="apercu"]').onclick = () => editeurRegl();
       q('[data-a="x"]').onclick = () => { f.fermer(); if (apres) apres(); };
       const bc = q('[data-a="copier"]'); if (bc) bc.onclick = () => { try { navigator.clipboard.writeText(g.lien); toast("Lien du règlement copié."); } catch (e) { toast(g.lien); } };
       q('[data-a="lire"]').onclick = () => { lireR(); lireDocument("reglement", p => {
@@ -1679,7 +1779,7 @@
         sel = sa ? sa.id : "";
         const msgL = arts.length + " articles lus" + (sa ? " pour « " + sa.nom + " »" : " (communs à toutes les salles)") + ", ajoutés en bas.";
         dessiner("✅ " + msgL + " Relisez-les, vérifiez « Pour : … », retirez les doublons, puis « Enregistrer et mettre en ligne »." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
-        apercu({ msg: msgL, remarques: p.remarques || "" });
+        editeurRegl({ msg: msgL, remarques: p.remarques || "" });
       }); };
       const fic = q("#r-fic"), bp = q('[data-a="pdf"]'); fic.onchange = () => { bp.disabled = !fic.files.length; };
       bp.onclick = async () => { const fl = fic.files[0]; if (!fl) return;
@@ -2177,6 +2277,22 @@
     // « Voir la convention de » (21/12) : n'affiche que les articles d'une salle et d'un type de demandeur, avec l'aperçu du document.
     let voirS = sid0 || "", voirC = "";
     const visible = a => (!voirS || pourCas(Object.assign({}, a, { cas: [] }), "", voirS)) && (!voirC || !Array.isArray(a.cas) || !a.cas.length || a.cas.includes(voirC));
+    const vFictif = (sa, cas) => ({ commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: "samedi 14 mars 2027", debut: "18:00", fin: "23:59", horaires: "18:00 – 23:59", objet: "Anniversaire",
+      demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "12 rue de l'Exemple", telephone: "06 00 00 00 00", email: "exemple@mail.fr", tarif: "250,00 €", acompte: "75,00 €", solde: "175,00 €", options: "aucune", caution: "500,00 €", reglement: texteReglement(sa.id),
+      cas: (CAS_CONV.find(x => x[0] === cas) || [])[2] || "", aujourdhui: "1er mars 2027" });
+    // 22/12 : la convention telle qu'elle sortira, modifiable directement (après la lecture du papier, ou « 👁️ Voir et modifier »).
+    function editeurConv(info) {
+      lireR(); const sa = DATA.salles.find(x => x.id === voirS) || DATA.salles[0] || { nom: "Salle", id: "", capacite: "" }, cas = voirC || "part-hab", v = vFictif(sa, cas);
+      const tA = l.find(a => estTitre(a) && pourCas(a, cas, sa.id)), vis = l.map((a, i) => [a, i]).filter(([a]) => !estTitre(a) && pourCas(a, cas, sa.id)).map(([, i]) => i);
+      const appliquer = r => { if (tA) tA.texte = r.titre; else t.titre = r.titre; t.parties = r.intro; t.final = r.fin; l = reporterEdit(l, vis, r.blocs, Object.assign({}, voirS ? { salles: [voirS] } : {}, voirC ? { cas: [voirC] } : {})); };
+      editeurVisuel({ titre: "Convention · " + sa.nom + " · " + ((CAS_CONV.find(x => x[0] === cas) || [])[1] || ""), info, v, signatures: true,
+        enTete: { commune: "Commune de " + nomCommune(), titre: tA ? tA.texte : t.titre, lignes: [["Salle", sa.nom], ["Date", v.date], ["Horaires", v.horaires], ["Utilisateur", v.demandeur]] },
+        intro: t.parties, fin: t.final, blocs: vis.map(i => ({ titre: l[i].titre, texte: l[i].texte })).map((b, k) => Object.assign(b, { i: vis[k] })),
+        motNouveau: voirS || voirC ? "(pour " + [voirS ? sa.nom : "", voirC ? ((CAS_CONV.find(x => x[0] === voirC) || [])[1] || "") : ""].filter(Boolean).join(", ") + ")" : "(toutes les salles)",
+        libelleOk: "💾 Enregistrer ce modèle",
+        impression: r => { appliquer(r); dessiner(); apercuModele(); },
+        enregistrer: r => { appliquer(r); dessiner(); const b = q('[data-a="ok"]'); if (b) b.click(); } });
+    }
     async function apercuModele(info) {
       lireR(); const sa = DATA.salles.find(x => x.id === voirS) || DATA.salles[0] || { nom: "Salle", capacite: "" }, cas = voirC || "part-hab";
       const v = { commune: nomCommune(), salle: sa.nom, lieu: sa.lieu || "", capacite: sa.capacite || "", date: "samedi 14 mars 2027", debut: "18:00", fin: "23:59", horaires: "18:00 – 23:59", objet: "Anniversaire",
@@ -2199,7 +2315,7 @@
         + `<p class="petit">Mots remplacés automatiquement : ${CONV_MOTS.map(m => `<b>{${m}}</b>`).join(", ")}. Ce qui n'est pas connu reste en pointillés, à compléter à la main. Un article intitulé <b>Titre du document</b>, coché pour une salle, remplace le titre pour cette salle. <b>{champ:Libellé}</b> crée une case à remplir avant la signature (ex. {champ:Date de l'état des lieux avant}, {champ:Heure de l'état des lieux avant}).</p>`
         + `<div class="explic"><b>Voir la convention de</b><div class="rg-t"><button type="button" class="chip-t${!voirS ? " on" : ""}" data-vs="">Toutes les salles</button>${DATA.salles.map(x => `<button type="button" class="chip-t${voirS === x.id ? " on" : ""}" data-vs="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>`
           + `<div class="rg-t"><button type="button" class="chip-t${!voirC ? " on" : ""}" data-vc="">Tous les types</button>${CAS_CONV.map(x => `<button type="button" class="chip-t${voirC === x[0] ? " on" : ""}" data-vc="${x[0]}">${esc(x[1])}</button>`).join("")}</div>`
-          + `<div class="e-mode"><button type="button" class="btn" data-a="apercu">👁️ Aperçu du document</button>${voirS || voirC ? `<span class="petit" style="align-self:center">${l.filter(visible).length} articles sur ${l.length} affichés</span>` : ""}</div></div>`
+          + `<div class="e-mode"><button type="button" class="btn" data-a="apercu">✍️ Voir et modifier le document</button>${voirS || voirC ? `<span class="petit" style="align-self:center">${l.filter(visible).length} articles sur ${l.length} affichés</span>` : ""}</div></div>`
         + `<label class="champ"><span>Titre</span><input type="text" id="cv-titre" maxlength="150" value="${esc(t.titre)}"></label>`
         + `<label class="champ"><span>Les parties (en tête)</span><textarea id="cv-parties" maxlength="2000" rows="3">${esc(t.parties)}</textarea></label>`
         + l.map((a, i) => `<div class="cv-a"${visible(a) ? "" : " hidden"}><div class="rg-l"><b>Article ${i + 1}</b><input type="text" data-at="${i}" value="${esc(a.titre)}" maxlength="120" placeholder="Titre de l'article">`
@@ -2219,7 +2335,7 @@
       const bascule = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : arr.concat(v);
       box.querySelectorAll("[data-vs]").forEach(b => b.onclick = () => { lireR(); voirS = b.dataset.vs; dessiner(); });
       box.querySelectorAll("[data-vc]").forEach(b => b.onclick = () => { lireR(); voirC = b.dataset.vc; dessiner(); });
-      q('[data-a="apercu"]').onclick = () => apercuModele();
+      q('[data-a="apercu"]').onclick = () => editeurConv();
       box.querySelectorAll("[data-acas]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.acas.split("|"); l[+i].cas = bascule(l[+i].cas || [], c); if (!l[+i].cas.length) delete l[+i].cas; const o = +i; dessiner(); const d = box.querySelectorAll(".cv-pour")[o]; if (d) d.open = true; });
       box.querySelectorAll("[data-asal]").forEach(b => b.onclick = () => { lireR(); const [i, c] = b.dataset.asal.split("|"); l[+i].salles = bascule(l[+i].salles || [], c); if (!l[+i].salles.length) delete l[+i].salles; const o = +i; dessiner(); const d = box.querySelectorAll(".cv-pour")[o]; if (d) d.open = true; });
       q('[data-a="lire"]').onclick = () => { lireR(); lireDocument("convention", p => {
@@ -2232,7 +2348,7 @@
         voirS = sa ? sa.id : ""; voirC = cas;
         const msgL = arts.length + " rubriques lues" + (sa ? " pour « " + sa.nom + " »" : "") + (cas ? " (" + (CAS_CONV.find(x => x[0] === cas) || [])[1] + ")" : "") + ", ajoutées en bas du modèle.";
         dessiner("✅ " + msgL + " Relisez-les, vérifiez « Pour : … » et retirez les anciens articles qui font doublon, puis enregistrez." + (p.remarques ? " Remarques de la lecture : " + p.remarques : ""), "ok");
-        apercuModele({ msg: msgL, remarques: p.remarques || "" });
+        editeurConv({ msg: msgL, remarques: p.remarques || "" });
       }); };
       q('[data-a="papier"]').onclick = async () => { lireR(); const b = q('[data-a="papier"]');
         if (b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Confirmer : remplacer le modèle actuel"; return; }
