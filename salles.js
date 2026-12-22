@@ -1042,7 +1042,7 @@
   function pagesEdl(d) {
     const W = 1240, H = 1754, M = 90, pages = [];
     let c, g, y;
-    const page = () => { c = document.createElement("canvas"); c.width = W; c.height = H; g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#111"; g.textBaseline = "top"; pages.push(c); y = M; };
+    const R = RES_DOC(1.6), page = () => { c = document.createElement("canvas"); c.width = Math.round(W * R); c.height = Math.round(H * R); g = c.getContext("2d"); g.scale(R, R); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#111"; g.textBaseline = "top"; pages.push(c); y = M; };
     const police = (t, gras) => { g.font = (gras ? "600 " : "") + t + "px Helvetica, Arial, sans-serif"; };
     const lignes = (txt, larg) => { const out = []; String(txt || "").split("\n").forEach(par => { let l = ""; par.split(/\s+/).forEach(m => { const t = l ? l + " " + m : m; if (g.measureText(t).width > larg && l) { out.push(l); l = m; } else l = t; }); out.push(l); }); return out; };
     const place = h => { if (y + h > H - M) page(); };
@@ -1129,12 +1129,15 @@
     });
     return pages;
   }
+  /* Netteté des documents (22/12 : « un peu flou » à l'impression) : les pages sont dessinées 2 fois plus fines (300 points par pouce au lieu de 150),
+     1,6 fois pour l'état des lieux qui a beaucoup de pages (mémoire des téléphones), et le JPEG du PDF est moins compressé. */
+  const RES_DOC = r => r;
   // PDF minimal : une image JPEG par page A4.
   async function pdfDePages(pages) {
     const enc = new TextEncoder(), parts = [], off = []; let len = 0;
     const push = x => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
     const obj = (id, corps) => { off[id] = len; push(id + " 0 obj\n"); corps(); push("\nendobj\n"); };
-    const jpegs = await Promise.all(pages.map(c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(a => ok(new Uint8Array(a))), "image/jpeg", .82))));
+    const jpegs = await Promise.all(pages.map(c => new Promise(ok => c.toBlob(b => b.arrayBuffer().then(a => ok(new Uint8Array(a))), "image/jpeg", .9))));
     const W = 595.28, H = 841.89, n = pages.length;
     push("%PDF-1.4\n");
     obj(1, () => push("<< /Type /Catalog /Pages 2 0 R >>"));
@@ -1554,7 +1557,7 @@
      puis l'attestation sur l'honneur (règlement lu), pré-remplie, à signer. Signé par une fonction, jamais par un nom de personne. */
   function pagesBordereau(d) {
     const W = 1240, H = 1754, M = 100, pages = []; let g, y;
-    const page = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = M; };
+    const R = RES_DOC(2), page = () => { const c = document.createElement("canvas"); c.width = Math.round(W * R); c.height = Math.round(H * R); g = c.getContext("2d"); g.scale(R, R); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = M; };
     const police = (t, gras) => { g.font = (gras ? "600 " : "") + t + "px Helvetica, Arial, sans-serif"; };
     const lignes = (txt, larg) => { const out = []; String(txt || "").split("\n").forEach(par => { let l = ""; par.split(/\s+/).forEach(m => { const t = l ? l + " " + m : m; if (g.measureText(t).width > larg && l) { out.push(l); l = m; } else l = t; }); out.push(l); }); return out; };
     const texte = (t, taille, gras, coul, x, larg) => { x = x || M; larg = larg || W - 2 * M; police(taille, gras); g.fillStyle = coul || "#111"; lignes(t, larg).forEach(l => { g.fillText(l, x, y); y += taille * 1.38; }); };
@@ -1599,7 +1602,7 @@
   function pagesConvK(d, K) {
     const S = n => Math.round(n * K);
     const W = 1240, H = 1754, M = 100, pages = []; let c, g, y;
-    const page = () => { c = document.createElement("canvas"); c.width = W; c.height = H; g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = pages.length > 1 ? 110 : M - S(10); };
+    const R = RES_DOC(2), page = () => { c = document.createElement("canvas"); c.width = Math.round(W * R); c.height = Math.round(H * R); g = c.getContext("2d"); g.scale(R, R); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; pages.push(c); y = pages.length > 1 ? 110 : M - S(10); };
     const police = (t, gras) => { g.font = (gras ? "600 " : "") + t + "px Helvetica, Arial, sans-serif"; };
     const lignes = (txt, larg) => { const out = []; String(txt || "").split("\n").forEach(par => { let l = ""; par.split(/\s+/).forEach(m => { const t = l ? l + " " + m : m; if (g.measureText(t).width > larg && l) { out.push(l); l = m; } else l = t; }); out.push(l); }); return out; };
     const bas = H - M - 40, place = h => { if (y + h > bas) page(); };
