@@ -1772,6 +1772,9 @@
   }
   try { document.head.insertAdjacentHTML("beforeend", "<style id=\"doc-css\"></style>"); } catch (e) {}
   const documentsCommune = () => Array.isArray((DATA.reglages || {}).documents) ? DATA.reglages.documents : [];
+  // Document de la commune qui correspond à une pièce du même nom (ex. pièce « Bordereau d'envoi » ↔ document « Bordereau d'envoi – … »)
+  const memeNom = (a, b) => { const x = nomCle(a), y = nomCle(b), m = s => s.split(" ")[0]; return !!x && !!y && (x.includes(y) || y.includes(x) || m(x) === m(y) && m(x).length > 4); };
+  const docDePiece = (sid, nomP) => documentsSalle(sid).find(dc => memeNom(dc.nom, nomP));
   const documentsSalle = sid => documentsCommune().filter(d => !(d.salles || []).length || (d.salles || []).includes(sid));
   const DOC_CSS = `.doca4{box-sizing:border-box;width:794px;height:1123px;overflow:hidden;background:#fff;color:#111;padding:56px 66px;font:14px/1.38 Arial,Helvetica,sans-serif}
 .doca4 .doc-in{transform-origin:0 0}.doca4 h1{font-size:1.6em;margin:.3em 0 .4em}.doca4 h2{font-size:1.3em;margin:.5em 0 .3em}.doca4 h3{font-size:1.1em;margin:.5em 0 .3em}.doca4 h4{font-size:1em;margin:.4em 0 .2em}
@@ -1928,6 +1931,7 @@
     async function ranger(p, m) {
       if (X.pj && X.pj !== p.id) { const k = st.pj.findIndex(x => x.id === X.pj); if (k >= 0) st.pj.splice(k, 1); }
       D.docs[doc.id] = { nom: doc.nom, fait: iso(new Date()), pj: p.id, mode: m, champs: Object.values(champs).some(saisi) ? champs : undefined, cases: Object.values(cases).some(Boolean) ? cases : undefined };
+      if (ctx.pieceId) { D.pieces = D.pieces || {}; D.pieces[ctx.pieceId] = Object.assign({}, D.pieces[ctx.pieceId], { recu: iso(new Date()), pj: p.id }); }   // la pièce du même nom est cochée
       const res = await ctx.sauver(); if (!res || res.erreur) return dire("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err");
       f.fermer(); toast("✅ « " + doc.nom + " » rangé dans le dossier (un exemplaire, sauvegardé numériquement)."); ctx.apres();
     }
@@ -3576,7 +3580,8 @@
         + `<div class="dos-t">Pièces à fournir</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))}, à vérifier</span>` : p.parFiche ? `<span class="petit dp-info">valable (contact)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
-            + `<span class="dp-act">` + (p.depose && p.pj && !(cv.depose && cv.depose.pj === p.pj) ? `<button type="button" class="dp-doc dep-ok" data-dver="${esc(p.pj)}">🔍 Vérifier</button>` : "") + (p === pc ? convAct() : "") + (p.pj && st.pj.some(x => x.id === p.pj) ? `<button type="button" class="dp-doc" data-dpv="${esc(p.pj)}">📄 voir</button>` : `<label class="dp-doc">📎 joindre<input type="file" data-dpf="${esc(p.id)}" accept="${PJ_ACCEPT}" hidden></label>`) + `</span>`
+            + `<span class="dp-act">` + (p.depose && p.pj && !(cv.depose && cv.depose.pj === p.pj) ? `<button type="button" class="dp-doc dep-ok" data-dver="${esc(p.pj)}">🔍 Vérifier</button>` : "") + (p === pc ? convAct() : "")
+              + (() => { const dc = p !== pc && docDePiece(st.salle, p.nom); return dc ? `<button type="button" class="dp-doc" data-docf="${esc(dc.id)}">✍️ ${p.recu ? "refaire" : "remplir et signer"}</button>` : ""; })() + (p.pj && st.pj.some(x => x.id === p.pj) ? `<button type="button" class="dp-doc" data-dpv="${esc(p.pj)}">📄 voir</button>` : `<label class="dp-doc">📎 joindre<input type="file" data-dpf="${esc(p.id)}" accept="${PJ_ACCEPT}" hidden></label>`) + `</span>`
             + `<button type="button" class="pj-x" data-dpx="${esc(p.id)}" data-extra="${p.extra ? 1 : ""}" aria-label="Retirer ${esc(p.nom)} de ce dossier">✕</button>${p === pc ? convNote() : ""}</div>`).join("") : `<p class="petit">Aucune pièce pour ce type de demandeur.</p>`)
         + (pc ? "" : `<div class="dp"><label><input type="checkbox" disabled${cv.fait ? " checked" : ""}> <b>${esc(titreDoc("conv"))}</b></label><span class="petit dp-info">${cv.fait ? "signée le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) + (cv.mode === "papier" ? " (papier)" : "") : "facultative"}</span>`
             + `<span class="dp-act">${convAct()}${cdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(cdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>${convNote()}</div>`)
@@ -3590,7 +3595,7 @@
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>📜 Règlement intérieur${propre ? " de la salle" : ""}</b></label><span class="petit dp-info">${x.fait ? "signé le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : "") : arts.length ? "à faire signer par l'utilisateur" : "à lire par le demandeur (lien dans les e-mails et sur la page de dépôt)"}</span>`
               + `<span class="dp-act">${arts.length ? `<button type="button" class="dp-doc" data-rgs="1">✍️ ${x.fait ? "refaire" : "faire signer"}</button>` : ""}${rdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(rdoc.id)}">📄 voir le signé</button>` : `<button type="button" class="dp-doc" data-rgv="1">👁 voir</button>`}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
         // 📄 Documents de la commune pour cette salle (23/12) : remplis avec la réservation, signés en un exemplaire.
-        + documentsSalle(st.salle).map(dc => { const x = (d.docs || {})[dc.id] || {}, xd = x.pj && st.pj.find(y => y.id === x.pj), sig = dc.signer || /data-sig="utilisateur"/.test(dc.pages.join(""));
+        + documentsSalle(st.salle).filter(dc => !e.pieces.some(p => p !== pc && memeNom(dc.nom, p.nom))).map(dc => { const x = (d.docs || {})[dc.id] || {}, xd = x.pj && st.pj.find(y => y.id === x.pj), sig = dc.signer || /data-sig="utilisateur"/.test(dc.pages.join(""));
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>📄 ${esc(dc.nom)}</b></label><span class="petit dp-info">${x.fait ? (sig && x.mode !== "rempli" ? "signé" : "rempli") + " le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : "") : sig ? "à remplir et faire signer" : "à remplir"}</span>`
               + `<span class="dp-act"><button type="button" class="dp-doc" data-docf="${esc(dc.id)}">✍️ ${x.fait ? "refaire" : sig ? "remplir et signer" : "remplir"}</button>${xd ? `<button type="button" class="dp-doc" data-dpv="${esc(xd.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; }).join("")
         // États des lieux : au même niveau que les autres documents (case cochée dès qu'il est fait).
@@ -3643,7 +3648,9 @@
         if (t.closest("[data-rgv]")) { voirReglementSalle(st.salle); return; }
         const dfc = t.closest("[data-docf]"); if (dfc) { lireF(); if (sansQui()) return; const dc = documentsCommune().find(x => x.id === dfc.dataset.docf); if (!dc) return;
           const jr = (pre && pre.date) || st.date;
-          return remplirDocument({ st, envoyerPj, voirPj, apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; }, sauver: async () => { majDos(); return await enregistrer(null, true); },
+          // Pièce du même nom (ex. « Bordereau d'envoi ») : cochée quand le document est rangé
+          const pcs = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces, pcv = convPiece(pcs), pc = pcs.find(x => x !== pcv && memeNom(dc.nom, x.nom));
+          return remplirDocument({ st, pieceId: pc ? pc.id : "", envoyerPj, voirPj, apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; }, sauver: async () => { majDos(); return await enregistrer(null, true); },
             vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
               return { commune: nomCommune(), salle: sa.nom, date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }), debut: st.debut, fin: st.fin, objet: st.objet || "", demandeur: st.qui || "",
                 contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "", telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "" }; } }, dc); }
