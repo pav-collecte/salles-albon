@@ -1100,6 +1100,7 @@
     etatDossier(r, dos).pieces.forEach(p => { if (p.pj) ajout(p.pj, p.nom, ""); });
     if ((dos.bord || {}).pj) ajout(dos.bord.pj, "Bordereau d'envoi et attestation", "");
     if ((dos.regl || {}).pj) ajout(dos.regl.pj, "Règlement intérieur signé", "");
+    Object.values(dos.docs || {}).forEach(x => { if (x && x.pj) ajout(x.pj, x.nom || "Document", ""); });
     ["entree", "sortie"].forEach(sn => { const x = (dos.edl || {})[sn] || {}; if (x.pj) ajout(x.pj, SENS_EDL[sn], sn); });
     return out;
   }
@@ -1745,6 +1746,203 @@
     box.querySelector('[data-a="ok"]').onclick = () => { const r = lire(); f.fermer(); o.enregistrer(r); };
     const p0 = box.querySelector(".ed-ch, .ed-pt"); if (p0) setTimeout(() => p0.scrollIntoView({ block: "center" }), 200);
   }
+  /* ══ 📄 Documents de la commune reproduits à l'identique (23/12) ══
+     Lus depuis la photo ou le PDF du papier (Claude), gardés en HTML simple (page par page), modifiables sur la page,
+     rattachés à des salles, remplis avec la réservation et signés (un exemplaire) depuis le dossier. */
+  const DOC_BAL = ["P", "DIV", "H1", "H2", "H3", "H4", "B", "STRONG", "I", "EM", "U", "BR", "HR", "TABLE", "THEAD", "TBODY", "TR", "TD", "TH", "UL", "OL", "LI", "SPAN", "SMALL", "SUP", "SUB"];
+  const DOC_ST = /^(text-align|font-weight|font-style|text-decoration|font-size|text-indent|margin-left|margin-top|margin-bottom|padding|padding-left|width|border|border-top|border-bottom|border-left|border-right|border-collapse|vertical-align|line-height|letter-spacing|text-transform)$/;
+  // Nettoyage (liste blanche) avant tout affichage : le HTML vient d'une lecture automatique et de la saisie.
+  function sainDoc(html) {
+    const src = new DOMParser().parseFromString("<body>" + String(html || "") + "</body>", "text/html").body, out = document.createElement("div");
+    const copier = (n, cible) => n.childNodes.forEach(c => {
+      if (c.nodeType === 3) { cible.appendChild(document.createTextNode(c.nodeValue)); return; }
+      if (c.nodeType !== 1) return;
+      if (!DOC_BAL.includes(c.nodeName)) { if (!/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|SVG|MATH|TEMPLATE|NOSCRIPT|TEXTAREA|SELECT|BUTTON|FORM|IMG|VIDEO|AUDIO)$/.test(c.nodeName)) copier(c, cible); return; }
+      const e = document.createElement(c.nodeName);
+      const st = (c.getAttribute("style") || "").split(";").map(d => d.split(":")).filter(d => d.length === 2 && DOC_ST.test(d[0].trim().toLowerCase()) && !/url|expression|javascript|[<>"\\]/i.test(d[1])).map(d => d[0].trim().toLowerCase() + ":" + d[1].trim()).join(";");
+      if (st) e.setAttribute("style", st.slice(0, 300));
+      ["colspan", "rowspan"].forEach(a => { const v = c.getAttribute(a); if (v && /^\d{1,2}$/.test(v)) e.setAttribute(a, v); });
+      ["data-ch", "data-case"].forEach(a => { const v = c.getAttribute(a); if (v && v.trim()) e.setAttribute(a, v.replace(/[<>"'&{}]/g, "").trim().slice(0, 60)); });
+      const sg = c.getAttribute("data-sig"); if (sg === "utilisateur" || sg === "commune") e.setAttribute("data-sig", sg);
+      if (c.hasAttribute("data-logo")) e.setAttribute("data-logo", "1");
+      if (c.hasAttribute("data-sig") || c.hasAttribute("data-logo")) { cible.appendChild(e); return; }   // zones vides : leur contenu est géré par l'appli
+      copier(c, e); cible.appendChild(e);
+    });
+    copier(src, out); return out.innerHTML;
+  }
+  try { document.head.insertAdjacentHTML("beforeend", "<style id=\"doc-css\"></style>"); } catch (e) {}
+  const documentsCommune = () => Array.isArray((DATA.reglages || {}).documents) ? DATA.reglages.documents : [];
+  const documentsSalle = sid => documentsCommune().filter(d => !(d.salles || []).length || (d.salles || []).includes(sid));
+  const DOC_CSS = `.doca4{box-sizing:border-box;width:794px;height:1123px;overflow:hidden;background:#fff;color:#111;padding:56px 66px;font:14px/1.38 Arial,Helvetica,sans-serif}
+.doca4 .doc-in{transform-origin:0 0}.doca4 h1{font-size:1.6em;margin:.3em 0 .4em}.doca4 h2{font-size:1.3em;margin:.5em 0 .3em}.doca4 h3{font-size:1.1em;margin:.5em 0 .3em}.doca4 h4{font-size:1em;margin:.4em 0 .2em}
+.doca4 p{margin:0 0 .45em}.doca4 ul,.doca4 ol{margin:.2em 0 .5em;padding-left:1.6em}.doca4 table{border-collapse:collapse;width:100%;margin:.3em 0 .6em}.doca4 td,.doca4 th{padding:3px 6px;vertical-align:top}
+.doca4 hr{border:0;border-top:1px solid #000;margin:.5em 0}.doca4 [data-sig]{display:inline-block;width:240px;height:84px;vertical-align:top}.doca4 [data-sig] img{width:100%;height:100%;object-fit:contain}
+.doca4 [data-logo]{display:inline-block}.doca4 [data-logo] img{max-height:90px;max-width:200px}.doca4 .doc-v{font-weight:600}`;
+  { const e = document.getElementById("doc-css"); if (e) e.textContent = DOC_CSS; }
+  let LOGO_URL = null;
+  async function logoDataUrl() { if (LOGO_URL !== null) return LOGO_URL; LOGO_URL = "";
+    try { const i = await logoEdl(); if (i) { const c = document.createElement("canvas"); c.width = i.naturalWidth || i.width; c.height = i.naturalHeight || i.height; c.getContext("2d").drawImage(i, 0, 0); LOGO_URL = c.toDataURL("image/png"); } } catch (e) { LOGO_URL = ""; }
+    return LOGO_URL; }
+  /* HTML d'une page remplie. r : { champs:{libellé:valeur}, cases:{libellé:true}, sig:{utilisateur:url, commune:url}, logo:url, montrer:true (surligner ce qui reste à remplir) } */
+  function remplirPageDoc(html, r) {
+    const d = document.createElement("div"); d.innerHTML = sainDoc(html); r = r || {};
+    d.querySelectorAll("[data-ch]").forEach(e => { const v = (r.champs || {})[e.getAttribute("data-ch")]; if (saisi(v)) { e.textContent = v; e.className = "doc-v"; } else if (r.montrer) e.setAttribute("style", "background:#ffe27a;outline:1px solid #c99700"); });
+    d.querySelectorAll("[data-case]").forEach(e => { if ((r.cases || {})[e.getAttribute("data-case")]) e.textContent = "☒"; });
+    d.querySelectorAll("[data-sig]").forEach(e => { const u = (r.sig || {})[e.getAttribute("data-sig")]; e.innerHTML = u ? `<img src="${u}" alt="">` : r.montrer ? `<span style="display:block;height:100%;border:1.5px dashed #c99700;background:#fff8d6;font:12px Arial;color:#7a5b00;padding:4px">✍️ signature ${e.getAttribute("data-sig") === "commune" ? "de la commune" : "de l'utilisateur"}</span>` : ""; });
+    d.querySelectorAll("[data-logo]").forEach(e => { e.innerHTML = r.logo ? `<img src="${r.logo}" alt="">` : ""; });
+    return d.innerHTML;
+  }
+  // Page A4 en image (SVG foreignObject → canvas) : le texte trop long est réduit pour tenir dans la page, comme sur l'original.
+  async function pageDocCanvas(html) {
+    const mes = document.createElement("div"); mes.style.cssText = "position:fixed;left:-10000px;top:0"; mes.innerHTML = `<style>${DOC_CSS}</style><div class="doca4" style="height:auto"><div class="doc-in">${html}</div></div>`; document.body.appendChild(mes);
+    const h = mes.querySelector(".doc-in").scrollHeight, utile = 1123 - 112, k = h > utile ? utile / h : 1; mes.remove();
+    const xhtml = new XMLSerializer().serializeToString(new DOMParser().parseFromString(`<div xmlns="http://www.w3.org/1999/xhtml"><style>${DOC_CSS}</style><div class="doca4"><div class="doc-in" style="${k < 1 ? `transform:scale(${k.toFixed(4)});width:${(662 / k).toFixed(1)}px` : ""}">${html}</div></div></div>`, "text/html").body.firstChild);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="794" height="1123"><foreignObject width="100%" height="100%">${xhtml}</foreignObject></svg>`;
+    const im = new Image(); await new Promise((ok, ko) => { im.onload = ok; im.onerror = () => ko(new Error("Mise en page impossible sur cet appareil.")); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); });
+    const c = document.createElement("canvas"); c.width = 794 * 2; c.height = 1123 * 2; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return c;
+  }
+  const pagesDoc = async (doc, r) => { const out = []; for (const p of doc.pages) out.push(await pageDocCanvas(remplirPageDoc(p, r))); return out; };
+  const champsDoc = doc => { const l = []; doc.pages.forEach(p => { const d = document.createElement("div"); d.innerHTML = sainDoc(p); d.querySelectorAll("[data-ch]").forEach(e => { const k = e.getAttribute("data-ch"); if (!l.includes(k)) l.push(k); }); }); return l; };
+  const casesDoc = doc => { const l = []; doc.pages.forEach(p => { const d = document.createElement("div"); d.innerHTML = sainDoc(p); d.querySelectorAll("[data-case]").forEach(e => { const k = e.getAttribute("data-case"); if (!l.includes(k)) l.push(k); }); }); return l; };
+  const sigsDoc = doc => doc.pages.join("").match(/data-sig="(utilisateur|commune)"/g) || [];
+  // Valeur reprise de la réservation d'après le libellé du champ (le reste se remplit à la main).
+  function valeurAuto(lb, v) {
+    const n = nomCle(lb);
+    if (/heure/.test(n)) return /fin|depart|sortie|restitution/.test(n) ? v.fin || "" : /debut|arrivee|entree|remise/.test(n) ? v.debut || "" : "";
+    if (/date/.test(n) && /(location|manifestation|reservation|utilisation|evenement|soiree|fete)/.test(n)) return v.date || "";
+    if (/^(date|fait le|le|date du jour|date de signature|a .* le|fait a .* le)$/.test(n) || /signature/.test(n) && /date/.test(n)) return v.aujourdhui || "";
+    if (/association|organisme|societe|entreprise|structure|raison sociale/.test(n)) return v.demandeur || "";
+    if (/nom|prenom|soussigne|signataire|responsable|preneur|locataire|utilisateur/.test(n)) return v.contact || v.demandeur || "";
+    if (/adresse|demeurant|domicile/.test(n)) return v.adresse || "";
+    if (/tel|portable|mobile/.test(n)) return v.telephone || "";
+    if (/mail|courriel/.test(n)) return v.email || "";
+    if (/salle|local/.test(n)) return v.salle || "";
+    if (/objet|motif|nature|manifestation|evenement/.test(n)) return v.objet || "";
+    if (/caution/.test(n)) return v.caution || "";
+    if (/montant|tarif|prix|cout|total/.test(n)) return v.tarif || "";
+    if (/commune|ville/.test(n)) return v.commune || "";
+    if (/fait a|lieu/.test(n)) return v.commune || "";
+    return "";
+  }
+  /* Éditeur d'un document : la page A4 telle qu'elle sera imprimée, modifiable au toucher, à côté de l'original photographié. */
+  function editeurDocument(doc0, photos, apres) {
+    const doc = { id: doc0.id || "", nom: doc0.nom || "", salles: (doc0.salles || []).slice(), signer: !!doc0.signer, pages: (doc0.pages || []).map(sainDoc) };
+    if (!doc.pages.length) doc.pages.push("<p></p>");
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
+    let pg = 0, vue = "edit", plage = null;
+    const lirePage = () => { const z = q(".doc-ed .doc-in"); if (z && vue === "edit") { z.querySelectorAll("[contenteditable]").forEach(e => e.removeAttribute("contenteditable")); doc.pages[pg] = sainDoc(z.innerHTML); }
+      const n = q("#dc-nom"); if (n) doc.nom = n.value.trim().slice(0, 80); const s = q("#dc-sig"); if (s) doc.signer = s.checked; };
+    const echelle = () => { const w = q(".doc-cadre"); if (!w) return; const k = Math.min(1, (w.clientWidth - 2) / 794); const a = w.querySelector(".doca4"); a.style.transform = `scale(${k})`; a.style.transformOrigin = "0 0"; w.style.height = (1123 * k + 2) + "px"; };
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>📄 ${esc(doc.nom || "Nouveau document")}</h2><p class="sous">Reproduit à l'identique depuis le papier : touchez le texte pour le corriger. 🟨 zones à remplir, ✍️ emplacements de signature.</p>`
+        + `<div class="dc-meta"><label class="champ"><span>Nom du document</span><input type="text" id="dc-nom" maxlength="80" value="${esc(doc.nom)}" placeholder="ex. Bordereau d'envoi"></label>`
+        + `<div class="champ"><span>Pour quelles salles ? (rien de coché = toutes)</span><div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${doc.salles.includes(x.id) ? " on" : ""}" data-ds="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div></div>`
+        + `<label class="coche"><input type="checkbox" id="dc-sig"${doc.signer ? " checked" : ""}><span>✍️ L'utilisateur doit le signer (depuis le dossier de la réservation, en un exemplaire)</span></label></div>`
+        + `<div class="ed-vue" role="tablist"><button type="button" class="${vue === "edit" ? "on" : ""}" data-vue="edit">✍️ Modifier</button>${photos && photos[pg] ? `<button type="button" class="${vue === "orig" ? "on" : ""}" data-vue="orig">📷 Original</button>` : ""}<button type="button" class="${vue === "final" ? "on" : ""}" data-vue="final">👁 Aperçu rempli</button></div>`
+        + (doc.pages.length > 1 || true ? `<div class="dc-pages">${doc.pages.map((x, i) => `<button type="button" class="chip-t${i === pg ? " on" : ""}" data-pg="${i}">Page ${i + 1}</button>`).join("")}<button type="button" class="chip-t" data-a="pplus">+ page</button>${doc.pages.length > 1 ? `<button type="button" class="chip-t" data-a="pmoins">✕ retirer la page ${pg + 1}</button>` : ""}</div>` : "")
+        + (vue === "edit" ? `<div class="ed-outils dc-outils"><button type="button" class="btn" data-x="bold"><b>G</b></button><button type="button" class="btn" data-x="italic"><i>I</i></button><button type="button" class="btn" data-x="underline"><u>S</u></button><button type="button" class="btn" data-x="justifyLeft">⬅</button><button type="button" class="btn" data-x="justifyCenter">↔</button><button type="button" class="btn" data-x="justifyRight">➡</button><button type="button" class="btn" data-a="champ">🟨 Zone à remplir</button><button type="button" class="btn" data-a="sig">✍️ Signature</button></div>` : "")
+        + `<div class="doc-cadre">${vue === "orig" ? `<img class="dc-orig" src="${photos[pg]}" alt="Original, page ${pg + 1}">` : `<div class="doca4 ${vue === "edit" ? "doc-ed" : ""}"><div class="doc-in"${vue === "edit" ? ` contenteditable="false"` : ""}>${vue === "edit" ? remplirPageDoc(doc.pages[pg], { montrer: true }) : `<p class="petit">⏳</p>`}</div></div>`}</div>`
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
+        + `<div class="actions">${doc.id ? `<button type="button" class="btn dang" data-a="suppr">🗑️ Supprimer</button>` : ""}<button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">💾 Enregistrer</button></div>`;
+      if (vue === "orig") { const w = q(".doc-cadre"); w.style.height = "auto"; } else echelle();
+      const z = q(".doc-ed .doc-in");
+      if (z) {
+        // Modifiable au toucher (le défilement n'ouvre pas le clavier), zones et signatures gardées telles quelles
+        z.querySelectorAll("[data-sig],[data-logo]").forEach(e => e.setAttribute("contenteditable", "false"));
+        z.addEventListener("click", ev => { if (z.isContentEditable) return; z.contentEditable = "true"; z.focus(); const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null; if (r && z.contains(r.startContainer)) { const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(r); } });
+        z.addEventListener("paste", ev => { ev.preventDefault(); document.execCommand("insertText", false, (ev.clipboardData || window.clipboardData).getData("text/plain")); });
+        document.addEventListener("selectionchange", function suivre() { if (!z.isConnected) return document.removeEventListener("selectionchange", suivre); const s = getSelection(); if (s.rangeCount && z.contains(s.anchorNode)) plage = s.getRangeAt(0).cloneRange(); });
+      }
+      if (vue === "final") (async () => { try { const c = await pageDocCanvas(remplirPageDoc(doc.pages[pg], { champs: Object.fromEntries(champsDoc({ pages: [doc.pages[pg]] }).map(k => [k, valeurAuto(k, vExemple()) || ""])), logo: await logoDataUrl() }));
+          q(".doc-cadre").innerHTML = `<img class="dc-orig" src="${c.toDataURL("image/jpeg", .85)}" alt="Aperçu">`; q(".doc-cadre").style.height = "auto"; } catch (e) { q(".doc-cadre").innerHTML = `<p class="msg err">${esc(e.message)}</p>`; } })();
+      box.querySelectorAll("[data-ds]").forEach(b => b.onclick = () => { lirePage(); const id = b.dataset.ds; doc.salles = doc.salles.includes(id) ? doc.salles.filter(x => x !== id) : doc.salles.concat(id); dessiner(); });
+      box.querySelectorAll("[data-vue]").forEach(b => b.onclick = () => { lirePage(); vue = b.dataset.vue; dessiner(); });
+      box.querySelectorAll("[data-pg]").forEach(b => b.onclick = () => { lirePage(); pg = +b.dataset.pg; dessiner(); });
+      const pp = q('[data-a="pplus"]'); if (pp) pp.onclick = () => { lirePage(); doc.pages.splice(pg + 1, 0, "<p></p>"); pg++; vue = "edit"; dessiner(); };
+      const pm = q('[data-a="pmoins"]'); if (pm) pm.onclick = () => { if (pm.dataset.conf !== "1") { pm.dataset.conf = "1"; pm.textContent = "Confirmer ?"; return; } doc.pages.splice(pg, 1); pg = Math.max(0, pg - 1); dessiner(); };
+      box.querySelectorAll("[data-x]").forEach(b => b.onmousedown = ev => { ev.preventDefault(); if (z && !z.isContentEditable) { z.contentEditable = "true"; } document.execCommand(b.dataset.x, false, null); });
+      const insere = node => { if (!z || !plage || !z.contains(plage.startContainer)) return dessinerMsg("Touchez d'abord l'endroit du texte, puis ce bouton."); z.contentEditable = "true"; plage.deleteContents(); plage.insertNode(node); node.after(document.createTextNode(" ")); };
+      const dessinerMsg = t => { const m = q(".msg"); m.className = "msg err"; m.textContent = t; };
+      const bc = q('[data-a="champ"]'); if (bc) bc.onmousedown = ev => { ev.preventDefault(); const lb = (prompt("Libellé de la zone à remplir (ex. Nom et prénom, Adresse, Date de la location) :", "") || "").replace(/[{}<>"]/g, "").trim().slice(0, 60); if (!lb) return;
+        const sp = document.createElement("span"); sp.setAttribute("data-ch", lb); sp.textContent = "……………………"; sp.setAttribute("style", "background:#ffe27a;outline:1px solid #c99700"); insere(sp); };
+      const bs = q('[data-a="sig"]'); if (bs) bs.onmousedown = ev => { ev.preventDefault(); const qui = confirm("Signature de l'utilisateur ? (Annuler = signature de la commune)") ? "utilisateur" : "commune";
+        const sp = document.createElement("span"); sp.setAttribute("data-sig", qui); sp.setAttribute("contenteditable", "false"); sp.innerHTML = `<span style="display:block;height:100%;border:1.5px dashed #c99700;background:#fff8d6;font:12px Arial;color:#7a5b00;padding:4px">✍️ signature ${qui === "commune" ? "de la commune" : "de l'utilisateur"}</span>`; insere(sp); if (qui === "utilisateur") { doc.signer = true; const s = q("#dc-sig"); if (s) s.checked = true; } };
+      q('[data-a="x"]').onclick = () => { f.fermer(); if (apres) apres(); };
+      const bsu = q('[data-a="suppr"]'); if (bsu) bsu.onclick = async () => { if (bsu.dataset.conf !== "1") { bsu.dataset.conf = "1"; bsu.textContent = "Confirmer la suppression"; return; }
+        try { await api("reglages-dossier", { document: { id: doc.id, retirer: true }, pieces: piecesListe() }); DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== doc.id) }); f.fermer(); toast("Document supprimé."); if (apres) apres(); } catch (e) { dessiner(esc(e.message), "err"); } };
+      q('[data-a="ok"]').onclick = async () => { lirePage(); const b = q('[data-a="ok"]'); b.disabled = true;
+        if (!doc.nom) { b.disabled = false; return dessiner("Donnez un nom au document.", "err"); }
+        try { const j = await api("reglages-dossier", { document: doc, pieces: piecesListe() }); if (!j.document) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+          doc.id = j.document.id; DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== j.document.id).concat(j.document) });
+          dessiner("✅ Document enregistré" + (doc.salles.length ? " pour " + doc.salles.map(id => salle(id).nom).join(", ") : " pour toutes les salles") + ". Il apparaît dans le dossier de chaque réservation concernée.", "ok");
+        } catch (e) { b.disabled = false; dessiner(esc(e.message), "err"); } };
+    }
+    const vExemple = () => ({ commune: nomCommune(), salle: (DATA.salles.find(x => x.id === doc.salles[0]) || DATA.salles[0] || {}).nom || "", date: "samedi 14 mars 2027", debut: "18:00", fin: "23:59", objet: "Anniversaire", demandeur: "Exemple Dupont", contact: "Exemple Dupont", adresse: "12 rue de l'Exemple", telephone: "06 00 00 00 00", email: "exemple@mail.fr", tarif: "250,00 €", caution: "500,00 €", aujourdhui: "1er mars 2027" });
+    addEventListener("resize", function rz() { if (!box.isConnected) return removeEventListener("resize", rz); echelle(); });
+    dessiner();
+  }
+  // Nouveau document : lecture fidèle du papier par Claude, puis l'éditeur (l'original reste visible à côté pour comparer).
+  function nouveauDocument(sid, apres) {
+    lireDocument("fidele", (p, j, photos) => {
+      const sa = salleParNom(p.salle) || DATA.salles.find(x => x.id === sid);
+      editeurDocument({ nom: String(p.nom || "").slice(0, 80), salles: sa ? [sa.id] : sid ? [sid] : [], signer: p.signer === true, pages: Array.isArray(p.pages) ? p.pages.map(String) : [] }, photos || [], apres);
+      if (p.remarques || (j && j.coupe)) setTimeout(() => toast((j && j.coupe ? "Document long : la fin n'a peut-être pas été lue, vérifiez la dernière page. " : "") + (p.remarques ? "Remarques de la lecture : " + p.remarques : "")), 600);
+    });
+  }
+  /* Remplir (et faire signer) un document de la commune pour une réservation : un exemplaire, rangé dans le dossier. */
+  async function remplirDocument(ctx, doc) {
+    const { st } = ctx, D = st.dos; D.docs = D.docs || {}; const X = Object.assign({}, D.docs[doc.id]), v = Object.assign({ aujourdhui: fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) }, ctx.vars());
+    const lbs = champsDoc(doc), cs = casesDoc(doc), sg = sigsDoc(doc), aSigU = sg.some(x => /utilisateur/.test(x)) || doc.signer, aSigC = sg.some(x => /commune/.test(x));
+    let champs = Object.assign(Object.fromEntries(lbs.map(k => [k, valeurAuto(k, v)])), X.champs || {}), cases = Object.assign({}, X.cases), mode = X.mode || "ecran", sigU = null, sigC = null;
+    const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
+    const logo = await logoDataUrl(), cachet = await cachetMairie().catch(() => null);
+    const urlDe = cv => cv ? cv.toDataURL("image/png") : "";
+    const lire = () => { box.querySelectorAll("[data-fc]").forEach(e => { champs[e.dataset.fc] = e.value.trim().slice(0, 200); }); box.querySelectorAll("[data-fk]").forEach(e => { cases[e.dataset.fk] = e.checked; }); };
+    const etat = (papier, sig) => ({ champs: papier ? Object.fromEntries(Object.entries(champs).filter(([, x]) => saisi(x))) : champs, cases, logo, sig: sig || {} });
+    const sigs = async () => { const s = {}; if (sigU && !sigU.vide()) s.utilisateur = urlDe(q("#df-su")); if (sigC && !sigC.vide()) s.commune = urlDe(q("#df-sc")); return s; };
+    const majAp = async () => { const z = q("#df-ap"); if (!z) return; lire(); try { const ps = await pagesDoc(doc, etat(mode === "papier", mode === "papier" ? {} : await sigs())); z.innerHTML = ps.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join(""); } catch (e) { z.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; } };
+    function dessiner(msg, cl) {
+      box.innerHTML = `<h2>📄 ${esc(doc.nom)}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(v.date || "")} · ${esc(st.qui || "")}${X.fait ? ` · <b>${aSigU ? "signé" : "rempli"} le ${esc(fr(deIso(X.fait), { day: "numeric", month: "short" }))}</b>` : ""}</p>`
+        + `<section class="c-bloc"><div class="c-bloc-t"><span>1</span> Compléter</div>`
+        + (lbs.length ? `<div class="ch-champs">${lbs.map(k => `<label class="champ"><span>${esc(k)}</span><input type="text" data-fc="${esc(k)}" maxlength="200" value="${esc(champs[k] || "")}"></label>`).join("")}</div>` : `<p class="petit">Aucune zone à remplir.</p>`)
+        + (cs.length ? `<div class="rg-t">${cs.map(k => `<label class="coche"><input type="checkbox" data-fk="${esc(k)}"${cases[k] ? " checked" : ""}><span>${esc(k)}</span></label>`).join("")}</div>` : "")
+        + `<details class="c-apd" open><summary>👁️ Le document tel qu'il sortira</summary><div id="df-ap" class="e-apercu"><p class="petit">⏳</p></div></details></section>`
+        + (aSigU || aSigC ? `<section class="c-bloc c-bloc-sig"><div class="c-bloc-t"><span>2</span> Signer (un exemplaire)</div><div class="c-cartes">`
+            + [["ecran", "📱 Sur ce téléphone", "On signe du doigt sur l'écran."], ["papier", "🖨️ Sur papier", "On imprime, on signe à la main, puis on joint la photo ou le scan."]].map(([m, t, d]) => `<button type="button" class="c-carte${mode === m ? " on" : ""}" data-mode="${m}"><b>${t}</b><small>${d}</small></button>`).join("") + `</div>`
+            + (mode === "ecran" ? `<div class="e-sig">${aSigC ? `<div><span class="champ"><span>Pour la commune</span></span><canvas class="sig" id="df-sc"></canvas><button type="button" class="lien" data-ef="c">Effacer</button></div>` : ""}${aSigU ? `<div><span class="champ"><span>L'utilisateur</span></span><canvas class="sig" id="df-su"></canvas><button type="button" class="lien" data-ef="u">Effacer</button></div>` : ""}</div>`
+              : `<div class="e-mode"><button type="button" class="btn" data-a="imp">🖨️ Imprimer à signer</button><label class="btn prim">📎 Joindre le document signé<input type="file" id="df-scan" accept="image/*,.pdf" hidden></label></div>`) + `</section>` : "")
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button>${aSigU || aSigC ? (mode === "ecran" ? `<button type="button" class="btn prim" data-a="ok">✅ Valider ${aSigU ? "les signatures" : ""}</button>` : "") : `<button type="button" class="btn" data-a="imp">🖨️ Imprimer</button><button type="button" class="btn prim" data-a="ok">💾 Ranger dans le dossier</button>`}</div>`;
+      if (mode === "ecran") { if (q("#df-su")) sigU = zoneSignature(q("#df-su")); if (q("#df-sc")) sigC = zoneCommune(q("#df-sc")); } else { sigU = sigC = null; }
+      box.querySelectorAll("canvas.sig").forEach(cv => ["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, () => setTimeout(majAp, 400))));
+      box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "u" ? sigU : sigC).effacer(); setTimeout(majAp, 50); });
+      box.querySelectorAll("[data-fc],[data-fk]").forEach(e => e.addEventListener("change", majAp));
+      box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
+      box.querySelectorAll('[data-a="imp"]').forEach(b => b.onclick = async () => { lire(); imprimerPages(await pagesDoc(doc, etat(true, {}))); });
+      q('[data-a="x"]').onclick = () => { lire(); f.fermer(); ctx.apres(); };
+      const ok = q('[data-a="ok"]'); if (ok) ok.onclick = valider;
+      const sc = q("#df-scan"); if (sc) sc.onchange = async () => { const fi = sc.files[0]; sc.value = ""; if (!fi) return; lire(); dire("⏳ Envoi…"); const p = await ctx.envoyerPj(fi); if (!p) return dire("Envoi impossible.", "err"); await ranger(p, "papier"); };
+      majAp();
+    }
+    const dire = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
+    async function ranger(p, m) {
+      if (X.pj && X.pj !== p.id) { const k = st.pj.findIndex(x => x.id === X.pj); if (k >= 0) st.pj.splice(k, 1); }
+      D.docs[doc.id] = { nom: doc.nom, fait: iso(new Date()), pj: p.id, mode: m, champs: Object.values(champs).some(saisi) ? champs : undefined, cases: Object.values(cases).some(Boolean) ? cases : undefined };
+      const res = await ctx.sauver(); if (!res || res.erreur) return dire("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err");
+      f.fermer(); toast("✅ « " + doc.nom + " » rangé dans le dossier (un exemplaire, sauvegardé numériquement)."); ctx.apres();
+    }
+    async function valider() {
+      lire(); if (aSigU && sigU && sigU.vide()) return dire("Faites signer l'utilisateur.", "err"); if (aSigC && sigC && sigC.vide()) return dire(sigC.tampon ? "Apposez le tampon de la mairie." : "Signez pour la commune.", "err");
+      const b = q('[data-a="ok"]'); b.disabled = true; dire("⏳ Préparation du document…");
+      try { const ps = await pagesDoc(doc, etat(false, await sigs())); const nom = doc.nom.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 30) + ".pdf";
+        const p = await ctx.envoyerPj(new File([await pdfDePages(ps)], nom, { type: "application/pdf" }), (x, et) => jaugeFlot("📄 " + doc.nom, x, et)); jaugeFlot(null);
+        if (!p) { b.disabled = false; return dire("Envoi du document impossible.", "err"); }
+        await ranger(p, aSigU || aSigC ? "ecran" : "rempli");
+      } catch (e) { b.disabled = false; dire(esc(e.message), "err"); }
+    }
+    dessiner();
+  }
+
   /* ── Règlement intérieur (⚙️ Paramètres → Documents). 22/12 : comme la convention — un texte avec des articles communs
      et des articles propres à une salle, lu depuis les photos du règlement papier, ou un PDF tout fait. À l'enregistrement,
      l'appli fabrique le PDF de chaque salle (et le commun) et le met en ligne sur le site de l'appli (public, comme le règlement
@@ -2364,7 +2562,7 @@
      (une photo par page), on les voit en vignettes, puis « Lire avec Claude ». */
   function lireDocument(sorte, apres) {
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
-    const quoi = { convention: "la convention", edl: "l'état des lieux", pieces: "le bordereau ou la liste des pièces", reglement: "le règlement" }[sorte] || "le document";
+    const quoi = { convention: "la convention", edl: "l'état des lieux", pieces: "le bordereau ou la liste des pièces", reglement: "le règlement", fidele: "le document" }[sorte] || "le document";
     const pages = [];   // { type, contenu64, mini }
     const dire = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
     function dessiner() {
@@ -2387,7 +2585,7 @@
       q('[data-a="lire"]').onclick = async () => {
         const bt = q('[data-a="lire"]'); bt.disabled = true;
         // Jauge (22/12) : le serveur ne dit pas où il en est ; elle avance selon le temps prévu (≈ 12 s + 9 s par page), sans dépasser 95 % avant la réponse.
-        const prevu = 12 + 9 * pages.length, t0 = Date.now(), m = q(".msg");
+        const prevu = sorte === "fidele" ? 20 + 25 * pages.length : 12 + 9 * pages.length, t0 = Date.now(), m = q(".msg");
         const etape = pc => pc < 12 ? "envoi des " + pages.length + " page" + (pages.length > 1 ? "s" : "") : pc < 85 ? "Claude lit " + (pages.length > 1 ? "la page " + Math.min(pages.length, 1 + Math.floor((pc - 12) / 73 * pages.length)) + "/" + pages.length : "le document") : "mise en forme du document";
         const jauge = (pc, fin) => { const s0 = Math.round((Date.now() - t0) / 1000);
           m.className = "msg"; m.innerHTML = `<div class="jauge-l"><span>✨ ${fin ? "Lecture terminée" : esc(etape(pc))} · ${Math.round(pc)} %<small class="petit"> · ${s0} s${fin ? "" : " (environ " + prevu + " s prévues)"}</small></span><div class="jauge"><i style="width:${pc}%"></i></div></div>`; };
@@ -2396,7 +2594,7 @@
           const j = await api("document-lire", { sorte, fichiers: pages.map(p => ({ type: p.type, contenu64: p.contenu64 })) }).finally(() => clearInterval(tic));
           jauge(100, true); await new Promise(r => setTimeout(r, 350));
           if (!j.proposition) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
-          f.fermer(); apres(j.proposition, j);
+          f.fermer(); apres(j.proposition, j, pages.map(p => p.mini || ""));
         } catch (e) { bt.disabled = false; dire(esc(e.message), "err"); } };
     }
     dessiner();
@@ -2562,7 +2760,7 @@
           + (DATA.salles.length > 1 ? `<div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${!p.salles.length || p.salles.includes(x.id) ? " on" : ""}" data-psal="${i}" data-s="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>` : "") + `</div>`).join("")
         + `<button type="button" class="btn" data-a="plus">+ Ajouter une pièce</button>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${esc(msg || "")}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="lire">📷 Depuis un bordereau papier</button><button type="button" class="btn" data-a="visuel">✍️ Voir et modifier le bordereau</button><button type="button" class="btn" data-a="papier">📋 Pièces du bordereau papier</button><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="lire" hidden>📷</button><button type="button" class="btn" data-a="visuel" hidden>✍️</button><button type="button" class="btn" data-a="papier">📋 Pièces du bordereau papier</button><button type="button" class="btn" data-a="defaut">Revenir à la liste de départ</button><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-px]").forEach(b => b.onclick = () => { lireR(); l.splice(+b.dataset.px, 1); dessiner(); });
       box.querySelectorAll("[data-pt]").forEach(b => b.onclick = () => {
         lireR(); const p = l[+b.dataset.pt], t = b.dataset.t; if (!p.types.length) p.types = TYPES.map(x => x[0]);
@@ -2959,7 +3157,10 @@
               + (nR ? " · " + nR + " articles" + (pR ? " dont " + pR + " propres" : "") : "") + (g.chemin ? " · en ligne (version du " + frJour(g.le) + ")" : g.lien ? " · lien de la console" : " · aucun en ligne") + " · 📷 depuis le papier")
             + ligneBtn("convention", "Convention", docS ? nConv + " articles pour cette salle" + (pConv ? ", dont " + pConv + " propres" : " (tous communs)") : nart + " articles, pré-remplis avec la réservation")
             + ligneBtn("tampon", "🔴 Tampon de la mairie", ((DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste" : (CACHET_IMG ? "tampon provisoire · déposez le vôtre" : "aucun · déposez l'image du tampon")) + (representant() ? " · représentant : " + esc(representant()) : "") + " · commun à toutes les salles")
-            + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés · commun"); })())
+            + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés · commun")
+            // 23/12 : documents de la commune reproduits à l'identique depuis le papier
+            + (docS ? documentsSalle(docS) : documentsCommune()).map(dc => `<button type="button" class="par-l" data-docc="${esc(dc.id)}"><span><b>📄 ${esc(dc.nom)}</b><small>${esc((dc.salles || []).length ? dc.salles.map(id => salle(id).nom).join(", ") : "toutes les salles")} · ${dc.pages.length} page${dc.pages.length > 1 ? "s" : ""}${dc.signer ? " · à signer" : ""} · reproduit à l'identique</small></span><i>›</i></button>`).join("")
+            + `<button type="button" class="btn doc-plus" data-a="docplus">➕ Ajouter un document${docS ? " pour " + esc(nS) : ""} (photo ou PDF, reproduit à l'identique)</button>`; })())
         + bloc("📁", "Documents sur le Drive", (() => { const dv = R().drive || {}, parts = dv.partages || [];
           return `<p class="petit" style="margin-top:0">Conventions signées, états des lieux, photos et pièces déposées sont rangés dans le dossier <b>« ${esc(dv.nom || "PAV Salles")} »</b> du Drive PAV. Contacts, réservations et modèles sont dans le classeur Google de la commune.</p>`
             + (dv.dossier ? `<div class="dos-btns"><a class="lien" href="https://drive.google.com/drive/folders/${encodeURIComponent(dv.dossier)}" target="_blank" rel="noopener">📂 Ouvrir le dossier Drive</a></div>` : `<p class="petit">Le dossier est créé au premier document joint.</p>`)
@@ -2974,6 +3175,8 @@
         + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">Enregistrer</button></div>`;
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
       box.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireP(); ficheSalle(DATA.salles.find(x => x.id === b.dataset.salle) || null, () => dessiner()); });
+      box.querySelectorAll("[data-docc]").forEach(b => b.onclick = () => { const dc = documentsCommune().find(x => x.id === b.dataset.docc); if (dc) editeurDocument(dc, [], () => dessiner()); });
+      const bdp = box.querySelector('[data-a="docplus"]'); if (bdp) bdp.onclick = () => nouveauDocument(docS, () => dessiner());
       box.querySelectorAll("[data-docs]").forEach(b => b.onclick = () => { lireP(); docS = b.dataset.docs; dessiner(); const s0 = box.querySelector(".doc-s"); if (s0) s0.scrollIntoView({ block: "nearest" }); });
       const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: () => reglagesEdl(docS), reglement: () => reglagesReglement(() => dessiner(), docS), convention: () => reglagesConvention(docS), courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
@@ -3378,6 +3581,7 @@
         + (pc ? "" : `<div class="dp"><label><input type="checkbox" disabled${cv.fait ? " checked" : ""}> <b>${esc(titreDoc("conv"))}</b></label><span class="petit dp-info">${cv.fait ? "signée le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) + (cv.mode === "papier" ? " (papier)" : "") : "facultative"}</span>`
             + `<span class="dp-act">${convAct()}${cdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(cdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>${convNote()}</div>`)
         + (() => { const bo = d.bord || {}, bdoc = bo.pj && st.pj.find(x => x.id === bo.pj);
+            if (!bdoc && documentsSalle(st.salle).some(dc => /bordereau/i.test(dc.nom))) return "";   // 23/12 : le bordereau de la commune (reproduit à l'identique) remplace celui de l'appli
             return `<div class="dp"><label><input type="checkbox" disabled${bdoc ? " checked" : ""}> <b>📨 Bordereau d'envoi et attestation</b></label><span class="petit dp-info">${bdoc ? "préparé le " + esc(fr(deIso(bo.le), { day: "numeric", month: "short" })) + " · part avec « Envoyer le dossier complet »" : "accompagne la convention et le règlement"}</span>`
               + `<span class="dp-act"><button type="button" class="dp-doc" data-bord="imp">🖨️ imprimer</button><button type="button" class="dp-doc" data-bord="ranger" title="Préparer le PDF et le ranger dans le dossier">📄 ${bdoc ? "refaire" : "préparer"}</button>${bdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(bdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
         // 📜 Règlement intérieur de la salle (23/12) : défini dans les Paramètres, il s'ouvre ici et se signe à part, en un seul exemplaire.
@@ -3385,6 +3589,10 @@
             const x = d.regl || {}, rdoc = x.pj && st.pj.find(y => y.id === x.pj), propre = rg.propre || reglPropre(rt.articles, st.salle);
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>📜 Règlement intérieur${propre ? " de la salle" : ""}</b></label><span class="petit dp-info">${x.fait ? "signé le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : "") : arts.length ? "à faire signer par l'utilisateur" : "à lire par le demandeur (lien dans les e-mails et sur la page de dépôt)"}</span>`
               + `<span class="dp-act">${arts.length ? `<button type="button" class="dp-doc" data-rgs="1">✍️ ${x.fait ? "refaire" : "faire signer"}</button>` : ""}${rdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(rdoc.id)}">📄 voir le signé</button>` : `<button type="button" class="dp-doc" data-rgv="1">👁 voir</button>`}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
+        // 📄 Documents de la commune pour cette salle (23/12) : remplis avec la réservation, signés en un exemplaire.
+        + documentsSalle(st.salle).map(dc => { const x = (d.docs || {})[dc.id] || {}, xd = x.pj && st.pj.find(y => y.id === x.pj), sig = dc.signer || /data-sig="utilisateur"/.test(dc.pages.join(""));
+            return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>📄 ${esc(dc.nom)}</b></label><span class="petit dp-info">${x.fait ? (sig && x.mode !== "rempli" ? "signé" : "rempli") + " le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : "") : sig ? "à remplir et faire signer" : "à remplir"}</span>`
+              + `<span class="dp-act"><button type="button" class="dp-doc" data-docf="${esc(dc.id)}">✍️ ${x.fait ? "refaire" : sig ? "remplir et signer" : "remplir"}</button>${xd ? `<button type="button" class="dp-doc" data-dpv="${esc(xd.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; }).join("")
         // États des lieux : au même niveau que les autres documents (case cochée dès qu'il est fait).
         + ["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj), jr = (pre && pre.date) || st.date, le = sn === "entree" ? jr : (jr ? iso(ajJ(deIso(jr), 1)) : "");
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>${SENS_EDL[sn]}</b></label>`
@@ -3433,6 +3641,12 @@
               await noterEnvoi(sn, env.a, st.id); return { ok: true };
             } }); }
         if (t.closest("[data-rgv]")) { voirReglementSalle(st.salle); return; }
+        const dfc = t.closest("[data-docf]"); if (dfc) { lireF(); if (sansQui()) return; const dc = documentsCommune().find(x => x.id === dfc.dataset.docf); if (!dc) return;
+          const jr = (pre && pre.date) || st.date;
+          return remplirDocument({ st, envoyerPj, voirPj, apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; }, sauver: async () => { majDos(); return await enregistrer(null, true); },
+            vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
+              return { commune: nomCommune(), salle: sa.nom, date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }), debut: st.debut, fin: st.fin, objet: st.objet || "", demandeur: st.qui || "",
+                contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "", telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "" }; } }, dc); }
         const bt = t.closest("[data-bord]"); if (bt) { lireF(); if (sansQui()) return;
           (async () => { const e = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos), pages = pagesBordereau(await donneesBordereau(Object.assign({}, st, { date: (pre && pre.date) || st.date }), ficheChoisie(), e.pieces));
             if (bt.dataset.bord === "imp") return imprimerPages(pages);
