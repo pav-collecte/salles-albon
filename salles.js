@@ -1840,6 +1840,10 @@
   function editeurDocument(doc0, photos, apres) {
     const doc = { id: doc0.id || "", nom: doc0.nom || "", salles: (doc0.salles || []).slice(), signer: !!doc0.signer, pages: (doc0.pages || []).map(sainDoc) };
     if (!doc.pages.length) doc.pages.push("<p></p>");
+    /* ✨ Deux versions (23/12) : la copie fidèle du papier et une version améliorée par Claude (fond inchangé). On passe de l'une à l'autre ;
+       celle qui est affichée est enregistrée, la copie fidèle est gardée à côté. */
+    const V = { fidele: (doc0.fidele || []).length ? doc0.fidele.map(sainDoc) : null, ameliore: (doc0.fidele || []).length ? doc.pages.slice() : null };
+    let variante = V.fidele ? "ameliore" : "fidele", refonte = null;   // refonte : { changements, alertes }
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     let pg = 0, vue = "edit", plage = null;
     const lirePage = () => { const z = q(".doc-ed .doc-in"); if (z && vue === "edit") { z.querySelectorAll("[contenteditable]").forEach(e => e.removeAttribute("contenteditable")); doc.pages[pg] = sainDoc(z.innerHTML); }
@@ -1850,10 +1854,14 @@
       a.style.transform = `scale(${k})`; a.style.transformOrigin = "0 0"; const h = Math.max(1123, a.offsetHeight); w.style.height = (h * k + 2) + "px";
       const tr = w.querySelector(".doc-fin"); if (tr) { tr.style.top = (1123 * k) + "px"; tr.hidden = h <= 1124; } };
     function dessiner(msg, cl) {
-      box.innerHTML = `<h2>📄 ${esc(doc.nom || "Nouveau document")}</h2><p class="sous">Reproduit à l'identique depuis le papier : touchez le texte pour le corriger. 🟨 zones à remplir, ✍️ emplacements de signature.</p>`
+      box.innerHTML = `<h2>📄 ${esc(doc.nom || "Nouveau document")}</h2><p class="sous">${variante === "ameliore" ? "Version améliorée par Claude (le fond est inchangé)" : "Reproduit à l'identique depuis le papier"} : touchez le texte pour le corriger. 🟨 zones à remplir, ✍️ emplacements de signature.</p>`
         + `<div class="dc-meta"><label class="champ"><span>Nom du document</span><input type="text" id="dc-nom" maxlength="80" value="${esc(doc.nom)}" placeholder="ex. Bordereau d'envoi"></label>`
         + `<div class="champ"><span>Pour quelles salles ? (rien de coché = toutes)</span><div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${doc.salles.includes(x.id) ? " on" : ""}" data-ds="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div></div>`
         + `<label class="coche"><input type="checkbox" id="dc-sig"${doc.signer ? " checked" : ""}><span>✍️ L'utilisateur doit le signer (depuis le dossier de la réservation, en un exemplaire)</span></label></div>`
+        + (V.ameliore ? `<div class="ed-vue dc-var" role="tablist"><button type="button" class="${variante === "fidele" ? "on" : ""}" data-var="fidele">📄 Original fidèle</button><button type="button" class="${variante === "ameliore" ? "on" : ""}" data-var="ameliore">✨ Version améliorée</button></div>`
+            + `<p class="petit">${variante === "ameliore" ? "C'est la <b>version améliorée</b> qui sera enregistrée et utilisée ; la copie fidèle est gardée à côté." : "C'est la <b>copie fidèle</b> qui sera enregistrée et utilisée."}</p>` : "")
+        + (refonte && variante === "ameliore" ? `<details class="explic dc-ref" open><summary><b>✨ Ce que Claude a amélioré</b></summary><ul class="petit">${(refonte.changements || []).map(x => `<li>${esc(x)}</li>`).join("") || "<li>—</li>"}</ul>${(refonte.alertes || []).length ? `<p class="petit"><b>⚠️ À vérifier (non modifié)</b></p><ul class="petit">${refonte.alertes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</details>` : "")
+        + `<div class="e-mode"><button type="button" class="btn" data-a="refonte">✨ ${V.ameliore ? "Proposer une autre version améliorée" : "Proposer une version améliorée"}</button></div>`
         + `<div class="ed-vue" role="tablist"><button type="button" class="${vue === "edit" ? "on" : ""}" data-vue="edit">✍️ Modifier</button>${photos && photos[pg] ? `<button type="button" class="${vue === "orig" ? "on" : ""}" data-vue="orig">📷 Original</button>` : ""}<button type="button" class="${vue === "final" ? "on" : ""}" data-vue="final">👁 Aperçu rempli</button></div>`
         + (doc.pages.length > 1 || true ? `<div class="dc-pages">${doc.pages.map((x, i) => `<button type="button" class="chip-t${i === pg ? " on" : ""}" data-pg="${i}">Page ${i + 1}</button>`).join("")}<button type="button" class="chip-t" data-a="pplus">+ page</button>${doc.pages.length > 1 ? `<button type="button" class="chip-t" data-a="pmoins">✕ retirer la page ${pg + 1}</button>` : ""}</div>` : "")
         + (vue === "edit" ? `<div class="ed-outils dc-outils"><button type="button" class="btn" data-x="bold"><b>G</b></button><button type="button" class="btn" data-x="italic"><i>I</i></button><button type="button" class="btn" data-x="underline"><u>S</u></button><button type="button" class="btn" data-x="justifyLeft">⬅</button><button type="button" class="btn" data-x="justifyCenter">↔</button><button type="button" class="btn" data-x="justifyRight">➡</button><button type="button" class="btn" data-a="champ">🟨 Zone à remplir</button><button type="button" class="btn" data-a="sig">✍️ Signature</button></div>` : "")
@@ -1874,6 +1882,19 @@
           q(".doc-cadre").innerHTML = `<img class="dc-orig" src="${c.toDataURL("image/jpeg", .85)}" alt="Aperçu">`; q(".doc-cadre").style.height = "auto"; } catch (e) { q(".doc-cadre").innerHTML = `<p class="msg err">${esc(e.message)}</p>`; } })();
       box.querySelectorAll("[data-ds]").forEach(b => b.onclick = () => { lirePage(); const id = b.dataset.ds; doc.salles = doc.salles.includes(id) ? doc.salles.filter(x => x !== id) : doc.salles.concat(id); dessiner(); });
       box.querySelectorAll("[data-vue]").forEach(b => b.onclick = () => { lirePage(); vue = b.dataset.vue; dessiner(); });
+      box.querySelectorAll("[data-var]").forEach(b => b.onclick = () => { lirePage(); V[variante] = doc.pages.slice(); variante = b.dataset.var; doc.pages = V[variante].slice(); pg = Math.min(pg, doc.pages.length - 1); vue = "edit"; dessiner(); });
+      const brf = q('[data-a="refonte"]'); if (brf) brf.onclick = async () => {
+        lirePage(); brf.disabled = true; const m = q(".msg"), t0 = Date.now(), prevu = 25 + 20 * doc.pages.length;
+        const tic = setInterval(() => { const e = (Date.now() - t0) / 1000, pc = Math.min(95, 100 * (1 - Math.exp(-e / (prevu * .55)))); m.className = "msg"; m.innerHTML = `<div class="jauge-l"><span>✨ Claude remet le document au propre · ${Math.round(pc)} %<small class="petit"> · ${Math.round(e)} s (environ ${prevu} s)</small></span><div class="jauge"><i style="width:${pc}%"></i></div></div>`; }, 400);
+        try {
+          const base = variante === "fidele" ? doc.pages : (V.fidele || doc.pages);
+          const j = await api("document-lire", { sorte: "refonte", pages: base }).finally(() => clearInterval(tic));
+          const p = j.proposition || {}; if (!Array.isArray(p.pages) || !p.pages.length) throw new Error("Pas de version améliorée reçue : réessayez.");
+          if (variante === "fidele") V.fidele = doc.pages.slice(); else if (!V.fidele) V.fidele = doc.pages.slice();
+          V.ameliore = p.pages.map(x => sainDoc(String(x))); variante = "ameliore"; doc.pages = V.ameliore.slice(); pg = 0; vue = "edit";
+          refonte = { changements: Array.isArray(p.changements) ? p.changements.map(String).slice(0, 30) : [], alertes: Array.isArray(p.alertes) ? p.alertes.map(String).slice(0, 20) : [] };
+          dessiner("✨ Version améliorée prête : comparez avec « 📄 Original fidèle », retouchez si besoin, puis enregistrez celle que vous voulez garder.", "ok");
+        } catch (e) { clearInterval(tic); brf.disabled = false; dessiner(esc(e.message), "err"); } };
       box.querySelectorAll("[data-pg]").forEach(b => b.onclick = () => { lirePage(); pg = +b.dataset.pg; dessiner(); });
       const pp = q('[data-a="pplus"]'); if (pp) pp.onclick = () => { lirePage(); doc.pages.splice(pg + 1, 0, "<p></p>"); pg++; vue = "edit"; dessiner(); };
       const pm = q('[data-a="pmoins"]'); if (pm) pm.onclick = () => { if (pm.dataset.conf !== "1") { pm.dataset.conf = "1"; pm.textContent = "Confirmer ?"; return; } doc.pages.splice(pg, 1); pg = Math.max(0, pg - 1); dessiner(); };
@@ -1889,7 +1910,7 @@
         try { await api("reglages-dossier", { document: { id: doc.id, retirer: true }, pieces: piecesListe() }); DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== doc.id) }); f.fermer(); toast("Document supprimé."); if (apres) apres(); } catch (e) { dessiner(esc(e.message), "err"); } };
       q('[data-a="ok"]').onclick = async () => { lirePage(); const b = q('[data-a="ok"]'); b.disabled = true;
         if (!doc.nom) { b.disabled = false; return dessiner("Donnez un nom au document.", "err"); }
-        try { const j = await api("reglages-dossier", { document: doc, pieces: piecesListe() }); if (!j.document) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
+        try { const j = await api("reglages-dossier", { document: Object.assign({}, doc, variante === "ameliore" && V.fidele ? { fidele: V.fidele } : {}), pieces: piecesListe() }); if (!j.document) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
           doc.id = j.document.id; DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== j.document.id).concat(j.document) });
           dessiner("✅ Document enregistré" + (doc.salles.length ? " pour " + doc.salles.map(id => salle(id).nom).join(", ") : " pour toutes les salles") + ". Il apparaît dans le dossier de chaque réservation concernée.", "ok");
         } catch (e) { b.disabled = false; dessiner(esc(e.message), "err"); } };
