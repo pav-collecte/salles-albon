@@ -1791,7 +1791,9 @@
     const d = document.createElement("div"); d.innerHTML = sainDoc(html); r = r || {};
     d.querySelectorAll("[data-ch]").forEach(e => { const v = (r.champs || {})[e.getAttribute("data-ch")]; if (saisi(v)) { e.textContent = v; e.className = "doc-v"; } else if (r.montrer) e.setAttribute("style", "background:#ffe27a;outline:1px solid #c99700"); });
     d.querySelectorAll("[data-case]").forEach(e => { if ((r.cases || {})[e.getAttribute("data-case")]) e.textContent = "☒"; });
-    d.querySelectorAll("[data-sig]").forEach(e => { const u = (r.sig || {})[e.getAttribute("data-sig")]; e.innerHTML = u ? `<img src="${u}" alt="">` : r.montrer ? `<span style="display:block;height:100%;border:1.5px dashed #c99700;background:#fff8d6;font:12px Arial;color:#7a5b00;padding:4px">✍️ signature ${e.getAttribute("data-sig") === "commune" ? "de la commune" : "de l'utilisateur"}</span>` : ""; });
+    // Une seule signature par partie : à la dernière place prévue (une marque en haut de page, prise pour un cachet, reste vide)
+    const derniers = {}; d.querySelectorAll("[data-sig]").forEach(e => { derniers[e.getAttribute("data-sig")] = e; });
+    d.querySelectorAll("[data-sig]").forEach(e => { const u = derniers[e.getAttribute("data-sig")] === e ? (r.sig || {})[e.getAttribute("data-sig")] : ""; e.innerHTML = u ? `<img src="${u}" alt="">` : r.montrer ? `<span style="display:block;height:100%;border:1.5px dashed #c99700;background:#fff8d6;font:12px Arial;color:#7a5b00;padding:4px">✍️ signature ${e.getAttribute("data-sig") === "commune" ? "de la commune" : "de l'utilisateur"}</span>` : ""; });
     d.querySelectorAll("[data-logo]").forEach(e => { e.innerHTML = r.logo ? `<img src="${r.logo}" alt="">` : ""; });
     return d.innerHTML;
   }
@@ -1804,7 +1806,8 @@
     const im = new Image(); await new Promise((ok, ko) => { im.onload = ok; im.onerror = () => ko(new Error("Mise en page impossible sur cet appareil.")); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); });
     const c = document.createElement("canvas"); c.width = 794 * 2; c.height = 1123 * 2; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return c;
   }
-  const pagesDoc = async (doc, r) => { const out = []; for (const p of doc.pages) out.push(await pageDocCanvas(remplirPageDoc(p, r))); return out; };
+  const pagesDoc = async (doc, r) => { r = r || {}; const der = {}; doc.pages.forEach((p, i) => { ["utilisateur", "commune"].forEach(k => { if (p.includes('data-sig="' + k + '"')) der[k] = i; }); });
+    const out = []; for (const [i, p] of doc.pages.entries()) out.push(await pageDocCanvas(remplirPageDoc(p, Object.assign({}, r, { sig: Object.fromEntries(Object.entries(r.sig || {}).filter(([k]) => der[k] === i)) })))); return out; };
   const champsDoc = doc => { const l = []; doc.pages.forEach(p => { const d = document.createElement("div"); d.innerHTML = sainDoc(p); d.querySelectorAll("[data-ch]").forEach(e => { const k = e.getAttribute("data-ch"); if (!l.includes(k)) l.push(k); }); }); return l; };
   const casesDoc = doc => { const l = []; doc.pages.forEach(p => { const d = document.createElement("div"); d.innerHTML = sainDoc(p); d.querySelectorAll("[data-case]").forEach(e => { const k = e.getAttribute("data-case"); if (!l.includes(k)) l.push(k); }); }); return l; };
   const sigsDoc = doc => doc.pages.join("").match(/data-sig="(utilisateur|commune)"/g) || [];
@@ -1933,15 +1936,23 @@
       D.docs[doc.id] = { nom: doc.nom, fait: iso(new Date()), pj: p.id, mode: m, champs: Object.values(champs).some(saisi) ? champs : undefined, cases: Object.values(cases).some(Boolean) ? cases : undefined };
       if (ctx.pieceId) { D.pieces = D.pieces || {}; D.pieces[ctx.pieceId] = Object.assign({}, D.pieces[ctx.pieceId], { recu: iso(new Date()), pj: p.id }); }   // la pièce du même nom est cochée
       const res = await ctx.sauver(); if (!res || res.erreur) return dire("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err");
-      f.fermer(); toast("✅ « " + doc.nom + " » rangé dans le dossier (un exemplaire, sauvegardé numériquement)."); ctx.apres();
+      // 23/12 : on voit le document signé tel qu'il est rangé
+      box.innerHTML = `<h2>📄 ${esc(doc.nom)}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(st.qui || "")}</p>`
+        + `<p class="msg ok">✅ ${m === "papier" ? "Document signé joint" : m === "rempli" ? "Document rempli" : "Document signé"} et rangé dans le dossier${ctx.pieceId ? ", pièce cochée" : ""} : un exemplaire, sauvegardé numériquement.</p>`
+        + (signes ? `<div class="e-apercu">${signes.map(c => `<img src="${c.toDataURL("image/jpeg", .8)}" alt="Page signée">`).join("")}</div>` : `<p><button type="button" class="btn" data-a="voirpj">📄 Voir le document joint</button></p>`)
+        + `<div class="actions">${signes ? `<button type="button" class="btn" data-a="impf">🖨️ Imprimer</button>` : ""}<button type="button" class="btn prim" data-a="fin">Fermer</button></div>`;
+      q('[data-a="fin"]').onclick = () => { f.fermer(); ctx.apres(); };
+      const bi = q('[data-a="impf"]'); if (bi) bi.onclick = () => imprimerPages(signes);
+      const bv = q('[data-a="voirpj"]'); if (bv) bv.onclick = () => ctx.voirPj(p);
     }
+    let signes = null;
     async function valider() {
       lire(); if (aSigU && sigU && sigU.vide()) return dire("Faites signer l'utilisateur.", "err"); if (aSigC && sigC && sigC.vide()) return dire(sigC.tampon ? "Apposez le tampon de la mairie." : "Signez pour la commune.", "err");
       const b = q('[data-a="ok"]'); b.disabled = true; dire("⏳ Préparation du document…");
       try { const ps = await pagesDoc(doc, etat(false, await sigs())); const nom = doc.nom.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) + " " + (st.qui || "").replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 30) + ".pdf";
         const p = await ctx.envoyerPj(new File([await pdfDePages(ps)], nom, { type: "application/pdf" }), (x, et) => jaugeFlot("📄 " + doc.nom, x, et)); jaugeFlot(null);
         if (!p) { b.disabled = false; return dire("Envoi du document impossible.", "err"); }
-        await ranger(p, aSigU || aSigC ? "ecran" : "rempli");
+        signes = ps; await ranger(p, aSigU || aSigC ? "ecran" : "rempli");
       } catch (e) { b.disabled = false; dire(esc(e.message), "err"); }
     }
     dessiner();
