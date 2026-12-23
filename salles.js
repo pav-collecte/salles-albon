@@ -1838,7 +1838,11 @@
     let pg = 0, vue = "edit", plage = null;
     const lirePage = () => { const z = q(".doc-ed .doc-in"); if (z && vue === "edit") { z.querySelectorAll("[contenteditable]").forEach(e => e.removeAttribute("contenteditable")); doc.pages[pg] = sainDoc(z.innerHTML); }
       const n = q("#dc-nom"); if (n) doc.nom = n.value.trim().slice(0, 80); const s = q("#dc-sig"); if (s) doc.signer = s.checked; };
-    const echelle = () => { const w = q(".doc-cadre"); if (!w) return; const k = Math.min(1, (w.clientWidth - 2) / 794); const a = w.querySelector(".doca4"); a.style.transform = `scale(${k})`; a.style.transformOrigin = "0 0"; w.style.height = (1123 * k + 2) + "px"; };
+    // En modification, la page s'allonge pour tout montrer (23/12) ; un trait marque la fin de la page A4 : au-delà, le texte sera réduit à l'impression.
+    const echelle = () => { const w = q(".doc-cadre"); if (!w) return; const a = w.querySelector(".doca4"); if (!a) return; const k = Math.min(1, (w.clientWidth - 2) / 794);
+      if (a.classList.contains("doc-ed")) { a.style.height = "auto"; a.style.minHeight = "1123px"; }
+      a.style.transform = `scale(${k})`; a.style.transformOrigin = "0 0"; const h = Math.max(1123, a.offsetHeight); w.style.height = (h * k + 2) + "px";
+      const tr = w.querySelector(".doc-fin"); if (tr) { tr.style.top = (1123 * k) + "px"; tr.hidden = h <= 1124; } };
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📄 ${esc(doc.nom || "Nouveau document")}</h2><p class="sous">Reproduit à l'identique depuis le papier : touchez le texte pour le corriger. 🟨 zones à remplir, ✍️ emplacements de signature.</p>`
         + `<div class="dc-meta"><label class="champ"><span>Nom du document</span><input type="text" id="dc-nom" maxlength="80" value="${esc(doc.nom)}" placeholder="ex. Bordereau d'envoi"></label>`
@@ -1847,7 +1851,7 @@
         + `<div class="ed-vue" role="tablist"><button type="button" class="${vue === "edit" ? "on" : ""}" data-vue="edit">✍️ Modifier</button>${photos && photos[pg] ? `<button type="button" class="${vue === "orig" ? "on" : ""}" data-vue="orig">📷 Original</button>` : ""}<button type="button" class="${vue === "final" ? "on" : ""}" data-vue="final">👁 Aperçu rempli</button></div>`
         + (doc.pages.length > 1 || true ? `<div class="dc-pages">${doc.pages.map((x, i) => `<button type="button" class="chip-t${i === pg ? " on" : ""}" data-pg="${i}">Page ${i + 1}</button>`).join("")}<button type="button" class="chip-t" data-a="pplus">+ page</button>${doc.pages.length > 1 ? `<button type="button" class="chip-t" data-a="pmoins">✕ retirer la page ${pg + 1}</button>` : ""}</div>` : "")
         + (vue === "edit" ? `<div class="ed-outils dc-outils"><button type="button" class="btn" data-x="bold"><b>G</b></button><button type="button" class="btn" data-x="italic"><i>I</i></button><button type="button" class="btn" data-x="underline"><u>S</u></button><button type="button" class="btn" data-x="justifyLeft">⬅</button><button type="button" class="btn" data-x="justifyCenter">↔</button><button type="button" class="btn" data-x="justifyRight">➡</button><button type="button" class="btn" data-a="champ">🟨 Zone à remplir</button><button type="button" class="btn" data-a="sig">✍️ Signature</button></div>` : "")
-        + `<div class="doc-cadre">${vue === "orig" ? `<img class="dc-orig" src="${photos[pg]}" alt="Original, page ${pg + 1}">` : `<div class="doca4 ${vue === "edit" ? "doc-ed" : ""}"><div class="doc-in"${vue === "edit" ? ` contenteditable="false"` : ""}>${vue === "edit" ? remplirPageDoc(doc.pages[pg], { montrer: true }) : `<p class="petit">⏳</p>`}</div></div>`}</div>`
+        + `<div class="doc-cadre"><div class="doc-fin" hidden>— fin de la page A4 : la suite sera réduite pour tenir sur la page —</div>${vue === "orig" ? `<img class="dc-orig" src="${photos[pg]}" alt="Original, page ${pg + 1}">` : `<div class="doca4 ${vue === "edit" ? "doc-ed" : ""}"><div class="doc-in"${vue === "edit" ? ` contenteditable="false"` : ""}>${vue === "edit" ? remplirPageDoc(doc.pages[pg], { montrer: true }) : `<p class="petit">⏳</p>`}</div></div>`}</div>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions">${doc.id ? `<button type="button" class="btn dang" data-a="suppr">🗑️ Supprimer</button>` : ""}<button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">💾 Enregistrer</button></div>`;
       if (vue === "orig") { const w = q(".doc-cadre"); w.style.height = "auto"; } else echelle();
@@ -1857,6 +1861,7 @@
         z.querySelectorAll("[data-sig],[data-logo]").forEach(e => e.setAttribute("contenteditable", "false"));
         z.addEventListener("click", ev => { if (z.isContentEditable) return; z.contentEditable = "true"; z.focus(); const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null; if (r && z.contains(r.startContainer)) { const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(r); } });
         z.addEventListener("paste", ev => { ev.preventDefault(); document.execCommand("insertText", false, (ev.clipboardData || window.clipboardData).getData("text/plain")); });
+        z.addEventListener("input", () => echelle());
         document.addEventListener("selectionchange", function suivre() { if (!z.isConnected) return document.removeEventListener("selectionchange", suivre); const s = getSelection(); if (s.rangeCount && z.contains(s.anchorNode)) plage = s.getRangeAt(0).cloneRange(); });
       }
       if (vue === "final") (async () => { try { const c = await pageDocCanvas(remplirPageDoc(doc.pages[pg], { champs: Object.fromEntries(champsDoc({ pages: [doc.pages[pg]] }).map(k => [k, valeurAuto(k, vExemple()) || ""])), logo: await logoDataUrl() }));
