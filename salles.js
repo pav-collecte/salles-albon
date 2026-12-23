@@ -1814,15 +1814,21 @@
   // Valeur reprise de la réservation d'après le libellé du champ (le reste se remplit à la main).
   function valeurAuto(lb, v) {
     const n = nomCle(lb);
+    // Cases d'un état des lieux ou d'un tableau (« Salle Florence Arthaud – Murs – avant »…) : jamais remplies d'office (23/12)
+    if (/\b(avant|apres|etat|observations?|remarques?|commentaires?|constat|defauts?|quantite|nombre)\b/.test(n) || n.split(" ").length > 6) return "";
+    if (/salle|local/.test(n) && !/^(nom de la |la )?(salle|local)( louee| reservee| concernee| demandee)?$/.test(n)) return valeurAutoSansSalle(n, v);
+    return valeurAutoSansSalle(n, v, true);
+  }
+  function valeurAutoSansSalle(n, v, salleOk) {
     if (/heure/.test(n)) return /fin|depart|sortie|restitution/.test(n) ? v.fin || "" : /debut|arrivee|entree|remise/.test(n) ? v.debut || "" : "";
     if (/date/.test(n) && /(location|manifestation|reservation|utilisation|evenement|soiree|fete)/.test(n)) return v.date || "";
     if (/^(date|fait le|le|date du jour|date de signature|a .* le|fait a .* le)$/.test(n) || /signature/.test(n) && /date/.test(n)) return v.aujourdhui || "";
+    if (salleOk && /salle|local/.test(n)) return v.salle || "";
     if (/association|organisme|societe|entreprise|structure|raison sociale/.test(n)) return v.demandeur || "";
-    if (/nom|prenom|soussigne|signataire|responsable|preneur|locataire|utilisateur/.test(n)) return v.contact || v.demandeur || "";
+    if (/nom|prenom|soussigne|signataire|responsable|preneur|locataire|utilisateur|^m(r|me)?( ou m(me|r))?$|^monsieur|^madame/.test(n)) return v.contact || v.demandeur || "";
     if (/adresse|demeurant|domicile/.test(n)) return v.adresse || "";
     if (/tel|portable|mobile/.test(n)) return v.telephone || "";
     if (/mail|courriel/.test(n)) return v.email || "";
-    if (/salle|local/.test(n)) return v.salle || "";
     if (/objet|motif|nature|manifestation|evenement/.test(n)) return v.objet || "";
     if (/caution/.test(n)) return v.caution || "";
     if (/montant|tarif|prix|cout|total/.test(n)) return v.tarif || "";
