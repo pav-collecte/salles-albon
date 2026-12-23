@@ -113,7 +113,10 @@
       const dep = (recus[p.id] || {}).par === "demandeur" && !rc ? (recus[p.id] || {}).depose || "" : "";   // déposée avec le lien, à vérifier
       return { id: p.id, nom: p.nom, delai: Number(p.delai) || 0, extra: !!p.extra, recu: rc, pj: (recus[p.id] || {}).pj || "", parFiche: !!parFiche, du, ok, depose: dep, retard: suivi && !ok && !dep && !annulee(r) && du < auj && j >= auj };
     });
-    const manque = pieces.filter(p => !p.ok);
+    // 23/12 : documents importés obligatoires pas encore faits (hors ceux portés par une pièce du même nom, déjà comptée)
+    const docsObl = (typeof documentsSalle === "function" ? documentsSalle(r.salle) : []).filter(dc => dc.obligatoire && !((dos.docs || {})[dc.id] || {}).fait && !pieces.some(p => memeNom(dc.nom, p.nom)))
+      .map(dc => ({ id: "doc:" + dc.id, nom: dc.nom, doc: true, ok: false, du: r.date, delai: 0, recu: "", pj: "", depose: "", retard: false }));
+    const manque = pieces.filter(p => !p.ok).concat(docsObl);
     const autres = (Array.isArray(dos.deposes) ? dos.deposes : []).filter(x => !x.vu);   // « Autre document » déposé avec le lien, pas encore vu
     // Convention renvoyée signée par le lien de dépôt, pas encore validée (quand la convention n'est pas une pièce demandée)
     const cvd = dos.conv && dos.conv.depose && !dos.conv.fait && !pieces.some(p => p.depose && p.pj === dos.conv.depose.pj) ? dos.conv.depose : null;
@@ -1838,7 +1841,7 @@
   }
   /* Éditeur d'un document : la page A4 telle qu'elle sera imprimée, modifiable au toucher, à côté de l'original photographié. */
   function editeurDocument(doc0, photos, apres) {
-    const doc = { id: doc0.id || "", nom: doc0.nom || "", salles: (doc0.salles || []).slice(), signer: !!doc0.signer, pages: (doc0.pages || []).map(sainDoc) };
+    const doc = { id: doc0.id || "", nom: doc0.nom || "", salles: (doc0.salles || []).slice(), signer: !!doc0.signer, obligatoire: !!doc0.obligatoire, pages: (doc0.pages || []).map(sainDoc) };
     if (!doc.pages.length) doc.pages.push("<p></p>");
     /* ✨ Deux versions (23/12) : la copie fidèle du papier et une version améliorée par Claude (fond inchangé). On passe de l'une à l'autre ;
        celle qui est affichée est enregistrée, la copie fidèle est gardée à côté. */
@@ -1847,7 +1850,7 @@
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     let pg = 0, vue = "edit", plage = null;
     const lirePage = () => { const z = q(".doc-ed .doc-in"); if (z && vue === "edit") { z.querySelectorAll("[contenteditable]").forEach(e => e.removeAttribute("contenteditable")); doc.pages[pg] = sainDoc(z.innerHTML); }
-      const n = q("#dc-nom"); if (n) doc.nom = n.value.trim().slice(0, 80); const s = q("#dc-sig"); if (s) doc.signer = s.checked; };
+      const n = q("#dc-nom"); if (n) doc.nom = n.value.trim().slice(0, 80); const s = q("#dc-sig"); if (s) doc.signer = s.checked; const o = q("#dc-obl"); if (o) doc.obligatoire = o.checked; };
     // En modification, la page s'allonge pour tout montrer (23/12) ; un trait marque la fin de la page A4 : au-delà, le texte sera réduit à l'impression.
     const echelle = () => { const w = q(".doc-cadre"); if (!w) return; const a = w.querySelector(".doca4"); if (!a) return; const k = Math.min(1, (w.clientWidth - 2) / 794);
       if (a.classList.contains("doc-ed")) { a.style.height = "auto"; a.style.minHeight = "1123px"; }
@@ -1857,6 +1860,7 @@
       box.innerHTML = `<h2>📄 ${esc(doc.nom || "Nouveau document")}</h2><p class="sous">${variante === "ameliore" ? "Version améliorée par Claude (le fond est inchangé)" : "Reproduit à l'identique depuis le papier"} : touchez le texte pour le corriger. 🟨 zones à remplir, ✍️ emplacements de signature.</p>`
         + `<div class="dc-meta"><label class="champ"><span>Nom du document</span><input type="text" id="dc-nom" maxlength="80" value="${esc(doc.nom)}" placeholder="ex. Bordereau d'envoi"></label>`
         + `<div class="champ"><span>Pour quelles salles ? (rien de coché = toutes)</span><div class="rg-t">${DATA.salles.map(x => `<button type="button" class="chip-t${doc.salles.includes(x.id) ? " on" : ""}" data-ds="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div></div>`
+        + `<label class="coche"><input type="checkbox" id="dc-obl"${doc.obligatoire ? " checked" : ""}><span>⭐ Obligatoire : le dossier n'est complet que lorsqu'il est fait</span></label>`
         + `<label class="coche"><input type="checkbox" id="dc-sig"${doc.signer ? " checked" : ""}><span>✍️ L'utilisateur doit le signer (depuis le dossier de la réservation, en un exemplaire)</span></label></div>`
         + (V.ameliore ? `<div class="ed-vue dc-var" role="tablist"><button type="button" class="${variante === "fidele" ? "on" : ""}" data-var="fidele">📄 Original fidèle</button><button type="button" class="${variante === "ameliore" ? "on" : ""}" data-var="ameliore">✨ Version améliorée</button></div>`
             + `<p class="petit">${variante === "ameliore" ? "C'est la <b>version améliorée</b> qui sera enregistrée et utilisée ; la copie fidèle est gardée à côté." : "C'est la <b>copie fidèle</b> qui sera enregistrée et utilisée."}</p>` : "")
@@ -3205,16 +3209,20 @@
           const nConv = docS ? ca.filter(a => !estTitre(a) && (!Array.isArray(a.salles) || !a.salles.length || a.salles.includes(docS))).length : ca.length, pConv = docS ? ca.filter(a => Array.isArray(a.salles) && a.salles.includes(docS)).length : 0;
           const ed = edlConf(), propreEdl = docS && (ed.salles || {})[docS], g = reglementConf(docS || ""), nR = reglPour(rt.articles, docS).length, pR = docS ? rt.articles.filter(a => sallesDe(a).includes(docS)).length : 0;
           return `<div class="rg-t doc-s"><button type="button" class="chip-t${!docS ? " on" : ""}" data-docs="">Toutes les salles</button>${DATA.salles.map(x => `<button type="button" class="chip-t${docS === x.id ? " on" : ""}" data-docs="${esc(x.id)}">🏠 ${esc(x.nom)}</button>`).join("")}</div>`
-            + `<p class="petit" style="margin:4px 0 6px">${docS ? "Documents de <b>" + esc(nS) + "</b> : ce qui est propre à cette salle, sinon le commun." : "Choisissez une salle pour voir et régler ses propres documents."}</p>`
+            + `<p class="petit" style="margin:4px 0 6px">${docS ? "Documents de <b>" + esc(nS) + "</b> : ceux que vous avez importés pour cette salle (ou pour toutes les salles)." : "Choisissez une salle pour voir ses documents ; « Toutes les salles » montre tout."}</p>`
+            // 23/12 : plus de documents « typés » — chaque salle a les documents importés depuis le papier ; seul compte « obligatoire ».
+            // 23/12 : documents de la commune reproduits à l'identique depuis le papier
+            + (docS ? documentsSalle(docS) : documentsCommune()).map(dc => `<button type="button" class="par-l" data-docc="${esc(dc.id)}"><span><b>📄 ${esc(dc.nom)}</b><small>${esc((dc.salles || []).length ? dc.salles.map(id => salle(id).nom).join(", ") : "toutes les salles")} · ${dc.pages.length} page${dc.pages.length > 1 ? "s" : ""}${dc.obligatoire ? " · ⭐ obligatoire" : " · facultatif"}${dc.signer ? " · à signer" : ""}${(dc.fidele || []).length ? " · version améliorée" : ""}</small></span><i>›</i></button>`).join("")
+            + `<button type="button" class="btn doc-plus" data-a="docplus">➕ Ajouter un document${docS ? " pour " + esc(nS) : ""} (photo ou PDF, reproduit à l'identique)</button>`            + `<button type="button" class="btn doc-plus" data-a="docplus">➕ Ajouter un document${docS ? " pour " + esc(nS) : ""} (photo ou PDF)</button>`
+            + `<p class="petit" style="margin:12px 0 4px"><b>Outils</b></p>`
             + ligneBtn("edl", "État des lieux", docS ? (propreEdl ? edlListe(docS).length + " points · liste propre à la salle" : "liste commune (" + edlListe().length + " points) · touchez pour une liste propre") : nedl + " points vérifiés" + (Object.keys(ed.salles || {}).length ? ", listes propres à " + Object.keys(ed.salles).length + " salle" + (Object.keys(ed.salles).length > 1 ? "s" : "") : "") + ", photos, textes, logo")
+            + ligneBtn("tampon", "🔴 Tampon de la mairie", ((DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste" : (CACHET_IMG ? "tampon provisoire · déposez le vôtre" : "aucun · déposez l'image du tampon")) + (representant() ? " · représentant : " + esc(representant()) : "") + " · commun à toutes les salles")
+            + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés · commun")
+            + `<details class="dc-anciens"><summary class="petit">Anciens modèles de l'appli (convention, règlement) — utilisés seulement par les salles sans documents importés</summary>`
             + ligneBtn("reglement", "Règlement intérieur", (docS ? (pR || g.propre ? "propre à la salle" : "règlement commun") : "commun" + (DATA.salles.some(x => reglementConf(x.id).propre) ? " + propres à " + DATA.salles.filter(x => reglementConf(x.id).propre).length + " salle(s)" : ""))
               + (nR ? " · " + nR + " articles" + (pR ? " dont " + pR + " propres" : "") : "") + (g.chemin ? " · en ligne (version du " + frJour(g.le) + ")" : g.lien ? " · lien de la console" : " · aucun en ligne") + " · 📷 depuis le papier")
             + ligneBtn("convention", "Convention", docS ? nConv + " articles pour cette salle" + (pConv ? ", dont " + pConv + " propres" : " (tous communs)") : nart + " articles, pré-remplis avec la réservation")
-            + ligneBtn("tampon", "🔴 Tampon de la mairie", ((DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste" : (CACHET_IMG ? "tampon provisoire · déposez le vôtre" : "aucun · déposez l'image du tampon")) + (representant() ? " · représentant : " + esc(representant()) : "") + " · commun à toutes les salles")
-            + ligneBtn("courriel", "Modèle des e-mails", "objet et message des documents envoyés · commun")
-            // 23/12 : documents de la commune reproduits à l'identique depuis le papier
-            + (docS ? documentsSalle(docS) : documentsCommune()).map(dc => `<button type="button" class="par-l" data-docc="${esc(dc.id)}"><span><b>📄 ${esc(dc.nom)}</b><small>${esc((dc.salles || []).length ? dc.salles.map(id => salle(id).nom).join(", ") : "toutes les salles")} · ${dc.pages.length} page${dc.pages.length > 1 ? "s" : ""}${dc.signer ? " · à signer" : ""} · reproduit à l'identique</small></span><i>›</i></button>`).join("")
-            + `<button type="button" class="btn doc-plus" data-a="docplus">➕ Ajouter un document${docS ? " pour " + esc(nS) : ""} (photo ou PDF, reproduit à l'identique)</button>`; })())
+            + `</details>`; })())
         + bloc("📁", "Documents sur le Drive", (() => { const dv = R().drive || {}, parts = dv.partages || [];
           return `<p class="petit" style="margin-top:0">Conventions signées, états des lieux, photos et pièces déposées sont rangés dans le dossier <b>« ${esc(dv.nom || "PAV Salles")} »</b> du Drive PAV. Contacts, réservations et modèles sont dans le classeur Google de la commune.</p>`
             + (dv.dossier ? `<div class="dos-btns"><a class="lien" href="https://drive.google.com/drive/folders/${encodeURIComponent(dv.dossier)}" target="_blank" rel="noopener">📂 Ouvrir le dossier Drive</a></div>` : `<p class="petit">Le dossier est créé au premier document joint.</p>`)
@@ -3614,7 +3622,9 @@
       const fait = e.pieces.filter(p => p.ok).length, retirees = piecesListe().filter(p => (d.retirees || []).includes(p.id));
       // Convention : rédigée depuis le modèle de la commune, sur la ligne de la pièce « convention » (ou sur sa propre ligne si la pièce n'est pas demandée).
       const cv = d.conv || {}, pc = convPiece(e.pieces), vierge = cv.pjVierge && !cv.fait && st.pj.find(x => x.id === cv.pjVierge), cdoc = cv.pj && st.pj.find(x => x.id === cv.pj);
-      const convAct = () => (cv.envoi ? "" : `<button type="button" class="dp-doc" data-conv="1">📝 ${cv.fait ? "refaire" : "rédiger"}</button>`)
+      // 23/12 : une salle qui a ses documents importés n'utilise plus les modèles typés de l'appli (convention, règlement, bordereau) — sauf ce qui est déjà fait
+      const modeDocs = documentsSalle(st.salle).length > 0;
+      const convAct = () => (cv.envoi || (modeDocs && !cv.fait && !cv.pj) ? "" : `<button type="button" class="dp-doc" data-conv="1">📝 ${cv.fait ? "refaire" : "rédiger"}</button>`)
         + (vierge ? `<button type="button" class="dp-doc" data-dpv="${esc(vierge.id)}" title="Convention pré-remplie envoyée ou à envoyer pour signature">📄 à signer</button>` : "")
         + (cdoc ? `<button type="button" class="dp-doc" data-dsend="${esc(cdoc.id)}" data-sn="conv" aria-label="Envoyer la convention par e-mail">✉️</button>` : "")
         + (cv.depose && !cv.fait && st.pj.some(x => x.id === cv.depose.pj) ? `<button type="button" class="dp-doc dep-ok" data-dver="${esc(cv.depose.pj)}">🔍 Vérifier</button>` : "")
@@ -3631,22 +3641,23 @@
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))}, à vérifier</span>` : p.parFiche ? `<span class="petit dp-info">valable (contact)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
             + `<span class="dp-act">` + (p.depose && p.pj && !(cv.depose && cv.depose.pj === p.pj) ? `<button type="button" class="dp-doc dep-ok" data-dver="${esc(p.pj)}">🔍 Vérifier</button>` : "") + (p === pc ? convAct() : "")
-              + (() => { const dc = p !== pc && docDePiece(st.salle, p.nom); return dc ? `<button type="button" class="dp-doc" data-docf="${esc(dc.id)}">✍️ ${p.recu ? "refaire" : "remplir et signer"}</button>` : ""; })() + (p.pj && st.pj.some(x => x.id === p.pj) ? `<button type="button" class="dp-doc" data-dpv="${esc(p.pj)}">📄 voir</button>` : `<label class="dp-doc">📎 joindre<input type="file" data-dpf="${esc(p.id)}" accept="${PJ_ACCEPT}" hidden></label>`) + `</span>`
+              + (() => { const dc = (p !== pc || modeDocs) && docDePiece(st.salle, p.nom); return dc ? `<button type="button" class="dp-doc" data-docf="${esc(dc.id)}">✍️ ${p.recu ? "refaire" : "remplir et signer"}</button>` : ""; })() + (p.pj && st.pj.some(x => x.id === p.pj) ? `<button type="button" class="dp-doc" data-dpv="${esc(p.pj)}">📄 voir</button>` : `<label class="dp-doc">📎 joindre<input type="file" data-dpf="${esc(p.id)}" accept="${PJ_ACCEPT}" hidden></label>`) + `</span>`
             + `<button type="button" class="pj-x" data-dpx="${esc(p.id)}" data-extra="${p.extra ? 1 : ""}" aria-label="Retirer ${esc(p.nom)} de ce dossier">✕</button>${p === pc ? convNote() : ""}</div>`).join("") : `<p class="petit">Aucune pièce pour ce type de demandeur.</p>`)
-        + (pc ? "" : `<div class="dp"><label><input type="checkbox" disabled${cv.fait ? " checked" : ""}> <b>${esc(titreDoc("conv"))}</b></label><span class="petit dp-info">${cv.fait ? "signée le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) + (cv.mode === "papier" ? " (papier)" : "") : "facultative"}</span>`
+        + (pc || (modeDocs && !cv.fait && !cdoc) ? "" : `<div class="dp"><label><input type="checkbox" disabled${cv.fait ? " checked" : ""}> <b>${esc(titreDoc("conv"))}</b></label><span class="petit dp-info">${cv.fait ? "signée le " + esc(fr(deIso(cv.fait), { day: "numeric", month: "short" })) + (cv.mode === "papier" ? " (papier)" : "") : "facultative"}</span>`
             + `<span class="dp-act">${convAct()}${cdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(cdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>${convNote()}</div>`)
         + (() => { const bo = d.bord || {}, bdoc = bo.pj && st.pj.find(x => x.id === bo.pj);
-            if (!bdoc && documentsSalle(st.salle).some(dc => /bordereau/i.test(dc.nom))) return "";   // 23/12 : le bordereau de la commune (reproduit à l'identique) remplace celui de l'appli
+            if (!bdoc && modeDocs) return "";   // 23/12 : le bordereau de la commune (reproduit à l'identique) remplace celui de l'appli
             return `<div class="dp"><label><input type="checkbox" disabled${bdoc ? " checked" : ""}> <b>📨 Bordereau d'envoi et attestation</b></label><span class="petit dp-info">${bdoc ? "préparé le " + esc(fr(deIso(bo.le), { day: "numeric", month: "short" })) + " · part avec « Envoyer le dossier complet »" : "accompagne la convention et le règlement"}</span>`
               + `<span class="dp-act"><button type="button" class="dp-doc" data-bord="imp">🖨️ imprimer</button><button type="button" class="dp-doc" data-bord="ranger" title="Préparer le PDF et le ranger dans le dossier">📄 ${bdoc ? "refaire" : "préparer"}</button>${bdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(bdoc.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
         // 📜 Règlement intérieur de la salle (23/12) : défini dans les Paramètres, il s'ouvre ici et se signe à part, en un seul exemplaire.
         + (() => { const rg = reglementConf(st.salle), rt = reglTexte(), arts = reglPour(rt.articles, st.salle).filter(a => a.titre || a.texte); if (!rg.chemin && !rg.lien && !arts.length) return "";
+            if (modeDocs && !(d.regl || {}).fait) return "";
             const x = d.regl || {}, rdoc = x.pj && st.pj.find(y => y.id === x.pj), propre = rg.propre || reglPropre(rt.articles, st.salle);
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>📜 Règlement intérieur${propre ? " de la salle" : ""}</b></label><span class="petit dp-info">${x.fait ? "signé le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : "") : arts.length ? "à faire signer par l'utilisateur" : "à lire par le demandeur (lien dans les e-mails et sur la page de dépôt)"}</span>`
               + `<span class="dp-act">${arts.length ? `<button type="button" class="dp-doc" data-rgs="1">✍️ ${x.fait ? "refaire" : "faire signer"}</button>` : ""}${rdoc ? `<button type="button" class="dp-doc" data-dpv="${esc(rdoc.id)}">📄 voir le signé</button>` : `<button type="button" class="dp-doc" data-rgv="1">👁 voir</button>`}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; })()
         // 📄 Documents de la commune pour cette salle (23/12) : remplis avec la réservation, signés en un exemplaire.
-        + documentsSalle(st.salle).filter(dc => !e.pieces.some(p => p !== pc && memeNom(dc.nom, p.nom))).map(dc => { const x = (d.docs || {})[dc.id] || {}, xd = x.pj && st.pj.find(y => y.id === x.pj), sig = dc.signer || /data-sig="utilisateur"/.test(dc.pages.join(""));
-            return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>📄 ${esc(dc.nom)}</b></label><span class="petit dp-info">${x.fait ? (sig && x.mode !== "rempli" ? "signé" : "rempli") + " le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : "") : sig ? "à remplir et faire signer" : "à remplir"}</span>`
+        + documentsSalle(st.salle).filter(dc => !e.pieces.some(p => (p !== pc || modeDocs) && memeNom(dc.nom, p.nom))).map(dc => { const x = (d.docs || {})[dc.id] || {}, xd = x.pj && st.pj.find(y => y.id === x.pj), sig = dc.signer || /data-sig="utilisateur"/.test(dc.pages.join(""));
+            return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>📄 ${esc(dc.nom)}</b></label><span class="petit dp-info${!x.fait && dc.obligatoire ? " ko" : ""}">${x.fait ? (sig && x.mode !== "rempli" ? "signé" : "rempli") + " le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : "") : (dc.obligatoire ? "⭐ obligatoire · " : "facultatif · ") + (sig ? "à remplir et faire signer" : "à remplir")}</span>`
               + `<span class="dp-act"><button type="button" class="dp-doc" data-docf="${esc(dc.id)}">✍️ ${x.fait ? "refaire" : sig ? "remplir et signer" : "remplir"}</button>${xd ? `<button type="button" class="dp-doc" data-dpv="${esc(xd.id)}">📄 voir</button>` : ""}</span><span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span></div>`; }).join("")
         // États des lieux : au même niveau que les autres documents (case cochée dès qu'il est fait).
         + ["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj), jr = (pre && pre.date) || st.date, le = sn === "entree" ? jr : (jr ? iso(ajJ(deIso(jr), 1)) : "");
@@ -3699,7 +3710,7 @@
         const dfc = t.closest("[data-docf]"); if (dfc) { lireF(); if (sansQui()) return; const dc = documentsCommune().find(x => x.id === dfc.dataset.docf); if (!dc) return;
           const jr = (pre && pre.date) || st.date;
           // Pièce du même nom (ex. « Bordereau d'envoi ») : cochée quand le document est rangé
-          const pcs = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces, pcv = convPiece(pcs), pc = pcs.find(x => x !== pcv && memeNom(dc.nom, x.nom));
+          const pcs = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces, pcv = convPiece(pcs), pc = pcs.find(x => (x !== pcv || documentsSalle(st.salle).length > 0) && memeNom(dc.nom, x.nom));
           return remplirDocument({ st, pieceId: pc ? pc.id : "", envoyerPj, voirPj, apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; }, sauver: async () => { majDos(); return await enregistrer(null, true); },
             vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
               return { commune: nomCommune(), salle: sa.nom, date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }), debut: st.debut, fin: st.fin, objet: st.objet || "", demandeur: st.qui || "",
