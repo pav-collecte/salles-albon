@@ -1993,17 +1993,35 @@
     const { st } = ctx, D = st.dos; D.docs = D.docs || {}; const X = Object.assign({}, D.docs[doc.id]), v = Object.assign({ aujourdhui: fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) }, ctx.vars());
     const lbs = champsDoc(doc), cs = casesDoc(doc), sg = sigsDoc(doc), aSigU = sg.some(x => /utilisateur/.test(x)) || doc.signer, aSigC = sg.some(x => /commune/.test(x));
     let champs = Object.assign(Object.fromEntries(lbs.map(k => [k, valeurAuto(k, v)])), X.champs || {}), cases = Object.assign({}, X.cases), mode = X.mode || "ecran", sigU = null, sigC = null;
+    /* 24/12 : vraies dates avec calendrier, au jour d'aujourd'hui. « Date (jour) / (mois) / (année) » deviennent un seul champ date qui remplit les trois. */
+    const PART = /^(.*?)\s*\((jour|mois|ann[ée]e)\)\s*$/i, auj0 = iso(new Date());
+    const estDateSimple = k => { const n = nomCle(k); return /^(date|fait le|le|date du jour|date de signature|a .* le|fait a .* le)$/.test(n) || (/signature/.test(n) && /date/.test(n)); };
+    const dates = Object.assign({}, X.dates);
+    const groupes = {}; lbs.forEach(k => { const m = k.match(PART); if (m) { const b = m[1].trim() || "Date", t = /^j/i.test(m[2]) ? "j" : /^m/i.test(m[2]) ? "m" : "a"; (groupes[b] = groupes[b] || {})[t] = k; } });
+    Object.keys(groupes).forEach(b => { if (!dates["g:" + b]) dates["g:" + b] = auj0; });
+    lbs.filter(estDateSimple).forEach(k => { if (!dates[k]) dates[k] = auj0; });
+    const appliquerDates = () => {
+      Object.entries(groupes).forEach(([b, g]) => { const d = dates["g:" + b]; if (!d) return; const [a, m, j] = d.split("-"); if (g.j) champs[g.j] = j; if (g.m) champs[g.m] = m; if (g.a) champs[g.a] = a; });
+      lbs.filter(estDateSimple).forEach(k => { if (dates[k]) champs[k] = fr(deIso(dates[k]), { day: "numeric", month: "long", year: "numeric" }); });
+    };
+    appliquerDates();
+    const dansGroupe = k => PART.test(k) && groupes[(k.match(PART)[1].trim() || "Date")];
+    const champHtml = k => {
+      if (dansGroupe(k)) { const b = k.match(PART)[1].trim() || "Date", g = groupes[b]; if (g.j !== k && !(g.j === undefined && (g.m === k || (g.m === undefined && g.a === k)))) return "";
+        return `<label class="champ"><span>${esc(b)}</span><input type="date" data-fd="g:${esc(b)}" value="${esc(dates["g:" + b] || "")}"></label>`; }
+      if (estDateSimple(k)) return `<label class="champ"><span>${esc(k)}</span><input type="date" data-fd="${esc(k)}" value="${esc(dates[k] || "")}"></label>`;
+      return `<label class="champ"><span>${esc(k)}</span><input type="text" data-fc="${esc(k)}" maxlength="200" value="${esc(champs[k] || "")}"></label>`; };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const logo = await logoDataUrl(), cachet = await cachetMairie().catch(() => null);
     const urlDe = cv => cv ? cv.toDataURL("image/png") : "";
-    const lire = () => { box.querySelectorAll("[data-fc]").forEach(e => { champs[e.dataset.fc] = e.value.trim().slice(0, 200); }); box.querySelectorAll("[data-fk]").forEach(e => { cases[e.dataset.fk] = e.checked; }); };
+    const lire = () => { box.querySelectorAll("[data-fd]").forEach(e => { dates[e.dataset.fd] = e.value; }); appliquerDates(); box.querySelectorAll("[data-fc]").forEach(e => { champs[e.dataset.fc] = e.value.trim().slice(0, 200); }); box.querySelectorAll("[data-fk]").forEach(e => { cases[e.dataset.fk] = e.checked; }); };
     const etat = (papier, sig) => ({ champs: papier ? Object.fromEntries(Object.entries(champs).filter(([, x]) => saisi(x))) : champs, cases, logo, sig: sig || {} });
     const sigs = async () => { const s = {}; if (sigU && !sigU.vide()) s.utilisateur = urlDe(q("#df-su")); if (sigC && !sigC.vide()) s.commune = urlDe(q("#df-sc")); return s; };
     const majAp = async () => { const z = q("#df-ap"); if (!z) return; lire(); try { const ps = await pagesDoc(doc, etat(mode === "papier", mode === "papier" ? {} : await sigs())); z.innerHTML = ps.map(c => `<img src="${c.toDataURL("image/jpeg", .75)}" alt="Page">`).join(""); } catch (e) { z.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; } };
     function dessiner(msg, cl) {
       box.innerHTML = `<h2>📄 ${esc(doc.nom)}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(v.date || "")} · ${esc(st.qui || "")}${X.fait ? ` · <b>${aSigU ? "signé" : "rempli"} le ${esc(fr(deIso(X.fait), { day: "numeric", month: "short" }))}</b>` : ""}</p>`
         + `<section class="c-bloc"><div class="c-bloc-t"><span>1</span> Compléter</div>`
-        + (lbs.length ? `<div class="ch-champs">${lbs.map(k => `<label class="champ"><span>${esc(k)}</span><input type="text" data-fc="${esc(k)}" maxlength="200" value="${esc(champs[k] || "")}"></label>`).join("")}</div>` : `<p class="petit">Aucune zone à remplir.</p>`)
+        + (lbs.length ? `<div class="ch-champs">${lbs.map(champHtml).join("")}</div>` : `<p class="petit">Aucune zone à remplir.</p>`)
         + (cs.length ? `<div class="rg-t">${cs.map(k => `<label class="coche"><input type="checkbox" data-fk="${esc(k)}"${cases[k] ? " checked" : ""}><span>${esc(k)}</span></label>`).join("")}</div>` : "")
         + `<details class="c-apd" open><summary>👁️ Le document tel qu'il sortira</summary><div id="df-ap" class="e-apercu"><p class="petit">⏳</p></div></details></section>`
         + (aSigU || aSigC ? `<section class="c-bloc c-bloc-sig"><div class="c-bloc-t"><span>2</span> Signer (un exemplaire)</div><div class="c-cartes">`
@@ -2015,7 +2033,7 @@
       if (mode === "ecran") { if (q("#df-su")) sigU = zoneSignature(q("#df-su")); if (q("#df-sc")) sigC = zoneCommune(q("#df-sc")); } else { sigU = sigC = null; }
       box.querySelectorAll("canvas.sig").forEach(cv => ["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, () => setTimeout(majAp, 400))));
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "u" ? sigU : sigC).effacer(); setTimeout(majAp, 50); });
-      box.querySelectorAll("[data-fc],[data-fk]").forEach(e => e.addEventListener("change", majAp));
+      box.querySelectorAll("[data-fc],[data-fk],[data-fd]").forEach(e => e.addEventListener("change", majAp));
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { lire(); mode = b.dataset.mode; dessiner(); });
       box.querySelectorAll('[data-a="imp"]').forEach(b => b.onclick = async () => { lire(); imprimerPages(await pagesDoc(doc, etat(true, {}))); });
       q('[data-a="x"]').onclick = () => { lire(); f.fermer(); ctx.apres(); };
@@ -2026,7 +2044,8 @@
     const dire = (t, cl) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (cl || ""); };
     async function ranger(p, m) {
       if (X.pj && X.pj !== p.id) { const k = st.pj.findIndex(x => x.id === X.pj); if (k >= 0) st.pj.splice(k, 1); }
-      D.docs[doc.id] = { nom: doc.nom, fait: iso(new Date()), pj: p.id, mode: m, champs: Object.values(champs).some(saisi) ? champs : undefined, cases: Object.values(cases).some(Boolean) ? cases : undefined };
+      D.docs[doc.id] = { nom: doc.nom, fait: iso(new Date()), pj: p.id, mode: m, champs: Object.values(champs).some(saisi) ? champs : undefined, cases: Object.values(cases).some(Boolean) ? cases : undefined, dates: Object.keys(dates).length ? dates : undefined };
+      if (ctx.majFiche) ctx.majFiche(champs);   // 24/12 : adresse, téléphone, e-mail saisis → complètent la fiche du contact si elle ne les a pas
       if (ctx.pieceId) { D.pieces = D.pieces || {}; D.pieces[ctx.pieceId] = Object.assign({}, D.pieces[ctx.pieceId], { recu: iso(new Date()), pj: p.id }); }   // la pièce du même nom est cochée
       const res = await ctx.sauver(); if (!res || res.erreur) return dire("Pas enregistré : " + esc((res && res.erreur) || "erreur inconnue"), "err");
       // 23/12 : on voit le document signé tel qu'il est rangé
@@ -3776,7 +3795,14 @@
           const jr = (pre && pre.date) || st.date;
           // Pièce du même nom (ex. « Bordereau d'envoi ») : cochée quand le document est rangé
           const pcs = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos).pieces, pcv = convPiece(pcs), pc = pcs.find(x => (x !== pcv || documentsSalle(st.salle).length > 0) && memeNom(dc.nom, x.nom));
-          return remplirDocument({ st, pieceId: pc ? pc.id : "", envoyerPj, voirPj, apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; }, sauver: async () => { majDos(); return await enregistrer(null, true); },
+          const majFiche = async ch => { const f2 = ficheChoisie(); if (!f2 || !f2.id) return; const patch = {};
+            Object.entries(ch || {}).forEach(([k, val]) => { const n = nomCle(k), x = String(val || "").trim(); if (!x) return;
+              const cle = /adresse|demeurant|domicile/.test(n) ? "adresse" : /tel|portable|mobile/.test(n) ? "telephone" : /mail|courriel/.test(n) && /@/.test(x) ? "email" : "";
+              if (cle && !String(f2[cle] || "").trim() && !patch[cle]) patch[cle] = x.slice(0, 200); });
+            if (!Object.keys(patch).length) return;
+            try { const j = await api("demandeur", { demandeur: Object.assign({}, f2, patch) }); const i = DATA.demandeurs.findIndex(x => x.id === j.demandeur.id); if (i >= 0) DATA.demandeurs[i] = j.demandeur;
+              toast("Fiche de " + (f2.nom || "ce contact") + " complétée : " + Object.keys(patch).map(k => ({ adresse: "adresse", telephone: "téléphone", email: "e-mail" })[k]).join(", ") + "."); } catch {} };
+          return remplirDocument({ st, pieceId: pc ? pc.id : "", envoyerPj, voirPj, majFiche, apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; }, sauver: async () => { majDos(); return await enregistrer(null, true); },
             vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
               return { commune: nomCommune(), salle: sa.nom, date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }), debut: st.debut, fin: st.fin, objet: st.objet || "", demandeur: st.qui || "",
                 contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "", telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "" }; } }, dc); }
