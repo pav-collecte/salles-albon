@@ -144,6 +144,7 @@
   // progres (facultatif) : fonction appelée avec la part envoyée (0 à 1), pour les fichiers lourds (photos).
   async function api(action, donnees, progres) {
     const corps = Object.assign({ action, code: CODE, commune: (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "" }, donnees || {});
+    if (window.__secoursHL && action !== "lister" && action !== "session") throw new Error("📴 Copie de secours : consultation seulement, rien n'est modifié tant que le serveur ne répond pas.");
     if (DEMO && window.__horsLigne) { const e = new Error("Réseau indisponible : réessayez dans un instant."); e.reseau = true; throw e; }   // essais hors ligne en démonstration
     if (DEMO) { if (progres) for (let i = 1; i <= 4; i++) { await new Promise(ok => setTimeout(ok, 120)); progres(i / 4); }
       const j = await window.PAV_SALLES_DEMO(corps); if (!j || !j.ok) { const e = new Error((j && j.motif) || "Refusé."); e.conflit = j && j.conflit; throw e; } return j; }
@@ -167,7 +168,8 @@
     const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
     if (r.status === 401 || (r.status === 403 && j && /code|accès/i.test(j.motif || ""))) { const e = new Error((j && j.motif) || "Code refusé."); e.refus = true; throw e; }
     if (!j) throw new Error(r.status >= 500 ? "Le serveur a rencontré une erreur : réessayez plus tard." : "Réponse inattendue du serveur (" + r.status + ").");
-    if (!j.ok) { const e = new Error(j.motif || "Refusé."); e.conflit = j.conflit; throw e; }
+    if (j.urgence && !j.ok && DATA && !DATA.urgence) { DATA.urgence = true; bandeauSecours(); }
+    if (!j.ok) { const e = new Error(j.motif || "Refusé."); e.conflit = j.conflit; e.urgence = !!j.urgence; throw e; }
     return j;
   }
 
@@ -187,6 +189,7 @@
     const versRes = a => Object.assign({}, a.st, { id: a.st.id || a.id, pj: JSON.stringify(a.st.pj || []), dossier: JSON.stringify(a.st.dos || {}), attente: true });
     // Garde la réservation (et ses fichiers locaux) ; si elle était déjà en attente, la remplace.
     async function ajouter(st, envoi) {
+      if (window.__secoursHL) throw new Error("📴 Copie de secours : consultation seulement, rien n'est modifié tant que le serveur ne répond pas.");
       const anc = liste.find(a => (st.id && a.st.id === st.id) || a.id === st.id), id = anc ? anc.id : "att-" + Date.now().toString(36);
       for (const p of st.pj.filter(p => p.local)) { const b = (st.locaux || {})[p.id]; if (b) await tx("fichiers", "readwrite", s => s.put({ id: p.id, blob: b, nom: p.nom, type: p.type })); }
       const copie = JSON.parse(JSON.stringify(Object.assign({}, st, { locaux: undefined, apercus: undefined, minis: undefined, id: st.id === id ? "" : st.id })));
@@ -249,7 +252,15 @@
     }
     return { ajouter, fichier, appliquer, synchroniser, demarrer, badge, enAttente: () => liste.length };
   })();
-  function marquerReseau() { document.body.classList.toggle("hors-ligne", HORS_LIGNE); ATTENTE.badge(); }
+  function marquerReseau() { document.body.classList.toggle("hors-ligne", HORS_LIGNE); ATTENTE.badge(); if (!HORS_LIGNE) bandeauSecours(); }
+  /* 🛡️ Bandeau de secours (24/12) : mode urgence (lecture seule décidée par la mairie) ou planning hors ligne (copie de l'appareil). */
+  function bandeauSecours(horsLigneDu) {
+    let b = document.getElementById("secours-bandeau");
+    const t = DATA && DATA.urgence ? "🚨 Mode urgence : l'appli est en lecture seule (décidé par la mairie)." : HORS_LIGNE && horsLigneDu ? "📴 Hors ligne : planning du " + fr(new Date(horsLigneDu), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + ", consultation seulement." : "";
+    if (!t) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("div"); b.id = "secours-bandeau"; b.setAttribute("role", "status"); document.body.prepend(b); }
+    b.className = DATA && DATA.urgence ? "urg" : "hl"; b.textContent = t;
+  }
 
   /* ── Code d'accès ── */
   function lireCodeAdresse() {
@@ -348,7 +359,8 @@
     if (!force && CHARGE.du && du >= CHARGE.du && au <= CHARGE.au) return;
     try {
       const j = await api("lister", { du, au });
-      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {}, demandes: j.demandes || [] }; TOUT_T = 0; majDemandes(); if (j.aVerifier) DATA.aVerifier = j.aVerifier; alerteDepots();
+      DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {}, demandes: j.demandes || [], urgence: !!j.urgence }; TOUT_T = 0;
+      if (SESSION) SESSION.admin = !!j.admin; window.__secoursHL = false; bandeauSecours(); majDemandes(); if (j.aVerifier) DATA.aVerifier = j.aVerifier; alerteDepots();
       if (!window.__rappelBrouillon) { window.__rappelBrouillon = 1; setTimeout(() => { try { BROUILLON_DOC.lire().then(b => { if (b) toast("📄 « " + (b.doc.nom || "Document") + " » n'est pas encore enregistré : ⚙️ Paramètres → Documents → ↩️ Reprendre."); }); } catch {} }, 1500); }
       if (SESSION && SESSION.gestion) cachetMairie();
       HORS_LIGNE = false; marquerReseau(); await ATTENTE.appliquer();   // les enregistrements en attente restent visibles
@@ -362,6 +374,11 @@
       if (e.reseau) {   // sans réseau : les dernières données chargées sur cet appareil
         HORS_LIGNE = true; marquerReseau();
         let g = null; try { g = JSON.parse(lire("pav-salles-donnees") || "null"); } catch {}
+        // 🛡️ Secours : copie complète du planning gardée sur l'appareil (gestionnaire) — toutes les réservations, consultation
+        const sc = await SECOURS_LOCAL.lire().catch(() => null);
+        if (sc && sc.code === CODE && (!g || g.code !== CODE || sc.quand > g.quand || !DATA.reservations.length)) { DATA = Object.assign({}, (g && g.code === CODE && g.data) || {}, { salles: sc.salles, reservations: sc.reservations, demandeurs: sc.demandeurs, reglages: sc.reglages || {}, qui: [], demandes: [] });
+          TOUT = sc.reservations; TOUT_T = Date.now(); CHARGE = { du: "2000-01-01", au: "2100-12-31" }; window.__secoursHL = true; rendre(); bandeauSecours(sc.quand);
+          return toast("📴 Hors ligne : planning complet du " + fr(new Date(sc.quand), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + ", en consultation."); }
         if (g && g.code === CODE && (!DATA.reservations.length || force)) { DATA = g.data; CHARGE = { du: g.du, au: g.au }; await ATTENTE.appliquer(); rendre();
           return toast("Hors ligne : données du " + fr(new Date(g.quand), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + ". Vos enregistrements partiront au retour du réseau."); }
       }
@@ -550,7 +567,9 @@
   /* ── Toutes les réservations (pour les fiches et les bilans), chargées une fois à la demande ── */
   // Réponse immédiate si l'historique est déjà en mémoire ; s'il date de plus d'une minute, on le rafraîchit en arrière-plan (puis apres() redessine).
   function chargerTout() {
-    if (!TOUT_P) TOUT_P = api("lister", { du: "2000-01-01", au: "2100-12-31" }).then(j => { TOUT = j.reservations || []; TOUT_T = Date.now(); if (j.demandeurs) DATA.demandeurs = j.demandeurs; alerteDepots(); return TOUT; }).finally(() => { TOUT_P = null; });
+    if (!TOUT_P) TOUT_P = api("lister", { du: "2000-01-01", au: "2100-12-31" }).then(j => { TOUT = j.reservations || []; TOUT_T = Date.now(); if (j.demandeurs) DATA.demandeurs = j.demandeurs; alerteDepots();
+      if (j.gestion) try { SECOURS_LOCAL.garder({ code: CODE, quand: new Date().toISOString(), salles: j.salles || [], reservations: TOUT, demandeurs: j.demandeurs || [], reglages: j.reglages || {} }); } catch {}
+      return TOUT; }).finally(() => { TOUT_P = null; });
     return TOUT_P;
   }
   /* Documents déposés par les demandeurs (lien de dépôt) à vérifier : bandeau à l'ouverture et pastille sur l'onglet Dossiers. */
@@ -1871,6 +1890,62 @@
   /* Éditeur d'un document : la page A4 telle qu'elle sera imprimée, modifiable au toucher, à côté de l'original photographié. */
   /* Brouillon du document en cours (24/12) : le scan lu par Claude et les retouches sont gardés sur l'appareil (IndexedDB) tant que le
      document n'est pas enregistré ; un rafraîchissement ne fait rien perdre et ne relance pas la lecture (pas d'appel à Claude). */
+  /* 🛡️ Copie complète du planning sur l'appareil du gestionnaire (IndexedDB), lue seulement sans réseau ; effacée à la déconnexion. */
+  const SECOURS_LOCAL = (() => {
+    const ouvrir = () => new Promise((ok, ko) => { const r = indexedDB.open("pav-salles", 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("attente", { keyPath: "id" }); r.result.createObjectStore("fichiers", { keyPath: "id" }); };
+      r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+    const tx = async (mode, f) => { const d = await ouvrir(); return new Promise((ok, ko) => { const t = d.transaction("fichiers", mode); let res; const rq = f(t.objectStore("fichiers")); if (rq) rq.onsuccess = () => { res = rq.result; }; t.oncomplete = () => ok(res); t.onerror = () => ko(t.error); }); };
+    return { garder: b => tx("readwrite", s => s.put(Object.assign({ id: "secours-planning" }, b))).catch(() => {}),
+      lire: () => tx("readonly", s => s.get("secours-planning")).catch(() => null),
+      effacer: () => tx("readwrite", s => s.delete("secours-planning")).catch(() => {}) };
+  })();
+  /* 🛡️ Secours : mode urgence, sauvegardes de nuit (restauration), planning papier du lundi. */
+  async function fenetreSecours() {
+    const f = fenetre(""), box = f.querySelector(".fen"), adm = !!(SESSION && (SESSION.admin || SESSION.id === "admin"));
+    let L = null, msg = "", cl = "", conf = "";
+    const quand = t => fr(new Date(t), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const dessiner = () => {
+      const urg = !!(DATA && DATA.urgence);
+      box.innerHTML = `<h2>🛡️ Secours des salles</h2><p class="sous">Si l'appli est piratée ou en panne : couper vite, consulter la copie, réparer.</p>`
+        + `<div class="explic${urg ? " sec-urg" : ""}"><b>🚨 Mode urgence : ${urg ? "ACTIVÉ" : "désactivé"}</b><p class="petit">${urg ? "L'appli est en lecture seule pour tout le monde, les demandes en ligne et les dépôts de documents sont suspendus." : "Met l'appli en lecture seule pour tout le monde et suspend les demandes en ligne, le temps de comprendre ce qui se passe."}${adm ? "" : " Seul le code administrateur peut le lever."}</p>`
+        + (urg ? (adm ? `<button type="button" class="btn${conf === "lever" ? " dang" : ""}" data-a="lever">${conf === "lever" ? "Confirmer : lever le mode urgence" : "✅ Lever le mode urgence"}</button>` : "")
+          : `<button type="button" class="btn dang" data-a="urg">${conf === "urg" ? "Confirmer : tout passer en lecture seule" : "🚨 Activer le mode urgence"}</button>`) + `</div>`
+        + `<div class="explic"><b>📴 Copie sur ce téléphone</b><p class="petit">Le planning complet (réservations, contacts, cautions) est gardé sur cet appareil et s'affiche en consultation si le serveur ne répond plus. Effacé quand on se déconnecte.</p><p class="petit" id="sec-loc">…</p></div>`
+        + (adm ? `<p class="petit" style="margin:14px 0 4px"><b>💾 Sauvegardes de nuit</b> (Drive de la commune, 30 dernières)</p>`
+          + (L ? (L.sauvegardes.length ? L.sauvegardes.map((x, i) => `<div class="sec-l"><span>${quand(x.le)}<small>${x.nb ? x.nb.reservations + " réservations · " + x.nb.demandeurs + " contacts" : ""}</small></span><button type="button" class="btn" data-rest="${i}">${conf === "r" + i ? "Confirmer la restauration" : "↩️ Restaurer"}</button></div>`).join("") : `<p class="petit">Aucune sauvegarde encore : la première se fait cette nuit (ou maintenant).</p>`) : `<p class="petit">⏳ Chargement…</p>`)
+          + `<div class="e-mode"><button type="button" class="btn" data-a="sauver">💾 Sauvegarder maintenant</button></div>`
+          + `<p class="petit" style="margin:14px 0 4px"><b>🖨️ Secours papier</b> — chaque lundi, le planning des 4 semaines part en PDF à l'adresse d'alerte de la mairie (copie sur le Drive)</p>`
+          + (L ? L.papiers.slice(0, 4).map((x, i) => `<div class="sec-l"><span>${quand(x.le)}</span><button type="button" class="btn" data-pap="${i}">📄 voir</button></div>`).join("") : "")
+          + `<div class="e-mode"><button type="button" class="btn" data-a="papier">🖨️ Éditer et envoyer le planning maintenant</button></div>` : `<p class="petit">Sauvegardes et restauration : réservées au code administrateur.</p>`)
+        + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg}</div><div class="actions"><button type="button" class="btn" data-a="x">Fermer</button></div>`;
+      const qa = s => box.querySelector(s);
+      qa('[data-a="x"]').onclick = f.fermer;
+      SECOURS_LOCAL.lire().then(sc => { const z = qa("#sec-loc"); if (z) z.textContent = sc && sc.code === CODE ? "Copie du " + quand(sc.quand) + " : " + (sc.reservations || []).length + " réservations." : "Pas encore de copie sur ce téléphone (elle se fait à l'ouverture de l'historique)."; });
+      const etat = async (on) => { try { await api("urgence", { actif: on }); DATA.urgence = on; conf = ""; bandeauSecours(); msg = on ? "🚨 Mode urgence activé : lecture seule pour tous." : "✅ Mode urgence levé."; cl = "ok"; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner(); };
+      const bu = qa('[data-a="urg"]'); if (bu) bu.onclick = () => conf === "urg" ? etat(true) : (conf = "urg", dessiner());
+      const bl = qa('[data-a="lever"]'); if (bl) bl.onclick = () => conf === "lever" ? etat(false) : (conf = "lever", dessiner());
+      const sauver = async () => { const j = await api("secours-nuit", {}); const p = j.pj || {}; await api("secours-noter", { sorte: "sauvegarde", drive: p.drive || "", sha: p.sha || "", nom: p.nom, taille: p.taille }); };
+      const bs = qa('[data-a="sauver"]'); if (bs) bs.onclick = async () => { bs.disabled = true; msg = "⏳ Sauvegarde…"; cl = ""; try { await sauver(); L = await api("secours-liste", {}); msg = "✅ Sauvegarde faite sur le Drive."; cl = "ok"; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner(); };
+      const bp = qa('[data-a="papier"]'); if (bp) bp.onclick = async () => { bp.disabled = true; msg = "⏳ Planning en préparation…"; cl = ""; dessiner();
+        try { const j = await api("secours-papier", {}), p = j.pj || {}; const n = await api("secours-noter", { sorte: "papier", drive: p.drive || "", sha: p.sha || "", nom: p.nom, taille: p.taille }); L = await api("secours-liste", {});
+          msg = "✅ Planning de " + j.nb + " réservation" + (j.nb > 1 ? "s" : "") + " rangé sur le Drive" + (n.envoye ? " et envoyé à " + esc(n.envoye) : " (pas d'e-mail : réglez l'adresse d'alerte de la mairie)") + "."; cl = "ok"; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner(); };
+      const lireFichier = async x => { const j = await api("secours-lire", x.drive ? { drive: x.drive } : { sha: x.sha }); const oct = Uint8Array.from(atob(j.contenu64), c => c.charCodeAt(0)); return { j, oct }; };
+      box.querySelectorAll("[data-pap]").forEach(b => b.onclick = async () => { const x = L.papiers[+b.dataset.pap]; try { const { oct } = await lireFichier(x); afficherPj({ nom: x.nom, type: "application/pdf" }, URL.createObjectURL(new Blob([oct], { type: "application/pdf" })), "application/pdf", true); } catch (e) { toast(e.message); } });
+      box.querySelectorAll("[data-rest]").forEach(b => b.onclick = async () => { const i = +b.dataset.rest, x = L.sauvegardes[i];
+        if (conf !== "r" + i) { conf = "r" + i; msg = "Restaurer remet les salles, réservations, contacts et réglages tels qu'ils étaient le " + quand(x.le) + ". L'état actuel est d'abord sauvegardé. Touchez de nouveau pour confirmer."; cl = "err"; return dessiner(); }
+        b.disabled = true; msg = "⏳ Lecture de la sauvegarde…"; cl = ""; dessiner();
+        try { const { oct } = await lireFichier(x), cliche = JSON.parse(new TextDecoder().decode(oct));
+          const n = (cliche.onglets && cliche.onglets.Salles_Reservations || []).length - 1;
+          msg = "⏳ Sauvegarde de l'état actuel, puis restauration (" + n + " lignes de réservations)…"; dessiner();
+          await sauver(); const r = await api("secours-restaurer", { cliche });
+          conf = ""; msg = "✅ Restauré au " + quand(x.le) + " : " + Object.entries(r.bilan || {}).map(([k, v]) => v + " " + ({ Salles_Reservations: "réservations", Salles_Demandeurs: "contacts", Agenda_Salles: "salles", Salles_Reglages: "réglages" })[k]).join(", ") + ". Rechargement…"; cl = "ok"; dessiner();
+          TOUT = null; setTimeout(() => location.reload(), 2500);
+        } catch (e) { conf = ""; msg = esc(e.message); cl = "err"; dessiner(); } });
+    };
+    dessiner();
+    if (adm) try { L = await api("secours-liste", {}); if (typeof L.urgence === "boolean") DATA.urgence = L.urgence; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner();
+  }
   const BROUILLON_DOC = (() => {
     const ouvrir = () => new Promise((ok, ko) => { const r = indexedDB.open("pav-salles", 1);
       r.onupgradeneeded = () => { r.result.createObjectStore("attente", { keyPath: "id" }); r.result.createObjectStore("fichiers", { keyPath: "id" }); };
@@ -3314,6 +3389,7 @@
             + `<div class="champ"><span>Partager le dossier (modification) avec une adresse Google de la mairie</span><div class="combo-l"><input type="email" id="p-partage" maxlength="120" placeholder="ex. mairie@albon.fr"><button type="button" class="btn" data-a="partager">Partager</button></div></div>`
             + (parts.length ? `<p class="petit">Déjà partagé avec : ${parts.map(esc).join(", ")}</p>` : ""); })())
         + bloc("🌐", "Demandes en ligne", ligneBtn("demandes", "Page de demande de réservation", (demConf().actif ? "ouverte" : "fermée") + " · salles proposées, alerte, e-mails au demandeur"))
+        + bloc("🛡️", "Secours", ligneBtn("secours", "Secours : urgence, sauvegardes, planning papier", (DATA.urgence ? "🚨 mode urgence ACTIVÉ · " : "") + "copie sur le téléphone · sauvegarde chaque nuit · planning papier le lundi"))
         + (SESSION && SESSION.id === "admin" ? bloc("🧹", "Ménage des essais", ligneBtn("menage", "Supprimer les réservations d'essai", "réservé à l'administrateur · avec leurs pièces jointes")) : "")
         + bloc("🔔", "Alertes",
           `<label class="champ"><span>E-mail prévenu quand un demandeur dépose un document</span><input type="email" id="p-alerte" maxlength="120" value="${esc(alerte)}" placeholder="ex. salles@mairie.fr — vide : pas d'e-mail"></label>`
@@ -3331,7 +3407,7 @@
         z.querySelector("button").onclick = () => editeurDocument(b.doc, b.photos || [], () => dessiner(), b); });
       const bdp = box.querySelector('[data-a="docplus"]'); if (bdp) bdp.onclick = () => nouveauDocument(docS, () => dessiner());
       box.querySelectorAll("[data-docs]").forEach(b => b.onclick = () => { lireP(); docS = b.dataset.docs; dessiner(); const s0 = box.querySelector(".doc-s"); if (s0) s0.scrollIntoView({ block: "nearest" }); });
-      const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: () => reglagesEdl(docS, () => dessiner()), reglement: () => reglagesReglement(() => dessiner(), docS), convention: () => reglagesConvention(docS), courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
+      const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: () => reglagesEdl(docS, () => dessiner()), reglement: () => reglagesReglement(() => dessiner(), docS), convention: () => reglagesConvention(docS), courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); }, secours: () => { f.fermer(); fenetreSecours(); } };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
       q('[data-a="x"]').onclick = f.fermer;
       const bpa = q('[data-a="partager"]'); if (bpa) bpa.onclick = async () => {
@@ -4087,7 +4163,7 @@
     box.querySelector('[data-m="moncode"]').onclick = () => { f.fermer(); monCode(); };
     box.querySelector('[data-m="installer"]').onclick = () => { f.fermer(); INSTALL.ouvrir(true); };
     const bp = box.querySelector('[data-m="param"]'); if (bp) bp.onclick = () => { f.fermer(); parametres(); };
-    box.querySelector('[data-m="sortir"]').onclick = () => { ecrire("pav-salles-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisissez un code d'accès pour revenir."); };
+    box.querySelector('[data-m="sortir"]').onclick = () => { try { SECOURS_LOCAL.effacer(); } catch {} ecrire("pav-salles-code", null); CODE = ""; SESSION = null; f.fermer(); ecranCode("Déconnecté. Saisissez un code d'accès pour revenir."); };
   }
   function monCode() {
     const f = fenetre(""), box = f.querySelector(".fen");
