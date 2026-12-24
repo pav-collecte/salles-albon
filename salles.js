@@ -1385,7 +1385,8 @@
         + (sens === "sortie" && num(c.montant) ? `<div class="champ"><span>Caution de ${esc(euros(c.montant))}</span><div class="e-mode"><button type="button" class="chip-t${caution.decision === "rendre" ? " on" : ""}" data-cau="rendre">Rendre en totalité</button><button type="button" class="chip-t${caution.decision === "retenir" ? " on" : ""}" data-cau="retenir">Retenir une partie</button></div>`
             + (caution.decision === "retenir" ? `<div class="deux"><label class="champ" style="margin:0"><span class="petit">Montant retenu (€)</span><input type="text" inputmode="decimal" id="e-ret" value="${esc(caution.retenue)}"></label><label class="champ" style="margin:0"><span class="petit">Motif</span><input type="text" id="e-mot" maxlength="200" value="${esc(caution.motif)}"></label></div>` : "") + `</div>` : "")
         + (sens === "sortie" ? `<label class="rg-d e-cst"><input type="checkbox" id="e-constat"${constat || degats().length || (caution.decision === "retenir" && num(caution.retenue)) ? " checked" : ""}> 📝 Joindre un constat de détérioration (points « À revoir », coût retenu, signatures)</label>` : "")
-        + (mode === "ecran" ? `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="e-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom de l'agent"></label><canvas class="sig" id="e-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
+        + (mode === "ecran" ? `<div class="e-mode e-prev"><button type="button" class="btn prim" data-a="prevoir">👁 Voir le document avant de signer</button></div>`
+          + `<div class="e-sig"><div><label class="champ"><span>Pour la commune</span><input type="text" id="e-nomg" maxlength="60" value="${esc(nomG)}" placeholder="Nom de l'agent"></label><canvas class="sig" id="e-sg"></canvas><button type="button" class="lien" data-ef="g">Effacer</button></div>`
             + `<div><label class="champ"><span>Le demandeur</span><input type="text" id="e-nomd" maxlength="60" value="${esc(nomD)}" placeholder="Nom de la personne présente"></label><canvas class="sig" id="e-sd"></canvas><button type="button" class="lien" data-ef="d">Effacer</button></div></div>`
             : `<div class="e-mode"><button type="button" class="btn" data-a="imprimer">🖨️ Imprimer à signer</button><label class="btn prim">📎 Joindre l'état des lieux signé<input type="file" id="e-scan" accept="image/*,.pdf" hidden></label></div>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
@@ -1422,6 +1423,7 @@
       box.querySelectorAll("[data-ef]").forEach(b => b.onclick = () => { (b.dataset.ef === "g" ? sigG : sigD).effacer(); sigs[b.dataset.ef] = ""; });
       q('[data-a="vierge"]').onclick = async () => { lire(); dire2("⏳ Préparation…"); const dn = donnees(true, { logo: await logoEdl() }, true); dn.caution = ""; dn.constat = null; imprimerPages(deuxExemplaires(() => pagesEdl(dn))); dire2(""); };
       // Imprimer (21/12) : sur papier, le document pré-rempli à signer ; signé sur l'écran, ce qui est à l'écran, signatures comprises.
+      { const pv = q('[data-a="prevoir"]'); if (pv) pv.onclick = prevoir; }
       box.querySelectorAll('[data-a="imprimer"]').forEach(b => b.onclick = async () => { lire(); dire2("⏳ Préparation…");
         const ecran = mode === "ecran", sig = async (z, id) => { if (!z || z.vide() || !q(id)) return null; const i = new Image(); i.src = q(id).toDataURL("image/png"); await new Promise(ok => { i.onload = ok; i.onerror = ok; }); return i; };
         const dn = donnees(!ecran, { photos: await photos(), logo: await logoEdl(), g: ecran ? await sig(sigG, "#e-sg") : null, d: ecran ? await sig(sigD, "#e-sd") : null });
@@ -1445,6 +1447,17 @@
         if (!D.cles.rendues) D.cles.rendues = auj;
         if (num(c.montant) && c.recue) D.caution = Object.assign({}, c, caution.decision === "retenir" && num(caution.retenue) ? { retenue: caution.retenue, motif: caution.motif, encaissee: c.encaissee || auj } : { rendue: c.rendue || auj, retenue: "", motif: "" });
       }
+    }
+    // 24/12 : aperçu du document complet (toutes les pièces, observations, photos) avant les signatures — on ne signe pas sans avoir tout vu.
+    async function prevoir() {
+      lire(); const g0 = fenetre(""), bx = g0.querySelector(".fen"); bx.classList.add("large");
+      bx.innerHTML = `<h2>👁 ${esc(SENS_EDL[sens])} — avant signature</h2><p class="sous">Relisez tout le document : c'est exactement ce qui sera signé et rangé dans le dossier.</p><div class="e-apercu"><p class="petit">⏳ Préparation de l'aperçu…</p></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="cor">← Corriger</button><button type="button" class="btn prim" data-a="sig">✍️ C'est bon, signer</button></div>`;
+      bx.querySelector('[data-a="cor"]').onclick = () => g0.fermer();
+      bx.querySelector('[data-a="sig"]').onclick = () => { g0.fermer(); const z = q(".e-sig"); if (z) z.scrollIntoView({ block: "center", behavior: "smooth" }); };
+      try { const pages = pagesEdl(donnees(false, { photos: await photos(), logo: await logoEdl() })), z = bx.querySelector(".e-apercu");
+        if (z) z.innerHTML = pages.map((c, i) => `<p class="petit dc-num">Page ${i + 1} / ${pages.length}</p><img src="${c.toDataURL("image/jpeg", .8)}" alt="Page ${i + 1} du document">`).join("");
+      } catch (e) { const z = bx.querySelector(".e-apercu"); if (z) z.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
     }
     async function valider() {
       lire();
