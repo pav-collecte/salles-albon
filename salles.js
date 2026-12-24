@@ -1649,6 +1649,7 @@
           const j = await api("reglages-dossier", { edl: Object.assign({ points: l, salles: sal, obligatoire: [...obl] }, tx), pieces: piecesListe() });
           if (Object.keys(sal).length && !j.edl.salles) return dessiner("Le serveur n'est pas encore à jour pour les listes par salle : réessayez un peu plus tard.", "err");
           if (!j.edl || !Array.isArray(j.edl.points)) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
+          if (obl.size && !(j.edl.obligatoire || []).length) { DATA.reglages = Object.assign({}, DATA.reglages, { edl: j.edl }); return dessiner("Liste enregistrée, mais « ⭐ Obligatoire » n'est pas encore pris en compte par le serveur : il doit être mis à jour.", "err"); }
           DATA.reglages = Object.assign({}, DATA.reglages, { edl: j.edl }); f.fermer(); toast("État des lieux enregistré."); if (apres) apres(); }
         catch (e) { dessiner(e.message, "err"); }
       };
