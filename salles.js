@@ -1857,7 +1857,7 @@
     if (/^(date|fait le|le|date du jour|date de signature|a .* le|fait a .* le)$/.test(n) || /signature/.test(n) && /date/.test(n)) return v.aujourdhui || "";
     if (salleOk && /salle|local/.test(n)) return v.salle || "";
     if (/association|organisme|societe|entreprise|structure|raison sociale/.test(n)) return v.demandeur || "";
-    if (/nom|prenom|soussigne|signataire|responsable|preneur|locataire|utilisateur|^m(r|me)?( ou m(me|r))?$|^monsieur|^madame/.test(n)) return v.contact || v.demandeur || "";
+    if (/nom|prenom|soussigne|signataire|responsable|preneur|locataire|utilisateur|represente|^par$|^m(r|me)?( ou m(me|r))?$|^monsieur|^madame/.test(n)) return v.contact || v.demandeur || "";
     if (/adresse|demeurant|domicile/.test(n)) return v.adresse || "";
     if (/tel|portable|mobile/.test(n)) return v.telephone || "";
     if (/mail|courriel/.test(n)) return v.email || "";
@@ -1995,14 +1995,20 @@
     let champs = Object.assign(Object.fromEntries(lbs.map(k => [k, valeurAuto(k, v)])), X.champs || {}), cases = Object.assign({}, X.cases), mode = X.mode || "ecran", sigU = null, sigC = null;
     /* 24/12 : vraies dates avec calendrier, au jour d'aujourd'hui. « Date (jour) / (mois) / (année) » deviennent un seul champ date qui remplit les trois. */
     const PART = /^(.*?)\s*\((jour|mois|ann[ée]e)\)\s*$/i, auj0 = iso(new Date());
-    const estDateSimple = k => { const n = nomCle(k); return /^(date|fait le|le|date du jour|date de signature|a .* le|fait a .* le)$/.test(n) || (/signature/.test(n) && /date/.test(n)); };
+    const estDateSign = k => { const n = nomCle(k); return /^(date|fait le|le|date du jour|date de signature|a .* le|fait a .* le)$/.test(n) || (/signature/.test(n) && /date/.test(n)); };
+    // toute date (état des lieux, remise des clés, location…) : calendrier, au jour de la location ; « Fait le », signature : aujourd'hui
+    const estDateSimple = k => !PART.test(k) && (estDateSign(k) || /\bdate\b/.test(nomCle(k)));
+    const estHeure = k => /\bheures?\b/.test(nomCle(k));
+    const jourLoc = v.dateIso || auj0;
     const dates = Object.assign({}, X.dates);
     const groupes = {}; lbs.forEach(k => { const m = k.match(PART); if (m) { const b = m[1].trim() || "Date", t = /^j/i.test(m[2]) ? "j" : /^m/i.test(m[2]) ? "m" : "a"; (groupes[b] = groupes[b] || {})[t] = k; } });
     Object.keys(groupes).forEach(b => { if (!dates["g:" + b]) dates["g:" + b] = auj0; });
-    lbs.filter(estDateSimple).forEach(k => { if (!dates[k]) dates[k] = auj0; });
+    lbs.filter(estDateSimple).forEach(k => { if (!dates[k]) dates[k] = estDateSign(k) ? auj0 : jourLoc; });
+    lbs.filter(estHeure).forEach(k => { if (!dates[k]) { const n = nomCle(k); dates[k] = /apres|sortie|fin|depart|restitution|retour|rendu/.test(n) ? (v.fin || "") : (v.debut || ""); } });
     const appliquerDates = () => {
       Object.entries(groupes).forEach(([b, g]) => { const d = dates["g:" + b]; if (!d) return; const [a, m, j] = d.split("-"); if (g.j) champs[g.j] = j; if (g.m) champs[g.m] = m; if (g.a) champs[g.a] = a; });
-      lbs.filter(estDateSimple).forEach(k => { if (dates[k]) champs[k] = fr(deIso(dates[k]), { day: "numeric", month: "long", year: "numeric" }); });
+      lbs.filter(estDateSimple).forEach(k => { if (dates[k]) champs[k] = fr(deIso(dates[k]), estDateSign(k) ? { day: "numeric", month: "long", year: "numeric" } : { weekday: "long", day: "numeric", month: "long", year: "numeric" }); });
+      lbs.filter(estHeure).forEach(k => { if (dates[k] !== undefined) champs[k] = dates[k]; });
     };
     appliquerDates();
     const dansGroupe = k => PART.test(k) && groupes[(k.match(PART)[1].trim() || "Date")];
@@ -2010,6 +2016,7 @@
       if (dansGroupe(k)) { const b = k.match(PART)[1].trim() || "Date", g = groupes[b]; if (g.j !== k && !(g.j === undefined && (g.m === k || (g.m === undefined && g.a === k)))) return "";
         return `<label class="champ"><span>${esc(b)}</span><input type="date" data-fd="g:${esc(b)}" value="${esc(dates["g:" + b] || "")}"></label>`; }
       if (estDateSimple(k)) return `<label class="champ"><span>${esc(k)}</span><input type="date" data-fd="${esc(k)}" value="${esc(dates[k] || "")}"></label>`;
+      if (estHeure(k)) return `<label class="champ"><span>${esc(k)}</span><input type="time" data-fd="${esc(k)}" value="${esc(dates[k] || "")}"></label>`;
       return `<label class="champ"><span>${esc(k)}</span><input type="text" data-fc="${esc(k)}" maxlength="200" value="${esc(champs[k] || "")}"></label>`; };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     const logo = await logoDataUrl(), cachet = await cachetMairie().catch(() => null);
@@ -3804,7 +3811,7 @@
               toast("Fiche de " + (f2.nom || "ce contact") + " complétée : " + Object.keys(patch).map(k => ({ adresse: "adresse", telephone: "téléphone", email: "e-mail" })[k]).join(", ") + "."); } catch {} };
           return remplirDocument({ st, pieceId: pc ? pc.id : "", envoyerPj, voirPj, majFiche, apres: () => { const y = box.scrollTop; dessiner(); box.scrollTop = y; }, sauver: async () => { majDos(); return await enregistrer(null, true); },
             vars: () => { const f2 = ficheChoisie(), sa = salle(st.salle), fa = factureDe(Object.assign({}, st, { demandeur: f2 ? f2.id : "" })), c = d().caution || {};
-              return { commune: nomCommune(), salle: sa.nom, date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }), debut: st.debut, fin: st.fin, objet: st.objet || "", demandeur: st.qui || "",
+              return { dateIso: jr, commune: nomCommune(), salle: sa.nom, date: fr(deIso(jr), { weekday: "long", day: "numeric", month: "long", year: "numeric" }), debut: st.debut, fin: st.fin, objet: st.objet || "", demandeur: st.qui || "",
                 contact: (f2 && f2.contact) || "", adresse: (f2 && f2.adresse) || "", telephone: (f2 && f2.telephone) || "", email: (f2 && f2.email) || "", tarif: fa > 0 ? euros(fa) : "gratuit", caution: num(c.montant) ? euros(c.montant) : "" }; } }, dc); }
         const bt = t.closest("[data-bord]"); if (bt) { lireF(); if (sansQui()) return;
           (async () => { const e = etatDossier(Object.assign({}, st, { dossier: "" }), st.dos), pages = pagesBordereau(await donneesBordereau(Object.assign({}, st, { date: (pre && pre.date) || st.date }), ficheChoisie(), e.pieces));
