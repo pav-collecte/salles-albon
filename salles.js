@@ -1915,7 +1915,7 @@
         + (adm ? `<p class="petit" style="margin:14px 0 4px"><b>💾 Sauvegardes de nuit</b> (Drive de la commune, 30 dernières)</p>`
           + (L ? (L.sauvegardes.length ? L.sauvegardes.map((x, i) => `<div class="sec-l"><span>${quand(x.le)}<small>${x.nb ? x.nb.reservations + " réservations · " + x.nb.demandeurs + " contacts" : ""}</small></span><button type="button" class="btn" data-rest="${i}">${conf === "r" + i ? "Confirmer la restauration" : "↩️ Restaurer"}</button></div>`).join("") : `<p class="petit">Aucune sauvegarde encore : la première se fait cette nuit (ou maintenant).</p>`) : `<p class="petit">⏳ Chargement…</p>`)
           + `<div class="e-mode"><button type="button" class="btn" data-a="sauver">💾 Sauvegarder maintenant</button></div>`
-          + `<p class="petit" style="margin:14px 0 4px"><b>🖨️ Secours papier</b> — chaque lundi, le planning des 4 semaines part en PDF à l'adresse d'alerte de la mairie (copie sur le Drive)</p>`
+          + `<p class="petit" style="margin:14px 0 4px"><b>🖨️ Secours papier</b> — chaque lundi, le planning des 6 prochains mois part en PDF à l'adresse d'alerte de la mairie (copie sur le Drive)</p>`
           + (L ? L.papiers.slice(0, 4).map((x, i) => `<div class="sec-l"><span>${quand(x.le)}</span><button type="button" class="btn" data-pap="${i}">📄 voir</button></div>`).join("") : "")
           + `<div class="e-mode"><button type="button" class="btn" data-a="papier">🖨️ Éditer et envoyer le planning maintenant</button></div>` : `<p class="petit">Sauvegardes et restauration : réservées au code administrateur.</p>`)
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg}</div><div class="actions"><button type="button" class="btn" data-a="x">Fermer</button></div>`;
