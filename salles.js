@@ -346,6 +346,7 @@
     try {
       const j = await api("lister", { du, au });
       DATA = { salles: j.salles || [], reservations: j.reservations || [], qui: j.qui || [], demandeurs: j.demandeurs || [], reglages: j.reglages || {}, demandes: j.demandes || [] }; TOUT_T = 0; majDemandes(); if (j.aVerifier) DATA.aVerifier = j.aVerifier; alerteDepots();
+      if (!window.__rappelBrouillon) { window.__rappelBrouillon = 1; setTimeout(() => { try { BROUILLON_DOC.lire().then(b => { if (b) toast("📄 « " + (b.doc.nom || "Document") + " » n'est pas encore enregistré : ⚙️ Paramètres → Documents → ↩️ Reprendre."); }); } catch {} }, 1500); }
       if (SESSION && SESSION.gestion) cachetMairie();
       HORS_LIGNE = false; marquerReseau(); await ATTENTE.appliquer();   // les enregistrements en attente restent visibles
       { const v = ((DATA.reglages || {}).defauts || {}).vue; if (!VUE_CHOISIE && v && v !== VUE) { VUE = v; setTimeout(() => charger(), 0); } }
@@ -1840,13 +1841,30 @@
     return "";
   }
   /* Éditeur d'un document : la page A4 telle qu'elle sera imprimée, modifiable au toucher, à côté de l'original photographié. */
-  function editeurDocument(doc0, photos, apres) {
+  /* Brouillon du document en cours (24/12) : le scan lu par Claude et les retouches sont gardés sur l'appareil (IndexedDB) tant que le
+     document n'est pas enregistré ; un rafraîchissement ne fait rien perdre et ne relance pas la lecture (pas d'appel à Claude). */
+  const BROUILLON_DOC = (() => {
+    const ouvrir = () => new Promise((ok, ko) => { const r = indexedDB.open("pav-salles", 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("attente", { keyPath: "id" }); r.result.createObjectStore("fichiers", { keyPath: "id" }); };
+      r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+    const cle = () => "brouillon-doc-" + (CODE || "").slice(-6);
+    const tx = async (mode, f) => { const d = await ouvrir(); return new Promise((ok, ko) => { const t = d.transaction("fichiers", mode); let res; const rq = f(t.objectStore("fichiers")); if (rq) rq.onsuccess = () => { res = rq.result; }; t.oncomplete = () => ok(res); t.onerror = () => ko(t.error); }); };
+    return {
+      garder: b => tx("readwrite", s => s.put(Object.assign({ id: cle(), t: Date.now() }, b))).catch(() => {}),
+      lire: async () => { try { const b = await tx("readonly", s => s.get(cle())); return b && Date.now() - b.t < 14 * 864e5 ? b : null; } catch { return null; } },
+      effacer: () => tx("readwrite", s => s.delete(cle())).catch(() => {}),
+    };
+  })();
+  function editeurDocument(doc0, photos, apres, repris) {
     const doc = { id: doc0.id || "", nom: doc0.nom || "", salles: (doc0.salles || []).slice(), signer: !!doc0.signer, obligatoire: !!doc0.obligatoire, pages: (doc0.pages || []).map(sainDoc) };
     if (!doc.pages.length) doc.pages.push("<p></p>");
     /* ✨ Deux versions (23/12) : la copie fidèle du papier et une version améliorée par Claude (fond inchangé). On passe de l'une à l'autre ;
        celle qui est affichée est enregistrée, la copie fidèle est gardée à côté. */
     const V = { fidele: (doc0.fidele || []).length ? doc0.fidele.map(sainDoc) : null, ameliore: (doc0.fidele || []).length ? doc.pages.slice() : null };
     let variante = V.fidele ? "ameliore" : "fidele", refonte = null, idee = "";   // refonte : { changements, alertes }
+    let modif = !doc.id;   // changé depuis le dernier enregistrement (un nouveau scan l'est d'office)
+    if (repris) { Object.assign(doc, repris.doc); V.fidele = repris.V.fidele; V.ameliore = repris.V.ameliore; variante = repris.variante; refonte = repris.refonte; idee = repris.idee || ""; modif = true; }
+    const brouillon = pages => { if (!modif) return; BROUILLON_DOC.garder({ doc: Object.assign({}, doc, pages ? { pages } : {}), V, variante, refonte, idee, photos: photos || [] }); };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
     let pg = 0, vue = "edit", plage = null;
     const lirePage = () => { const zi = q("#dc-idee"); if (zi) idee = zi.value.trim().slice(0, 600); const z = q(".doc-ed .doc-in"); if (z && vue === "edit") { z.querySelectorAll("[contenteditable]").forEach(e => e.removeAttribute("contenteditable")); doc.pages[pg] = sainDoc(z.innerHTML); }
@@ -1877,13 +1895,14 @@
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg || ""}</div>`
         + `<div class="actions">${doc.id ? `<button type="button" class="btn dang" data-a="suppr">🗑️ Supprimer</button>` : ""}<button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="ok">💾 Enregistrer</button></div>`;
       if (vue === "orig") { const w = q(".doc-cadre"); w.style.height = "auto"; } else echelle();
+      brouillon();
       const z = q(".doc-ed .doc-in");
       if (z) {
         // Modifiable au toucher (le défilement n'ouvre pas le clavier), zones et signatures gardées telles quelles
         z.querySelectorAll("[data-sig],[data-logo]").forEach(e => e.setAttribute("contenteditable", "false"));
         z.addEventListener("click", ev => { if (z.isContentEditable) return; z.contentEditable = "true"; z.focus(); const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null; if (r && z.contains(r.startContainer)) { const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(r); } });
         z.addEventListener("paste", ev => { ev.preventDefault(); document.execCommand("insertText", false, (ev.clipboardData || window.clipboardData).getData("text/plain")); });
-        z.addEventListener("input", () => echelle());
+        let tb = 0; z.addEventListener("input", () => { echelle(); modif = true; clearTimeout(tb); tb = setTimeout(() => { if (!z.isConnected) return; const ps = doc.pages.slice(); ps[pg] = sainDoc(z.innerHTML); brouillon(ps); }, 1200); });
         document.addEventListener("selectionchange", function suivre() { if (!z.isConnected) return document.removeEventListener("selectionchange", suivre); const s = getSelection(); if (s.rangeCount && z.contains(s.anchorNode)) plage = s.getRangeAt(0).cloneRange(); });
       }
       if (vue === "final") (async () => { try { const lg = await logoDataUrl(), w = q(".doc-cadre"), imgs = [];
@@ -1917,13 +1936,15 @@
         const sp = document.createElement("span"); sp.setAttribute("data-ch", lb); sp.textContent = "……………………"; sp.setAttribute("style", "background:#ffe27a;outline:1px solid #c99700"); insere(sp); };
       const bs = q('[data-a="sig"]'); if (bs) bs.onmousedown = ev => { ev.preventDefault(); const qui = confirm("Signature de l'utilisateur ? (Annuler = signature de la commune)") ? "utilisateur" : "commune";
         const sp = document.createElement("span"); sp.setAttribute("data-sig", qui); sp.setAttribute("contenteditable", "false"); sp.innerHTML = `<span style="display:block;height:100%;border:1.5px dashed #c99700;background:#fff8d6;font:12px Arial;color:#7a5b00;padding:4px">✍️ signature ${qui === "commune" ? "de la commune" : "de l'utilisateur"}</span>`; insere(sp); if (qui === "utilisateur") { doc.signer = true; const s = q("#dc-sig"); if (s) s.checked = true; } };
-      q('[data-a="x"]').onclick = () => { f.fermer(); if (apres) apres(); };
+      q('[data-a="x"]').onclick = ev => { const b = ev.currentTarget; lirePage();
+        if (modif && b.dataset.conf !== "1") { b.dataset.conf = "1"; b.textContent = "Fermer sans enregistrer ?"; b.classList.add("dang"); return; }
+        BROUILLON_DOC.effacer(); f.fermer(); if (apres) apres(); };
       const bsu = q('[data-a="suppr"]'); if (bsu) bsu.onclick = async () => { if (bsu.dataset.conf !== "1") { bsu.dataset.conf = "1"; bsu.textContent = "Confirmer la suppression"; return; }
-        try { await api("reglages-dossier", { document: { id: doc.id, retirer: true }, pieces: piecesListe() }); DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== doc.id) }); f.fermer(); toast("Document supprimé."); if (apres) apres(); } catch (e) { dessiner(esc(e.message), "err"); } };
+        try { await api("reglages-dossier", { document: { id: doc.id, retirer: true }, pieces: piecesListe() }); DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== doc.id) }); BROUILLON_DOC.effacer(); f.fermer(); toast("Document supprimé."); if (apres) apres(); } catch (e) { dessiner(esc(e.message), "err"); } };
       q('[data-a="ok"]').onclick = async () => { lirePage(); const b = q('[data-a="ok"]'); b.disabled = true;
         if (!doc.nom) { b.disabled = false; return dessiner("Donnez un nom au document.", "err"); }
         try { const j = await api("reglages-dossier", { document: Object.assign({}, doc, variante === "ameliore" && V.fidele ? { fidele: V.fidele } : {}), pieces: piecesListe() }); if (!j.document) throw new Error("Le serveur n'est pas encore à jour : réessayez un peu plus tard.");
-          doc.id = j.document.id; DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== j.document.id).concat(j.document) });
+          doc.id = j.document.id; modif = false; BROUILLON_DOC.effacer(); DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== j.document.id).concat(j.document) });
           dessiner("✅ Document enregistré" + (doc.salles.length ? " pour " + doc.salles.map(id => salle(id).nom).join(", ") : " pour toutes les salles") + ". Il apparaît dans le dossier de chaque réservation concernée.", "ok");
         } catch (e) { b.disabled = false; dessiner(esc(e.message), "err"); } };
     }
@@ -3223,6 +3244,7 @@
             + (docS ? documentsSalle(docS) : documentsCommune()).map(dc => `<div class="dc-li"><button type="button" class="par-l" data-docc="${esc(dc.id)}"><span><b>📄 ${esc(dc.nom)}</b><small>${esc((dc.salles || []).length ? dc.salles.map(id => salle(id).nom).join(", ") : "toutes les salles")} · ${dc.pages.length} page${dc.pages.length > 1 ? "s" : ""}${dc.obligatoire ? " · ⭐ obligatoire" : " · facultatif"}${dc.signer ? " · à signer" : ""}${(dc.fidele || []).length ? " · version améliorée" : ""}</small></span><i>›</i></button><button type="button" class="pj-x dc-sup" data-docx="${esc(dc.id)}" aria-label="Supprimer ${esc(dc.nom)}">🗑️</button></div>`).join("")
             // 23/12 : l'état des lieux est un document comme les autres (importé du papier, rangé par pièce), avec en plus photos et « tout en bon ».
             + `<button type="button" class="par-l" data-a="edl"><span><b>📋 État des lieux</b><small>${docS ? (propreEdl ? edlListe(docS).length + " points · rubriques de l'état des lieux importé" : "liste commune (" + edlListe().length + " points) · 📷 importez celui de la salle") : nedl + " points (liste commune)" + (Object.keys(ed.salles || {}).length ? " · propres à " + Object.keys(ed.salles).length + " salle" + (Object.keys(ed.salles).length > 1 ? "s" : "") : "")} · photos · ✓ tout en bon d'un geste</small></span><i>›</i></button>`
+            + `<div id="dc-repr"></div>`
             + `<button type="button" class="btn doc-plus" data-a="docplus">➕ Ajouter un document${docS ? " pour " + esc(nS) : ""} (photo ou PDF)</button>`
             + `<p class="petit" style="margin:12px 0 4px"><b>Outils</b></p>`
             + ligneBtn("tampon", "🔴 Tampon de la mairie", ((DATA.reglages || {}).tampon && (DATA.reglages.tampon || {}).chemin ? "réglé le " + frJour(DATA.reglages.tampon.le) + " · apposé d'un geste" : (CACHET_IMG ? "tampon provisoire · déposez le vôtre" : "aucun · déposez l'image du tampon")) + (representant() ? " · représentant : " + esc(representant()) : "") + " · commun à toutes les salles")
@@ -3250,6 +3272,9 @@
         if (b.dataset.conf !== "1") { box.querySelectorAll("[data-docx]").forEach(x => { x.dataset.conf = ""; x.textContent = "🗑️"; x.classList.remove("dang"); }); b.dataset.conf = "1"; b.textContent = "Supprimer ?"; b.classList.add("dang"); return; }
         b.disabled = true; try { await api("reglages-dossier", { document: { id: dc.id, retirer: true }, pieces: piecesListe() }); DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== dc.id) }); toast("« " + dc.nom + " » supprimé."); dessiner(); } catch (e) { b.disabled = false; toast(e.message); } });
       box.querySelectorAll("[data-docc]").forEach(b => b.onclick = () => { const dc = documentsCommune().find(x => x.id === b.dataset.docc); if (dc) editeurDocument(dc, [], () => dessiner()); });
+      BROUILLON_DOC.lire().then(b => { const z = box.querySelector("#dc-repr"); if (!b || !z) return;
+        z.innerHTML = `<button type="button" class="btn prim doc-plus" data-a="docrepr">↩️ Reprendre « ${esc(b.doc.nom || "document sans nom")} » — pas encore enregistré</button>`;
+        z.querySelector("button").onclick = () => editeurDocument(b.doc, b.photos || [], () => dessiner(), b); });
       const bdp = box.querySelector('[data-a="docplus"]'); if (bdp) bdp.onclick = () => nouveauDocument(docS, () => dessiner());
       box.querySelectorAll("[data-docs]").forEach(b => b.onclick = () => { lireP(); docS = b.dataset.docs; dessiner(); const s0 = box.querySelector(".doc-s"); if (s0) s0.scrollIntoView({ block: "nearest" }); });
       const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: () => reglagesEdl(docS), reglement: () => reglagesReglement(() => dessiner(), docS), convention: () => reglagesConvention(docS), courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
