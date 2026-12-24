@@ -1902,7 +1902,7 @@
   })();
   /* 🛡️ Secours : mode urgence, sauvegardes de nuit (restauration), planning papier du lundi. */
   async function fenetreSecours() {
-    const f = fenetre(""), box = f.querySelector(".fen"), adm = !!(SESSION && (SESSION.admin || SESSION.id === "admin"));
+    const f = fenetre(""), box = f.querySelector(".fen"), adm = !!(SESSION && (SESSION.admin || SESSION.id === "admin")), ges = adm || gestion();
     let L = null, msg = "", cl = "", conf = "";
     const quand = t => fr(new Date(t), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     const dessiner = () => {
@@ -1912,12 +1912,13 @@
         + (urg ? (adm ? `<button type="button" class="btn${conf === "lever" ? " dang" : ""}" data-a="lever">${conf === "lever" ? "Confirmer : lever le mode urgence" : "✅ Lever le mode urgence"}</button>` : "")
           : `<button type="button" class="btn dang" data-a="urg">${conf === "urg" ? "Confirmer : tout passer en lecture seule" : "🚨 Activer le mode urgence"}</button>`) + `</div>`
         + `<div class="explic"><b>📴 Copie sur ce téléphone</b><p class="petit">Le planning complet (réservations, contacts, cautions) est gardé sur cet appareil et s'affiche en consultation si le serveur ne répond plus. Effacé quand on se déconnecte.</p><p class="petit" id="sec-loc">…</p></div>`
-        + (adm ? `<p class="petit" style="margin:14px 0 4px"><b>💾 Sauvegardes de nuit</b> (Drive de la commune, 30 dernières)</p>`
-          + (L ? (L.sauvegardes.length ? L.sauvegardes.map((x, i) => `<div class="sec-l"><span>${quand(x.le)}<small>${x.nb ? x.nb.reservations + " réservations · " + x.nb.demandeurs + " contacts" : ""}</small></span><button type="button" class="btn" data-rest="${i}">${conf === "r" + i ? "Confirmer la restauration" : "↩️ Restaurer"}</button></div>`).join("") : `<p class="petit">Aucune sauvegarde encore : la première se fait cette nuit (ou maintenant).</p>`) : `<p class="petit">⏳ Chargement…</p>`)
+        + (ges ? `<p class="petit" style="margin:14px 0 4px"><b>💾 Sauvegardes de nuit</b> (Drive de la commune, 30 dernières)</p>`
+          + (L ? (L.sauvegardes.length ? L.sauvegardes.map((x, i) => `<div class="sec-l"><span>${quand(x.le)}<small>${x.nb ? x.nb.reservations + " réservations · " + x.nb.demandeurs + " contacts" : ""}</small></span>${adm ? `<button type="button" class="btn" data-rest="${i}">${conf === "r" + i ? "Confirmer la restauration" : "↩️ Restaurer"}</button>` : ""}</div>`).join("") : `<p class="petit">Aucune sauvegarde encore : la première se fait cette nuit (ou maintenant).</p>`) : `<p class="petit">⏳ Chargement…</p>`)
           + `<div class="e-mode"><button type="button" class="btn" data-a="sauver">💾 Sauvegarder maintenant</button></div>`
           + `<p class="petit" style="margin:14px 0 4px"><b>🖨️ Secours papier</b> — chaque lundi, le planning des 6 prochains mois part en PDF à l'adresse d'alerte de la mairie (copie sur le Drive)</p>`
           + (L ? L.papiers.slice(0, 4).map((x, i) => `<div class="sec-l"><span>${quand(x.le)}</span><button type="button" class="btn" data-pap="${i}">📄 voir</button></div>`).join("") : "")
-          + `<div class="e-mode"><button type="button" class="btn" data-a="papier">🖨️ Éditer et envoyer le planning maintenant</button></div>` : `<p class="petit">Sauvegardes et restauration : réservées au code administrateur.</p>`)
+          + `<div class="e-mode"><button type="button" class="btn" data-a="papier">🖨️ Éditer et envoyer le planning maintenant</button></div>`
+          + (adm ? "" : `<p class="petit">↩️ Restaurer une sauvegarde : réservé au code administrateur.</p>`) : "")
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg}</div><div class="actions"><button type="button" class="btn" data-a="x">Fermer</button></div>`;
       const qa = s => box.querySelector(s);
       qa('[data-a="x"]').onclick = f.fermer;
@@ -1944,7 +1945,7 @@
         } catch (e) { conf = ""; msg = esc(e.message); cl = "err"; dessiner(); } });
     };
     dessiner();
-    if (adm) try { L = await api("secours-liste", {}); if (typeof L.urgence === "boolean") DATA.urgence = L.urgence; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner();
+    if (ges) try { L = await api("secours-liste", {}); if (typeof L.urgence === "boolean") DATA.urgence = L.urgence; } catch (e) { msg = esc(e.message); cl = "err"; } dessiner();
   }
   const BROUILLON_DOC = (() => {
     const ouvrir = () => new Promise((ok, ko) => { const r = indexedDB.open("pav-salles", 1);
