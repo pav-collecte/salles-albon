@@ -162,6 +162,7 @@
       "L'appli refuse les doubles réservations : si la salle est déjà prise, elle te dit par qui et à quelle heure.",
       "Nouveau : les habitants et associations peuvent demander une salle en ligne. ⚙️ Paramètres → « Demandes en ligne » : ouvre la page, copie son lien pour le site de la commune.",
       "Une demande en ligne arrive ? Un bandeau orange « 📨 Demande de réservation en ligne à traiter » s'affiche en haut : touche « Voir et répondre », accepte (option ou confirmée) ou refuse, le demandeur reçoit l'e-mail tout seul.",
+      "Dossier : chaque document fait (convention, règlement, documents importés, états des lieux, bordereau) a « 🗑️ supprimer », même signé ou envoyé, pour le refaire.",
       "Version améliorée d'un document : écrivez une idée dans « 💡 » (ex. tarifs en tableau, tout sur une page) pour orienter Claude, sans changer le fond.",
       "Plus de documents imposés : chaque salle a ses propres documents, importés depuis le papier (⚙️ Paramètres → Documents → ➕). Coche « ⭐ Obligatoire » pour ceux sans lesquels le dossier n'est pas complet.",
       "Ajouter un document de la commune : ⚙️ Paramètres → Documents → choisis la salle → « ➕ Ajouter un document ». Photo ou PDF : il est reproduit à l'identique, se corrige sur la page, puis se remplit et se signe depuis le dossier.",
