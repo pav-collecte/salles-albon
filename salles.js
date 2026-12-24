@@ -116,7 +116,10 @@
     // 23/12 : documents importés obligatoires pas encore faits (hors ceux portés par une pièce du même nom, déjà comptée)
     const docsObl = (typeof documentsSalle === "function" ? documentsSalle(r.salle) : []).filter(dc => dc.obligatoire && !((dos.docs || {})[dc.id] || {}).fait && !pieces.some(p => memeNom(dc.nom, p.nom)))
       .map(dc => ({ id: "doc:" + dc.id, nom: dc.nom, doc: true, ok: false, du: r.date, delai: 0, recu: "", pj: "", depose: "", retard: false }));
-    const manque = pieces.filter(p => !p.ok).concat(docsObl);
+    const aujE = iso(new Date()), edlE = dos.edl || {};
+    const edlObl = (typeof edlObligatoire === "function" && edlObligatoire(r.salle)) ? ["entree", "sortie"].filter(sn => !(edlE[sn] || {}).fait && (sn === "entree" ? r.date <= aujE : r.date < aujE))
+      .map(sn => ({ id: "edl:" + sn, nom: sn === "entree" ? "État des lieux d'entrée" : "État des lieux de sortie", edl: true, ok: false, du: r.date, delai: 0, recu: "", pj: "", depose: "", retard: false })) : [];
+    const manque = pieces.filter(p => !p.ok).concat(docsObl, edlObl);
     const autres = (Array.isArray(dos.deposes) ? dos.deposes : []).filter(x => !x.vu);   // « Autre document » déposé avec le lien, pas encore vu
     // Convention renvoyée signée par le lien de dépôt, pas encore validée (quand la convention n'est pas une pièce demandée)
     const cvd = dos.conv && dos.conv.depose && !dos.conv.fait && !pieces.some(p => p.depose && p.pj === dos.conv.depose.pj) ? dos.conv.depose : null;
@@ -990,6 +993,8 @@
   };
   // Réglage de la commune (ancienne forme : simple liste de points), sinon la liste de départ.
   // Liste propre à la salle si elle existe (21/12 : états des lieux papier par salle, rangés par pièce), sinon celle de la commune.
+  // 24/12 : état des lieux obligatoire par salle (« * » = toutes les salles).
+  function edlObligatoire(sid) { const o = ((DATA.reglages || {}).edl || {}).obligatoire; return Array.isArray(o) && (o.includes("*") || o.includes(sid)); }
   function edlConf(salleId) {
     const e = (DATA.reglages || {}).edl, o = Array.isArray(e) ? { points: e } : (e && typeof e === "object" ? e : {});
     const ps = salleId && o.salles && o.salles[salleId] && Array.isArray(o.salles[salleId].points) && o.salles[salleId].points.some(p => !p.rub) ? o.salles[salleId].points : null;
@@ -1521,13 +1526,15 @@
       catch (e) { m.className = "msg err"; m.textContent = e.message; }
     };
   }
-  async function reglagesEdl(sid0) {
+  async function reglagesEdl(sid0, apres) {
     const c0 = edlConf(), Mo = await import("./modeles-salles.js");
     let l = c0.points.map(p => Object.assign({}, p)), tx = { intro: c0.intro, mention: c0.mention, mention_sortie: c0.mention_sortie, logo: c0.logo };
     // Listes propres à une salle (21/12) : écrites en texte, une ligne par point, « ## » pour une pièce, « | nombre | défaut connu ».
     let cible = sid0 || "commune"; const txs = {}; Object.keys(c0.salles || {}).forEach(k => { if (DATA.salles.some(x => x.id === k)) txs[k] = Mo.pointsVersTexte((c0.salles[k] || {}).points); });
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x); box.classList.add("large");
+    const obl = new Set((((DATA.reglages || {}).edl || {}).obligatoire) || []);
     const lireR = () => {
+      const ob = q("#r-obl"); if (ob) { const k = cible === "commune" ? "*" : cible; if (ob.checked) obl.add(k); else obl.delete(k); }
       const tt = q("#r-txt"); if (tt && cible !== "commune") txs[cible] = tt.value;
       box.querySelectorAll("[data-pn]").forEach(e => { l[+e.dataset.pn].nom = e.value.trim(); });
       box.querySelectorAll("[data-pc]").forEach(e => { l[+e.dataset.pc].compte = e.checked; });
@@ -1600,6 +1607,7 @@
       box.innerHTML = `<h2>📋 État des lieux${nS ? " · " + esc(nS) : " · liste commune"}</h2>`
         + `<p class="sous">${cible === "commune" ? "Liste utilisée par les salles qui n'ont pas leur propre état des lieux : " + nP + " points." : nP ? "<b>" + nP + " points" + (nR ? " rangés en " + nR + " pièce" + (nR > 1 ? "s" : "") : "") + "</b>. Le jour de la location, tout est « Bon » d'office : on n'ouvre une pièce que pour signaler un problème ou ajouter une photo." : "Pas encore d'état des lieux pour cette salle : la liste commune (" + edlListe().length + " points) est utilisée. Importez le vôtre depuis le papier."}</p>`
         + `<div class="e-mode edl-prin">${nP || cible === "commune" ? `<button type="button" class="btn prim" data-a="visuel">✍️ Voir et modifier le document</button>` : ""}${cible !== "commune" ? `<button type="button" class="btn${nP ? "" : " prim"}" data-a="lire">📷 ${nP ? "Réimporter depuis le papier" : "Importer l'état des lieux papier"}</button>` : ""}</div>`
+        + `<label class="coche edl-obl"><input type="checkbox" id="r-obl"${obl.has(cible === "commune" ? "*" : cible) ? " checked" : ""}><span>⭐ Obligatoire${cible === "commune" ? " pour toutes les salles" : ""} : le dossier reste incomplet tant qu'il n'est pas fait (une fois le jour de la location arrivé)</span></label>`
         + `<details class="dc-anciens edl-opt"><summary class="petit">Autres options : ${cible === "commune" ? "points un par un" : "partir d'un modèle, texte brut"}, autre salle, textes du document, logo</summary>`
         + (sid0 ? "" : `<div class="champ"><span>Liste de</span><div class="rg-t"><button type="button" class="chip-t${cible === "commune" ? " on" : ""}" data-cib="commune">Liste commune</button>${DATA.salles.map(x => `<button type="button" class="chip-t${cible === x.id ? " on" : ""}" data-cib="${esc(x.id)}">${esc(x.nom)}${nb(x.id) ? " · " + nb(x.id) : ""}</button>`).join("")}</div></div>`)
         + (cible !== "commune" ? `<div class="e-mode"><select id="r-mod"><option value="">📋 Partir d'un modèle…</option>${Mo.EDL_MODELES.map(m => `<option value="${m.id}">${esc(m.nom)}</option>`).join("")}</select>${txs[cible] ? `<button type="button" class="btn" data-a="vider">Revenir à la liste commune pour cette salle</button>` : ""}</div>`
@@ -1638,10 +1646,10 @@
         lireR(); l = l.filter(p => p.nom); if (!l.length) return dessiner("Gardez au moins un point.", "err");
         const sal = {}; Object.keys(txs).forEach(k => { const ps = Mo.texteVersPoints(txs[k]); if (ps.some(p => !p.rub)) sal[k] = { points: ps }; });
         try {   // la liste des pièces est renvoyée telle quelle : un serveur pas encore à jour la réécrit sans rien perdre
-          const j = await api("reglages-dossier", { edl: Object.assign({ points: l, salles: sal }, tx), pieces: piecesListe() });
+          const j = await api("reglages-dossier", { edl: Object.assign({ points: l, salles: sal, obligatoire: [...obl] }, tx), pieces: piecesListe() });
           if (Object.keys(sal).length && !j.edl.salles) return dessiner("Le serveur n'est pas encore à jour pour les listes par salle : réessayez un peu plus tard.", "err");
           if (!j.edl || !Array.isArray(j.edl.points)) return dessiner("Le serveur n'est pas encore à jour : réessayez un peu plus tard.", "err");
-          DATA.reglages = Object.assign({}, DATA.reglages, { edl: j.edl }); f.fermer(); toast("État des lieux de la commune enregistré."); }
+          DATA.reglages = Object.assign({}, DATA.reglages, { edl: j.edl }); f.fermer(); toast("État des lieux enregistré."); if (apres) apres(); }
         catch (e) { dessiner(e.message, "err"); }
       };
     }
@@ -3247,9 +3255,9 @@
             + `<p class="petit" style="margin:4px 0 6px">${docS ? "Documents de <b>" + esc(nS) + "</b> : ceux que vous avez importés pour cette salle (ou pour toutes les salles)." : "Choisissez une salle pour voir ses documents ; « Toutes les salles » montre tout."}</p>`
             // 23/12 : plus de documents « typés » — chaque salle a les documents importés depuis le papier ; seul compte « obligatoire ».
             // 23/12 : documents de la commune reproduits à l'identique depuis le papier
-            + (docS ? documentsSalle(docS) : documentsCommune()).map(dc => `<div class="dc-li"><button type="button" class="par-l" data-docc="${esc(dc.id)}"><span><b>📄 ${esc(dc.nom)}</b><small>${esc((dc.salles || []).length ? dc.salles.map(id => salle(id).nom).join(", ") : "toutes les salles")} · ${dc.pages.length} page${dc.pages.length > 1 ? "s" : ""}${dc.obligatoire ? " · ⭐ obligatoire" : " · facultatif"}${dc.signer ? " · à signer" : ""}${(dc.fidele || []).length ? " · version améliorée" : ""}</small></span><i>›</i></button><button type="button" class="pj-x dc-sup" data-docx="${esc(dc.id)}" aria-label="Supprimer ${esc(dc.nom)}">🗑️</button></div>`).join("")
+            + (docS ? documentsSalle(docS) : documentsCommune()).map(dc => `<div class="dc-li"><button type="button" class="par-l" data-docc="${esc(dc.id)}"><span><b>📄 ${esc(dc.nom)}</b><small>${esc((dc.salles || []).length ? dc.salles.map(id => salle(id).nom).join(", ") : "toutes les salles")} · ${dc.pages.length} page${dc.pages.length > 1 ? "s" : ""}${dc.obligatoire ? " · ⭐ obligatoire" : " · facultatif"}${dc.signer ? " · à signer" : ""}${(dc.fidele || []).length ? " · version améliorée" : ""}</small></span><i>›</i></button><button type="button" class="lien dc-sup" data-docx="${esc(dc.id)}" aria-label="Supprimer ${esc(dc.nom)}">🗑️ supprimer</button></div>`).join("")
             // 23/12 : l'état des lieux est un document comme les autres (importé du papier, rangé par pièce), avec en plus photos et « tout en bon ».
-            + `<button type="button" class="par-l" data-p="edl"><span><b>📋 État des lieux</b><small>${docS ? (propreEdl ? edlListe(docS).length + " points · rubriques de l'état des lieux importé" : "liste commune (" + edlListe().length + " points) · 📷 importez celui de la salle") : nedl + " points (liste commune)" + (Object.keys(ed.salles || {}).length ? " · propres à " + Object.keys(ed.salles).length + " salle" + (Object.keys(ed.salles).length > 1 ? "s" : "") : "")} · photos · ✓ tout en bon d'un geste</small></span><i>›</i></button>`
+            + `<button type="button" class="par-l" data-p="edl"><span><b>📋 État des lieux</b><small>${docS ? (propreEdl ? edlListe(docS).length + " points · rubriques de l'état des lieux importé" : "liste commune (" + edlListe().length + " points) · 📷 importez celui de la salle") : nedl + " points (liste commune)" + (Object.keys(ed.salles || {}).length ? " · propres à " + Object.keys(ed.salles).length + " salle" + (Object.keys(ed.salles).length > 1 ? "s" : "") : "")}${docS ? (edlObligatoire(docS) ? " · ⭐ obligatoire" : " · facultatif") : ""} · photos · ✓ tout en bon d'un geste</small></span><i>›</i></button>`
             + `<div id="dc-repr"></div>`
             + `<button type="button" class="btn doc-plus" data-a="docplus">➕ Ajouter un document${docS ? " pour " + esc(nS) : ""} (photo ou PDF)</button>`
             + `<p class="petit" style="margin:12px 0 4px"><b>Outils</b></p>`
@@ -3275,7 +3283,7 @@
       box.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { MODE = b.dataset.mode; ecrire("salles-mode", MODE); box.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); rendre(); });
       box.querySelectorAll("[data-salle]").forEach(b => b.onclick = () => { lireP(); ficheSalle(DATA.salles.find(x => x.id === b.dataset.salle) || null, () => dessiner()); });
       box.querySelectorAll("[data-docx]").forEach(b => b.onclick = async () => { const dc = documentsCommune().find(x => x.id === b.dataset.docx); if (!dc) return;
-        if (b.dataset.conf !== "1") { box.querySelectorAll("[data-docx]").forEach(x => { x.dataset.conf = ""; x.textContent = "🗑️"; x.classList.remove("dang"); }); b.dataset.conf = "1"; b.textContent = "Supprimer ?"; b.classList.add("dang"); return; }
+        if (b.dataset.conf !== "1") { box.querySelectorAll("[data-docx]").forEach(x => { x.dataset.conf = ""; x.textContent = "🗑️ supprimer"; x.classList.remove("dang"); }); b.dataset.conf = "1"; b.textContent = "Confirmer la suppression de « " + dc.nom + " » ?"; b.classList.add("dang"); return; }
         b.disabled = true; try { await api("reglages-dossier", { document: { id: dc.id, retirer: true }, pieces: piecesListe() }); DATA.reglages = Object.assign({}, DATA.reglages, { documents: documentsCommune().filter(x => x.id !== dc.id) }); toast("« " + dc.nom + " » supprimé."); dessiner(); } catch (e) { b.disabled = false; toast(e.message); } });
       box.querySelectorAll("[data-docc]").forEach(b => b.onclick = () => { const dc = documentsCommune().find(x => x.id === b.dataset.docc); if (dc) editeurDocument(dc, [], () => dessiner()); });
       BROUILLON_DOC.lire().then(b => { const z = box.querySelector("#dc-repr"); if (!b || !z) return;
@@ -3283,7 +3291,7 @@
         z.querySelector("button").onclick = () => editeurDocument(b.doc, b.photos || [], () => dessiner(), b); });
       const bdp = box.querySelector('[data-a="docplus"]'); if (bdp) bdp.onclick = () => nouveauDocument(docS, () => dessiner());
       box.querySelectorAll("[data-docs]").forEach(b => b.onclick = () => { lireP(); docS = b.dataset.docs; dessiner(); const s0 = box.querySelector(".doc-s"); if (s0) s0.scrollIntoView({ block: "nearest" }); });
-      const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: () => reglagesEdl(docS), reglement: () => reglagesReglement(() => dessiner(), docS), convention: () => reglagesConvention(docS), courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
+      const ouvrir = { tampon: () => reglagesTampon(() => dessiner()), pieces: reglagesDossier, edl: () => reglagesEdl(docS, () => dessiner()), reglement: () => reglagesReglement(() => dessiner(), docS), convention: () => reglagesConvention(docS), courriel: reglagesCourriel, demandes: () => { f.fermer(); reglagesDemandes(); }, menage: () => { f.fermer(); ouvrirMenage(); } };
       box.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { lireP(); ouvrir[b.dataset.p](); });
       q('[data-a="x"]').onclick = f.fermer;
       const bpa = q('[data-a="partager"]'); if (bpa) bpa.onclick = async () => {
@@ -3705,7 +3713,7 @@
         // États des lieux : au même niveau que les autres documents (case cochée dès qu'il est fait).
         + ["entree", "sortie"].map(sn => { const x = (d.edl || {})[sn] || {}, doc = x.pj && st.pj.find(y => y.id === x.pj), jr = (pre && pre.date) || st.date, le = sn === "entree" ? jr : (jr ? iso(ajJ(deIso(jr), 1)) : "");
             return `<div class="dp"><label><input type="checkbox" disabled${x.fait ? " checked" : ""}> <b>${SENS_EDL[sn]}</b></label>`
-              + `<span class="petit dp-info">${x.fait ? "fait le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : " (signé)") : (Object.keys(x.items || {}).length ? "commencé · " : "") + (le ? "le " + esc(fr(deIso(le), { day: "numeric", month: "short" })) : "")}</span>`
+              + `<span class="petit dp-info">${edlObligatoire(st.salle) && !x.fait ? `<span class="ko">⭐ obligatoire</span> · ` : ""}${x.fait ? "fait le " + esc(fr(deIso(x.fait), { day: "numeric", month: "short" })) + (x.mode === "papier" ? " (papier)" : " (signé)") : (Object.keys(x.items || {}).length ? "commencé · " : "") + (le ? "le " + esc(fr(deIso(le), { day: "numeric", month: "short" })) : "")}</span>`
               + `<span class="dp-act">${x.envoi ? "" : `<button type="button" class="dp-doc" data-edl="${sn}">📝 ${x.fait ? "refaire" : "faire"}</button>`}`
               + (doc ? `<button type="button" class="dp-doc" data-dpv="${esc(doc.id)}">📄 voir</button><button type="button" class="dp-doc" data-dsend="${esc(doc.id)}" data-sn="${sn}" aria-label="Envoyer par e-mail">✉️</button>` : "") + `</span>` + `<span class="pj-x" aria-hidden="true" style="visibility:hidden">✕</span>`
               + (x.envoi ? `<small class="petit dp-env">🔒 envoyé à ${esc(x.envoi.a)} le ${esc(fr(deIso(x.envoi.le), { day: "numeric", month: "short" }))} : verrouillé</small>` : "") + `</div>`; }).join("")
