@@ -157,7 +157,7 @@
       "Touche une case vide du planning pour réserver directement cette salle à cette heure.",
       "Une association vient chaque semaine ? Choisis « Chaque semaine » ou « Toutes les deux semaines » : une seule réservation pour toute la saison.",
       "Une séance annulée dans une série (vacances, Téléthon) ? Ouvre-la et touche « Retirer le … » : le reste de la série est gardé.",
-      "Date posée mais dossier pas encore rendu ? Coche « Option » : la salle est bloquée, la réservation apparaît en pointillés.",
+      "Date posée mais dossier pas encore rendu ? Choisis l'étape « Pré-réservée » : la salle est bloquée, la réservation apparaît en pointillés.",
       "Trop de colonnes ? Touche le nom d'une salle en haut du planning pour la masquer.",
       "L'appli refuse les doubles réservations : si la salle est déjà prise, elle te dit par qui et à quelle heure.",
       "Nouveau : les habitants et associations peuvent demander une salle en ligne. ⚙️ Paramètres → « Demandes en ligne » : ouvre la page, copie son lien pour le site de la commune.",

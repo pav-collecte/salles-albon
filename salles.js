@@ -49,7 +49,7 @@
     return Math.round((deIso(j) - deIso(r.date)) / 864e5) % (r.repetition === "bihebdo" ? 14 : 7) === 0;
   }
   /* ── Dossier de réservation : statut, fiche du demandeur, valorisation ── */
-  const STATUTS = [["demande", "📨 Demande"], ["option", "⏳ Option"], ["confirmee", "✅ Confirmée"], ["cles_remises", "🔑 Clés remises"], ["terminee", "🏁 Terminée (clés rendues)"], ["soldee", "💶 Soldée"], ["annulee", "✖ Annulée"]];
+  const STATUTS = [["demande", "📨 Demande"], ["option", "⏳ Pré-réservée"], ["confirmee", "✅ Confirmée"], ["cles_remises", "🔑 Clés remises"], ["terminee", "🏁 Terminée (clés rendues)"], ["soldee", "💶 Soldée"], ["annulee", "✖ Annulée"]];
   const TYPES = [["association", "Association"], ["particulier", "Particulier"], ["entreprise", "Entreprise"], ["ecole", "École"], ["service", "Service municipal"], ["autre", "Autre"]];
   const GRATUITS = ["association", "ecole", "service"];   // facturé 0 € par défaut : la valeur devient un avantage accordé
   const lib = (l, k) => (l.find(x => x[0] === k) || [k, k])[1];
@@ -397,7 +397,7 @@
   const trombone = r => alerteDossier(r) + depInd(r) + edlInd(r) + (pjListe(r).length ? ` <span class="pj-ind" title="${pjListe(r).length} pièce${pjListe(r).length > 1 ? "s" : ""} jointe${pjListe(r).length > 1 ? "s" : ""}">📎</span>` : "");
   const detail = r => [r.objet, r.repetition !== "aucune" ? (r.repetition === "bihebdo" ? "↻ toutes les 2 semaines" : "↻ chaque semaine") : "", provisoire(r) ? lib(STATUTS, statutDe(r)).replace(/^\S+ /, "").toLowerCase() : ""].filter(Boolean).map(esc).join(" · ");
   // Option ou demande (pas encore confirmée) : pointillés et « ? » partout sur le planning, pour voir que le créneau est déjà pris.
-  const qOpt = r => provisoire(r) ? `<i class="q-opt" title="${statutDe(r) === "demande" ? "Demande" : "Option"} : pas encore confirmée">?</i>` : "";
+  const qOpt = r => provisoire(r) ? `<i class="q-opt" title="${statutDe(r) === "demande" ? "Demande" : "Pré-réservée"} : pas encore confirmée">?</i>` : "";
   function bandeau(r, s, d, avecSalle) {
     return `<button type="button" class="jbande${provisoire(r) ? " opt" : ""}" data-r="${esc(r.id)}" data-d="${d}" style="background-color:${couleur(s)}" title="Journée entière">`
       + `<b>${qOpt(r)}${esc(r.qui)}${trombone(r)}</b>${avecSalle ? `<span>${esc(s.nom)}</span>` : ""}</button>`;
@@ -3181,7 +3181,7 @@
   function compteRendu(x) {
     const s = salle(x.r.salle), quand = esc(maj(frLong(x.r.date))) + ", " + esc(x.r.debut) + "–" + esc(x.r.fin === "24:00" ? "minuit" : x.r.fin);
     const fait = [];
-    if (x.accepter) fait.push(x.statut === "confirmee" ? "La réservation est <b>confirmée</b> dans le planning." : "La réservation est <b>en option</b> dans le planning : le dossier reste à compléter.");
+    if (x.accepter) fait.push(x.statut === "confirmee" ? "La réservation est <b>confirmée</b> dans le planning." : "La réservation est <b>pré-réservée</b> dans le planning : le dossier reste à compléter.");
     else fait.push("La demande est <b>annulée</b> : le créneau est libéré dans le planning." + (x.mot ? " Motif noté sur la réservation." : ""));
     fait.push(x.prevenu ? `E-mail ${x.accepter ? "d'acceptation" : "de refus"} envoyé à <b>${esc(x.prevenu)}</b>${x.mot ? ", avec votre " + (x.accepter ? "message" : "motif") : ""}.` : "Aucun e-mail envoyé.");
     if (x.depot) fait.push("Liste des pièces et <b>lien de dépôt</b> joints à l'e-mail : les documents arriveront dans le dossier, « à vérifier ».");
@@ -3231,7 +3231,7 @@
     const v = { nom: d.nom || r.qui, salle: s.nom, date: frLong(r.date), debut: r.debut, fin: r.fin, motif: r.objet || "", commune: nomCommune() };
     const f = fenetre(""), box = f.querySelector(".fen"), q = x => box.querySelector(x);
     box.innerHTML = `<h2>${accepter ? "✅ Accepter" : "✖ Refuser"} la demande</h2><p class="sous">${esc(r.qui)} · ${esc(s.nom)} · ${esc(frLong(r.date))}, ${esc(r.debut)}–${esc(r.fin)}</p>`
-      + (accepter ? `<label class="champ"><span>Étape de la réservation</span><select id="d-st"><option value="option">⏳ Option (dossier à compléter)</option><option value="confirmee">✅ Confirmée</option></select></label>` : "")
+      + (accepter ? `<label class="champ"><span>Étape de la réservation</span><select id="d-st"><option value="option">⏳ Pré-réservée (salle bloquée, dossier à compléter)</option><option value="confirmee">✅ Confirmée</option></select></label>` : "")
       + `<label class="champ"><span>${accepter ? "Message au demandeur (facultatif : horaires des clés, pièces à fournir…)" : "Motif du refus (envoyé au demandeur)"}</span><textarea id="d-mot" rows="3" maxlength="2000" placeholder="${accepter ? "Ex. : les clés sont à retirer en mairie la veille." : "Ex. : la salle est déjà prêtée ce jour-là pour une manifestation communale."}"></textarea></label>`
       + `<h3 class="sec">Prévenir le demandeur</h3>`
       + (d.telephone ? `<div class="dem-tel"><a class="btn" style="text-decoration:none" href="tel:${esc(d.telephone.replace(/[^0-9+]/g, ""))}" title="Appeler ${esc(d.nom || r.qui)} depuis ce téléphone (ou avec l'application téléphone de l'ordinateur)">📞 Appeler ${esc(d.telephone)}</a>`
@@ -3556,7 +3556,7 @@
     if (r && !gestion()) {
       const s = salle(r.salle), f = fenetre(`<h2>${esc(r.qui)}</h2><p class="sous">${pic(s)} ${esc(s.nom)}</p>`
         + `<p>${esc(maj(fr(deIso(pre.date || r.date), { weekday: "long", day: "numeric", month: "long" })))}, ${esc(r.debut)}–${esc(r.fin)}${r.repetition !== "aucune" ? `<br><small>${r.repetition === "bihebdo" ? "Toutes les deux semaines" : "Chaque semaine"}${r.repetition_fin ? " jusqu'au " + esc(fr(deIso(r.repetition_fin), { day: "numeric", month: "long", year: "numeric" })) : ""}</small>` : ""}</p>`
-        + (r.objet ? `<p>${esc(r.objet)}</p>` : "") + (provisoire(r) ? `<p class="sous">${statutDe(r) === "demande" ? "Demande en attente de réponse." : "Option : date posée, dossier non confirmé."}</p>` : "")
+        + (r.objet ? `<p>${esc(r.objet)}</p>` : "") + (provisoire(r) ? `<p class="sous">${statutDe(r) === "demande" ? "Demande en attente de réponse." : "Pré-réservée : date posée, dossier non confirmé."}</p>` : "")
         + `<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`);
       f.querySelector("[data-x]").onclick = f.fermer; return;
     }
@@ -3807,7 +3807,8 @@
         : cv.brouillon && !cv.fait ? `<small class="petit dp-env">💾 préparée le ${esc(fr(deIso(cv.brouillon), { day: "numeric", month: "short" }))}, à signer</small>` : "";
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
         + `<div class="etape-l"><span>Étape <b>${st.statut === "annulee" ? "✖ Annulée" : (ix + 1) + "/" + ETAPES.length + " · " + esc(lib(STATUTS, st.statut).replace(/ \(.*\)$/, ""))}</b></span><button type="button" class="lien" data-a="etchg" aria-expanded="${ETAPE_OUV ? "true" : "false"}">${ETAPE_OUV ? "fermer" : "changer"}</button></div>`
-        + (ETAPE_OUV ? `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}<button type="button" class="et${st.statut === "annulee" ? " cour" : ""}" data-et="annulee" title="Annuler la réservation"><i>✖</i><span>Annulée</span></button></div>` : "")
+        + (ETAPE_OUV ? `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}<button type="button" class="et${st.statut === "annulee" ? " cour" : ""}" data-et="annulee" title="Annuler la réservation"><i>✖</i><span>Annulée</span></button></div>`
+          + `<ul class="petit etape-aide"><li><b>Demande</b> : reçue, pas encore traitée</li><li><b>Pré-réservée</b> : salle bloquée, en attente de confirmation ou des pièces</li><li><b>Confirmée</b> : réservation acceptée</li><li><b>Clés remises</b> : la location a commencé</li><li><b>Terminée</b> : clés rendues</li><li><b>Soldée</b> : tout est payé, caution réglée</li><li><b>Annulée</b> : la salle est libérée</li></ul>` : "")
         + `<div class="dos-t">À faire</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))}, à vérifier</span>` : p.parFiche ? `<span class="petit dp-info">valable (contact)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
