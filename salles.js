@@ -711,26 +711,42 @@
         + `<div class="champ"><span>Documents de ${esc(salle(DS_SALLE).nom)}</span>${ds.length ? `<div class="v-docs">${ds.map(d => `<label><input type="checkbox" data-dvd="${esc(d.id)}"${coches.has(d.id) ? " checked" : ""}> <b>${esc(d.nom)}</b> <small class="petit">${d.pages.length} page${d.pages.length > 1 ? "s" : ""}${d.obligatoire ? " · ⭐ obligatoire" : ""}</small></label>`).join("")}</div>` : `<p class="petit">Aucun document importé pour cette salle : ⚙️ Paramètres → Documents → ➕.</p>`}</div>`
         + `<label class="coche"><input type="checkbox" id="dv-tp"${tamp && CACHET_IMG ? " checked" : ""}${CACHET_IMG ? "" : " disabled"}><span>🔴 Tampon de la mairie apposé${CACHET_IMG ? "" : " (aucun tampon réglé : ⚙️ Paramètres → Tampon)"}</span></label>`
         + `<div class="msg${cl ? " " + cl : ""}" aria-live="polite">${msg}</div>`
-        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn" data-a="part">📤 Envoyer / partager</button><button type="button" class="btn prim" data-a="imp">🖨️ Imprimer</button></div>`;
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="prev">👁 Aperçu</button><button type="button" class="btn" data-a="part">📤 Envoyer / partager</button><button type="button" class="btn" data-a="imp">🖨️ Imprimer</button></div>`;
       q('[data-a="x"]').onclick = f.fermer;
       box.querySelectorAll("[data-dss]").forEach(b => b.onclick = () => { lireV(); DS_SALLE = b.dataset.dss; coches = null; msg = ""; dessiner(); });
       q("#dv-n").addEventListener("change", () => { lireV(); dessiner(); });
       q("#dv-n").addEventListener("input", () => { const avant = !!(nomD.trim() && !fiche()); lireV(); const apres = !!(nomD.trim() && !fiche()); if (avant !== apres || (!nomD.trim()) !== (!avant && !apres)) { const pos = q("#dv-n").selectionStart; dessiner(); const e = q("#dv-n"); e.focus(); try { e.setSelectionRange(pos, pos); } catch {} } });
-      q('[data-a="imp"]').onclick = () => agir("imp"); q('[data-a="part"]').onclick = () => agir("part");
+      q('[data-a="imp"]').onclick = () => agir("imp"); q('[data-a="part"]').onclick = () => agir("part"); q('[data-a="prev"]').onclick = () => apercuV();
     };
     const lireV = () => { const n = q("#dv-n"); if (n) nomD = n.value; const m = q("#dv-m"); if (m) mailD = m.value.trim(); const t = q("#dv-t"); if (t) telD = t.value.trim();
       const tp = q("#dv-tp"); if (tp) tamp = tp.checked; if (coches) box.querySelectorAll("[data-dvd]").forEach(c => { if (c.checked) coches.add(c.dataset.dvd); else coches.delete(c.dataset.dvd); }); };
+    // Pages du dossier ; fi : fiche existante, ou { nom, email, telephone } d'un nouveau contact (aperçu, sans créer la fiche)
+    const pagesV = async (ds, fi) => {
+      const sa = salle(DS_SALLE), v = { commune: nomCommune(), salle: sa.nom, demandeur: fi ? fi.nom : "", contact: (fi && fi.contact) || "", adresse: (fi && fi.adresse) || "", telephone: (fi && fi.telephone) || "", email: (fi && fi.email) || "" };
+      const logo = await logoDataUrl(), sigC = tamp ? await tamponDataUrl() : "", pages = [];
+      for (const d of ds) { const champs = {}; champsDoc(d).forEach(k => { const x = fi ? valeurAuto(k, v) : ""; if (x) champs[k] = x; if (/^(salle|nom de la salle)$/.test(nomCle(k))) champs[k] = sa.nom; });
+        pages.push(...await pagesDoc(d, { champs, cases: {}, logo, sig: sigC ? { commune: sigC } : {} })); }
+      return pages;
+    };
+    const apercuV = async () => {
+      lireV(); const ds = docsS().filter(d => coches.has(d.id)); if (!ds.length) { msg = "Cochez au moins un document."; cl = "err"; return dessiner(); }
+      const g = fenetre(""), bx = g.querySelector(".fen"); bx.classList.add("large");
+      bx.innerHTML = `<h2>👁 Aperçu du dossier vierge</h2><p class="sous">${esc(salle(DS_SALLE).nom)}${nomD.trim() ? " · " + esc(nomD.trim()) : " · sans demandeur"} · ${ds.length} document${ds.length > 1 ? "s" : ""}</p><div class="dv-ap"><p class="petit">⏳ Préparation…</p></div>`
+        + `<div class="actions"><button type="button" class="btn" data-a="ret">← Retour</button><button type="button" class="btn" data-a="part">📤 Envoyer / partager</button><button type="button" class="btn prim" data-a="imp">🖨️ Imprimer</button></div>`;
+      bx.querySelector('[data-a="ret"]').onclick = g.fermer;
+      bx.querySelector('[data-a="imp"]').onclick = () => { g.fermer(); agir("imp"); };
+      bx.querySelector('[data-a="part"]').onclick = () => { g.fermer(); agir("part"); };
+      try { const fi = fiche() || (nomD.trim() ? { nom: nomD.trim(), email: mailD, telephone: telD } : null), ps = await pagesV(ds, fi), z = bx.querySelector(".dv-ap");
+        if (z) z.innerHTML = ps.map((c, i) => `<p class="petit dc-num">Page ${i + 1} / ${ps.length}</p><img src="${c.toDataURL("image/jpeg", .8)}" alt="Page ${i + 1}">`).join("");
+      } catch (e) { const z = bx.querySelector(".dv-ap"); if (z) z.innerHTML = `<p class="msg err">${esc(e.message)}</p>`; }
+    };
     const agir = async quoi => {
       lireV(); const ds = docsS().filter(d => coches.has(d.id)); if (!ds.length) { msg = "Cochez au moins un document."; cl = "err"; return dessiner(); }
       msg = "⏳ Préparation du dossier…"; cl = ""; dessiner();
       try {
         let fi = fiche();
         if (nomD.trim() && !fi) { const j = await api("demandeur", { demandeur: { nom: nomD.trim().slice(0, 120), email: mailD, telephone: telD } }); fi = j.demandeur; DATA.demandeurs.push(fi); toast("Fiche contact créée : " + fi.nom + "."); }
-        const sa = salle(DS_SALLE), v = { commune: nomCommune(), salle: sa.nom, demandeur: fi ? fi.nom : "", contact: (fi && fi.contact) || "", adresse: (fi && fi.adresse) || "", telephone: (fi && fi.telephone) || "", email: (fi && fi.email) || "" };
-        const logo = await logoDataUrl(), sigC = tamp ? await tamponDataUrl() : "";
-        const pages = [];
-        for (const d of ds) { const champs = {}; champsDoc(d).forEach(k => { const x = fi ? valeurAuto(k, v) : ""; if (x) champs[k] = x; if (/^(salle|nom de la salle)$/.test(nomCle(k))) champs[k] = sa.nom; });
-          pages.push(...await pagesDoc(d, { champs, cases: {}, logo, sig: sigC ? { commune: sigC } : {} })); }
+        const sa = salle(DS_SALLE), pages = await pagesV(ds, fi);
         if (quoi === "imp") { imprimerPages(pages); msg = "✅ " + ds.length + " document" + (ds.length > 1 ? "s" : "") + " (" + pages.length + " page" + (pages.length > 1 ? "s" : "") + ") envoyé" + (ds.length > 1 ? "s" : "") + " à l'impression."; cl = "ok"; return dessiner(); }
         const pdf = await pdfDePages(pages), nom = ("Dossier " + sa.nom + (fi ? " " + fi.nom : "")).replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 70) + ".pdf";
         const fichier = new File([pdf], nom, { type: "application/pdf" });
