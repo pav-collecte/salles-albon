@@ -497,6 +497,10 @@
     barrePostits(l);
     const vis = DATA.salles.filter(s => !MASQUE.has(s.id));
     $("puces").innerHTML = DATA.salles.length > 1 ? DATA.salles.map(s => `<button type="button" class="puce${MASQUE.has(s.id) ? " off" : ""}" data-masque="${esc(s.id)}" aria-pressed="${!MASQUE.has(s.id)}">${pic(s)}${esc(s.nom)}</button>`).join("") : "";
+    // 25/12 : actions par salle sur l'écran d'accueil (gestionnaire) : imprimer ou envoyer un dossier signé
+    { let ba = document.getElementById("act-salles"); if (!ba) { ba = document.createElement("div"); ba.id = "act-salles"; ba.className = "act-salles"; $("puces").after(ba); }
+      ba.hidden = !gestion() || !DATA.salles.length;
+      if (!ba.hidden && !ba.firstChild) { ba.innerHTML = `<button type="button" class="btn">🗂️ Dossiers signés : imprimer ou envoyer</button>`; ba.firstChild.onclick = () => dossiersSignes(); } }
     if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans ⚙️ Paramètres › Salles." : ""}</p>`; return; }
     /* Téléphone en portrait, vue Semaine : 7 colonnes seraient trop étroites (réservations serrées côte à côte) → une carte par jour. */
     /* Vue Mois : une case par jour, les réservations en étiquettes (heure + qui, couleur de la salle) ;
@@ -683,6 +687,47 @@
   }
   // Appli ouverte : nouveaux dépôts vérifiés toutes les 5 minutes (fenêtre visible seulement).
   setInterval(() => { if (gestion() && TOUT && !document.hidden && !HORS_LIGNE) chargerTout().catch(() => {}); }, 300000);
+  /* 🗂️ Dossiers signés par salle (25/12) : choisir la salle, puis la réservation ; imprimer ses documents signés ou les envoyer au demandeur. */
+  let DS_SALLE = "";
+  async function dossiersSignes() {
+    const f = fenetre(""), box = f.querySelector(".fen"); let filtre = "", l = null;
+    if (!DS_SALLE || !salle(DS_SALLE).id) DS_SALLE = (DATA.salles.find(x => !MASQUE.has(x.id)) || DATA.salles[0] || {}).id || "";
+    const dessiner = () => {
+      const auj = iso(new Date()), n = nomCle(filtre);
+      const rs = (l || []).filter(r => r.salle === DS_SALLE && r.supprime !== "oui" && docsDossier(r).some(d => d.mairie) && (!n || nomCle((r.qui || "") + " " + (r.objet || "")).includes(n)))
+        .sort((a, b) => (a.date >= auj) !== (b.date >= auj) ? (a.date >= auj ? -1 : 1) : a.date >= auj ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
+      box.innerHTML = `<h2>🗂️ Dossiers signés</h2><p class="sous">Choisissez la salle, puis la réservation : imprimez ses documents signés ou envoyez-les au demandeur.</p>`
+        + `<div class="sch-l">${DATA.salles.map(x => `<button type="button" class="sch${x.id === DS_SALLE ? " on" : ""}" data-dss="${esc(x.id)}" style="--c:${couleur(x)}">${pic(x)}<span>${esc(x.nom)}</span></button>`).join("")}</div>`
+        + `<label class="champ"><span>Rechercher</span><input type="search" id="ds-f" value="${esc(filtre)}" placeholder="nom du demandeur, objet…"></label>`
+        + (l === null ? `<p class="petit">⏳ Chargement des réservations…</p>` : rs.length ? `<div class="ds-l">${rs.map(r => { const dd = docsDossier(r).filter(d => d.mairie);
+            return `<div class="ds-r"><div><b>${esc(fr(deIso(r.date), { weekday: "short", day: "numeric", month: "short", year: "numeric" }))}</b> · ${esc(r.qui || "sans nom")}${r.objet ? ` <small class="petit">${esc(r.objet)}</small>` : ""}<small class="petit">${dd.length} document${dd.length > 1 ? "s" : ""} signé${dd.length > 1 ? "s" : ""} : ${esc(dd.map(d => d.nom).join(", "))}</small></div>`
+              + `<div class="ds-b"><button type="button" class="btn" data-dsi="${esc(r.id)}">🖨️ Imprimer</button><button type="button" class="btn" data-dse="${esc(r.id)}">✉️ Envoyer</button></div></div>`; }).join("")}</div>`
+          : `<p class="petit">Aucun dossier signé pour ${esc(salle(DS_SALLE).nom)}${n ? " avec cette recherche" : ""}.</p>`)
+        + `<div class="actions"><button type="button" class="btn" data-a="x">Fermer</button></div>`;
+      const q = s => box.querySelector(s);
+      q('[data-a="x"]').onclick = f.fermer;
+      box.querySelectorAll("[data-dss]").forEach(b => b.onclick = () => { DS_SALLE = b.dataset.dss; dessiner(); });
+      const fi = q("#ds-f"); fi.oninput = () => { filtre = fi.value; const pos = fi.selectionStart; dessiner(); const f2 = q("#ds-f"); f2.focus(); try { f2.setSelectionRange(pos, pos); } catch {} };
+      box.querySelectorAll("[data-dse]").forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.dse); if (r) envoyerDossier(r, nv => { const i = l.findIndex(x => x.id === nv.id); if (i >= 0) l[i] = nv; }); });
+      box.querySelectorAll("[data-dsi]").forEach(b => b.onclick = () => { const r = l.find(x => x.id === b.dataset.dsi); if (r) imprimerSignes(r); });
+    };
+    dessiner();
+    try { l = await toutes(nl => { l = nl; dessiner(); }); } catch (e) { l = []; toast(e.message); }
+    dessiner();
+  }
+  function imprimerSignes(r) {
+    const docs = docsDossier(r).filter(d => d.mairie), g = fenetre(""), bx = g.querySelector(".fen");
+    bx.innerHTML = `<h2>🖨️ Imprimer le dossier signé</h2><p class="sous">${esc(r.qui || "")} · ${esc(salle(r.salle).nom)} · ${esc(fr(deIso(r.date), { day: "numeric", month: "long", year: "numeric" }))}</p>`
+      + `<div class="v-docs">${docs.map((d, i) => `<div class="ds-r"><label><input type="checkbox" data-pi="${i}" checked> <b>${esc(d.nom)}</b> <small class="petit">${esc(d.pj.nom)}</small></label><button type="button" class="btn" data-pv="${i}">📄 voir</button></div>`).join("")}</div>`
+      + `<div class="msg" aria-live="polite"></div><div class="actions"><button type="button" class="btn" data-a="x">Fermer</button><button type="button" class="btn prim" data-a="imp">🖨️ Imprimer les documents cochés</button></div>`;
+    const q = s => bx.querySelector(s), m = q(".msg");
+    q('[data-a="x"]').onclick = g.fermer;
+    bx.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => { b.disabled = true; ouvrirPj(r, docs[+b.dataset.pv].pj).catch(e => toast(e.message)).finally(() => { b.disabled = false; }); });
+    q('[data-a="imp"]').onclick = async () => { const ch = docs.filter((d, i) => (bx.querySelector(`[data-pi="${i}"]`) || {}).checked); if (!ch.length) { m.className = "msg err"; m.textContent = "Cochez au moins un document."; return; }
+      const b = q('[data-a="imp"]'); b.disabled = true;
+      for (let i = 0; i < ch.length; i++) { m.className = "msg"; m.textContent = "🖨️ " + (i + 1) + " / " + ch.length + " : " + ch[i].nom + "…"; try { await imprimerPj(r, ch[i].pj); } catch (e) { m.className = "msg err"; m.textContent = e.message; b.disabled = false; return; } if (i < ch.length - 1) await new Promise(ok => setTimeout(ok, 1500)); }
+      m.className = "msg ok"; m.textContent = "✅ " + ch.length + " document" + (ch.length > 1 ? "s" : "") + " envoyé" + (ch.length > 1 ? "s" : "") + " à l'impression."; b.disabled = false; };
+  }
   async function toutes(apres) {
     if (!TOUT) return chargerTout();
     if (Date.now() - TOUT_T > 60000) chargerTout().then(l => { if (apres) apres(l); }).catch(() => {});
