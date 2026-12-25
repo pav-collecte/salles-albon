@@ -3584,9 +3584,10 @@
     st.pj = pjListe(r); st.envois = 0; st.apercus = {}; st.minis = {};
     const orig = { salle: st.salle, debut: st.debut, fin: st.fin }; let valTouche = false;
     if (!st.fin) { const m = Math.min(minutes(st.debut) + dDef, 23 * 60 + 59); st.fin = p2(Math.floor(m / 60)) + ":" + p2(m % 60); }
-    const f = fenetre(""), box = f.querySelector(".fen");
+    const f = fenetre(""), box = f.querySelector(".fen"); let ETAPE_OUV = false;
     function dessiner() {
       box.innerHTML = `<h2>${nv ? "Nouvelle réservation" : "Réservation"}</h2>`
+        + `<div class="bloc-t">📅 La réservation</div>`
         + `<div class="champ"><span>Salle</span><div class="sch-l">${DATA.salles.map(s => `<button type="button" class="sch${s.id === st.salle ? " on" : ""}" data-cs="${esc(s.id)}" style="--c:${couleur(s)}">${pic(s)}<span>${esc(s.nom)}</span></button>`).join("")}</div></div>`
         + (nv ? `<div class="ferme-l"><button type="button" class="btn ferme-b" data-a="fermer-jour">⛔ Fermer cette salle toute la journée</button><small>Ménage, préparation… : plus personne ne peut la réserver ce jour-là. Pour rouvrir, supprimez la réservation « ${FERMEE} ».</small></div>` : "")
         + `<div class="champ combo"><span>Pour qui — tapez quelques lettres pour retrouver le contact</span><div class="combo-l"><input type="text" id="f-qui" maxlength="80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="f-sugg" aria-expanded="false" value="${esc(st.qui)}" placeholder="ex. Gym volontaire"><button type="button" class="combo-plus" data-a="nouv-client" title="Créer un contact" aria-label="Créer un contact">＋</button></div><div class="sugg" id="f-sugg" role="listbox" hidden></div></div>`
@@ -3597,9 +3598,11 @@
         + `<div class="deux" id="f-heures"${journee(st) ? " hidden" : ""}><label class="champ"><span>Début</span><input type="time" id="f-deb" step="900" value="${esc(st.debut)}"></label><label class="champ"><span>Fin</span><input type="time" id="f-fin" step="900" value="${esc(st.fin === "24:00" ? "23:59" : st.fin)}"></label></div>`
         + `<div class="deux"><label class="champ"><span>Répétition</span><select id="f-rep"><option value="aucune">Une seule fois</option><option value="hebdo">Chaque semaine</option><option value="bihebdo">Toutes les deux semaines</option></select></label>`
         + `<label class="champ" id="l-frep"${st.repetition === "aucune" ? ' style="visibility:hidden"' : ""}><span>Jusqu'au</span><input type="date" id="f-frep" value="${esc(st.repetition_fin)}"></label></div>`
-        + `<label class="champ"><span>Étape du dossier</span><select id="f-statut">${STATUTS.map(x => `<option value="${x[0]}"${x[0] === st.statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select></label>`
-        + `<div class="e-coches" id="f-edlc"></div>`
+        // 25/12 : l'étape n'est plus en double (liste + frise) : elle se règle dans le dossier ; les cases d'état des lieux faisaient doublon avec la liste « À faire ».
+        + `<select id="f-statut" hidden>${STATUTS.map(x => `<option value="${x[0]}"${x[0] === st.statut ? " selected" : ""}>${x[1]}</option>`).join("")}</select>`
+        + `<div class="bloc-t">📋 Le dossier</div>`
         + `<details class="dos" id="f-dos" open></details>`
+        + `<div class="bloc-t">💶 Options, prix et notes</div>`
         + (() => { const prop = optionsSalle(st.salle), pris = optionsDe(st), l = prop.concat(pris.filter(o => !prop.some(p => p.id === o.id)));
             return l.length ? `<div class="champ"><span>Options${st.repetition !== "aucune" ? " (par séance)" : ""}</span><div class="opt-l">${l.map(o => `<label class="case opt-c"><input type="checkbox" data-opt="${esc(o.id)}"${pris.some(p => p.id === o.id) ? " checked" : ""}> ${esc(libOption(pris.find(p => p.id === o.id) || o))}</label>`).join("")}</div></div>` : ""; })()
         + `<div class="champ"><span>Valorisation${st.repetition !== "aucune" ? " (par séance)" : ""}</span><div class="deux"><label class="champ" style="margin:0"><span class="petit">Valeur locative (€)</span><input type="text" inputmode="decimal" id="f-val" value="${esc(st.valeur)}"></label>`
@@ -3803,9 +3806,9 @@
         : cv.depose && !cv.fait ? `<small class="petit dp-env dp-dep">📥 renvoyée signée par le demandeur le ${esc(fr(deIso(cv.depose.le), { day: "numeric", month: "short" }))} : à vérifier</small>`
         : cv.brouillon && !cv.fait ? `<small class="petit dp-env">💾 préparée le ${esc(fr(deIso(cv.brouillon), { day: "numeric", month: "short" }))}, à signer</small>` : "";
       el.innerHTML = `<summary><b>Dossier</b> <span class="petit">${st.statut === "annulee" ? "annulé" : e.pieces.length ? fait + "/" + e.pieces.length + " pièce" + (e.pieces.length > 1 ? "s" : "") : "aucune pièce demandée"}${e.retard ? ' · <span class="ko">pièce en retard</span>' : e.complet && e.pieces.length ? " · complet" : ""}</span></summary>`
-        + `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}</div>`
-        + `<div class="dos-btns">${boutonTel(telDe(st, d, typeof ficheChoisie === "function" ? ficheChoisie() : null), st.qui)}<button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier complet</button>${["soldee", "annulee"].includes(st.statut) ? "" : `<button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button>`}</div>`
-        + `<div class="dos-t">Pièces à fournir</div>`
+        + `<div class="etape-l"><span>Étape <b>${st.statut === "annulee" ? "✖ Annulée" : (ix + 1) + "/" + ETAPES.length + " · " + esc(lib(STATUTS, st.statut).replace(/ \(.*\)$/, ""))}</b></span><button type="button" class="lien" data-a="etchg" aria-expanded="${ETAPE_OUV ? "true" : "false"}">${ETAPE_OUV ? "fermer" : "changer"}</button></div>`
+        + (ETAPE_OUV ? `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}<button type="button" class="et${st.statut === "annulee" ? " cour" : ""}" data-et="annulee" title="Annuler la réservation"><i>✖</i><span>Annulée</span></button></div>` : "")
+        + `<div class="dos-t">À faire</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))}, à vérifier</span>` : p.parFiche ? `<span class="petit dp-info">valable (contact)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
             + `<span class="dp-act">` + (p.depose && p.pj && !(cv.depose && cv.depose.pj === p.pj) ? `<button type="button" class="dp-doc dep-ok" data-dver="${esc(p.pj)}">🔍 Vérifier</button>` : "") + (p === pc ? convAct() : "")
@@ -3839,7 +3842,8 @@
         + (retirees.length ? `<p class="petit">Retirée${retirees.length > 1 ? "s" : ""} de ce dossier : ${retirees.map(p => `<button type="button" class="lien" data-dpr="${esc(p.id)}">${esc(p.nom)} (remettre)</button>`).join(", ")}</p>` : "")
         + `<div class="dp-plus"><input type="text" id="f-dpn" maxlength="80" placeholder="Pièce ponctuelle (plan de table, autorisation de buvette…)"><button type="button" class="btn" data-a="dpplus">+ Ajouter</button></div>`
         + `<div class="dos-t">Caution</div><div class="dos-g"><label>Montant (€)<input type="text" inputmode="decimal" data-dc="montant" value="${esc(c.montant || "")}"></label><label>Reçue le<input type="date" data-dc="recue" value="${esc(c.recue || "")}"></label><label>Rendue le<input type="date" data-dc="rendue" value="${esc(c.rendue || "")}"></label><label>Encaissée le<input type="date" data-dc="encaissee" value="${esc(c.encaissee || "")}"></label></div>`
-        + `<div class="dos-t">Clés</div><div class="dos-g"><label>Remises le<input type="date" data-dk="remises" value="${esc(k.remises || "")}"></label><label>À qui<input type="text" data-dk="a" maxlength="60" value="${esc(k.a || "")}"></label><label>Rendues le<input type="date" data-dk="rendues" value="${esc(k.rendues || "")}"></label></div>`;
+        + `<div class="dos-t">Clés</div><div class="dos-g"><label>Remises le<input type="date" data-dk="remises" value="${esc(k.remises || "")}"></label><label>À qui<input type="text" data-dk="a" maxlength="60" value="${esc(k.a || "")}"></label><label>Rendues le<input type="date" data-dk="rendues" value="${esc(k.rendues || "")}"></label></div>`
+        + `<div class="dos-t">Actions</div><div class="dos-btns">${boutonTel(telDe(st, d, typeof ficheChoisie === "function" ? ficheChoisie() : null), st.qui)}<button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier complet</button>${["soldee", "annulee"].includes(st.statut) ? "" : `<button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button>`}</div>`;
     }
     function brancherDos() {
       const el = q("#f-dos"); if (!el) return;
@@ -3848,7 +3852,8 @@
       el.addEventListener("change", ev => { const sg = ev.target.closest && ev.target.closest("[data-drg]"); if (sg && sg.value) rangerDepose(sg.dataset.drg, sg.value); });
       el.addEventListener("click", ev => {
         const t = ev.target;
-        const et = t.closest("[data-et]"); if (et) { st.statut = et.dataset.et; q("#f-statut").value = st.statut; lireF(); verifier(); return majDos(); }
+        if (t.closest('[data-a="etchg"]')) { ETAPE_OUV = !ETAPE_OUV; return majDos(); }
+        const et = t.closest("[data-et]"); if (et) { st.statut = et.dataset.et; q("#f-statut").value = st.statut; ETAPE_OUV = false; lireF(); verifier(); return majDos(); }
         const x = t.closest("[data-dpx]"); if (x) { const id = x.dataset.dpx; if (x.dataset.extra) d().extra = (d().extra || []).filter(p => p.id !== id); else d().retirees = [...new Set((d().retirees || []).concat(id))]; if (d().pieces) delete d().pieces[id]; return majDos(); }
         const dv = t.closest("[data-dpv]"); if (dv) { const p = st.pj.find(x => x.id === dv.dataset.dpv); if (p) voirPj(p, dv); return; }
         const ds = t.closest("[data-dsend]"); if (ds) { const p = st.pj.find(x => x.id === ds.dataset.dsend);
