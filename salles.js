@@ -869,7 +869,7 @@
     const ds = l.filter(r => !annulee(r)).sort((a, b) => a.date.localeCompare(b.date));
     if (!ds.length) return `<h3>Suivi du dossier</h3><p class="sous">Aucun dossier.</p>`;
     const futurs = ds.filter(r => r.date >= auj), choix = (futurs.length ? futurs.slice(0, 6) : ds.slice(-6));
-    return `<h3>Suivi du dossier</h3><div class="dos-btns"><button type="button" class="lien" data-a="gplein">⤢ Agrandir</button><button type="button" class="lien" data-a="genv">📦 Envoyer le dossier complet</button><button type="button" class="lien" data-a="gdepot">🔗 Lien de dépôt des pièces</button></div><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
+    return `<h3>Suivi du dossier</h3><div class="dos-btns"><button type="button" class="lien" data-a="gplein">⤢ Agrandir</button><button type="button" class="lien" data-a="genv">📦 Envoyer le dossier au demandeur</button><button type="button" class="lien" data-a="gdepot">🔗 Lien de dépôt des pièces</button></div><div class="g-choix">${choix.map((r, i) => `<button type="button" class="chip-t${i === 0 ? " on" : ""}" data-gch="${esc(r.id)}">${esc(fr(deIso(r.date), { day: "numeric", month: "short" }))} · ${esc(salle(r.salle).nom)}</button>`).join("")}</div>`
       + `<div id="g-vue">${ganttDossier(choix[0])}</div>`;
   }
 
@@ -1092,7 +1092,7 @@
     const multi = Array.isArray(o.docs), choisis = () => o.sansPj ? [] : multi ? o.docs.filter((d, i) => { const c = q(`[data-vd="${i}"]`); return c && c.checked; }) : [{ pj: o.pj }];
     if (multi || o.sansPj) o.pj = { nom: o.titre || "Dossier" };
     box.innerHTML = (o.sansPj ? `<h2>✉️ ${esc(o.titre)}</h2><p class="sous">Le message part depuis la boîte de l'application, avec le logo de la commune.</p>` : multi ? `<h2>📦 ${esc(o.titre || "Envoyer le dossier complet")}</h2><p class="sous">Les documents cochés partent ensemble, en pièces jointes du même e-mail, depuis la boîte de l'application. Ceux qui n'avaient pas encore été envoyés sont ensuite verrouillés.</p>`
-        + `<div class="champ"><span>Documents</span><div class="v-docs">${o.docs.map((d, i) => `<label><input type="checkbox" data-vd="${i}" checked> <b>${esc(d.nom)}</b> <small class="petit">${esc(d.pj.nom)}${d.deja ? " · déjà envoyé le " + esc(fr(deIso(d.deja.le), { day: "numeric", month: "short" })) : d.sn ? " · 🔒 sera verrouillé" : ""}</small></label>`).join("")}</div></div>`
+        + `<div class="champ"><span>Documents</span><div class="v-docs">${o.docs.map((d, i) => `<label><input type="checkbox" data-vd="${i}"${d.mairie === false ? "" : " checked"}> <b>${esc(d.nom)}</b>${d.mairie === false ? ' <small class="petit">(déposé par le demandeur)</small>' : ""} <small class="petit">${esc(d.pj.nom)}${d.deja ? " · déjà envoyé le " + esc(fr(deIso(d.deja.le), { day: "numeric", month: "short" })) : d.sn ? " · 🔒 sera verrouillé" : ""}</small></label>`).join("")}</div></div>`
       : `<h2>✉️ Envoyer « ${esc(o.pj.nom)} »</h2><p class="sous">Le document part en pièce jointe, depuis la boîte de l'application.</p>`)
       + `<label class="champ"><span>À</span><input type="email" id="v-a" maxlength="120" value="${esc(o.a || "")}" placeholder="adresse e-mail"></label>`
       + `<label class="champ"><span>Objet</span><input type="text" id="v-o" maxlength="150" value="${esc(o.objet || o.pj.nom)}"></label>`
@@ -1105,8 +1105,11 @@
       const paras = esc(q("#v-m").value).split(/\n{2,}/).map(t => `<p style="margin:0 0 12px">${t.replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener" style="color:${esc(coul)};font-weight:bold;word-break:break-all">${u}</a>`).replace(/\n/g, "<br>")}</p>`).join("");
       q("#v-ap").innerHTML = `<div class="va-obj"><b>${esc(q("#v-o").value)}</b><small>De : Mairie ${/^[aeiouyhéèêâîô]/i.test(com) ? "d'" : "de "}${esc(com)} · À : ${esc(q("#v-a").value)}</small></div>`
         + `<div class="va-carte"><div class="va-tete" style="border-bottom-color:${esc(coul)}">${logoUrl ? `<img src="${logoUrl}" alt="">` : ""}<span>Mairie ${/^[aeiouyhéèêâîô]/i.test(com) ? "d'" : "de "}${esc(com)}</span></div>`
-        + `<div class="va-corps">${paras}</div>${o.sansPj ? "" : `<div class="va-pj">`}${o.sansPj ? "" : (l => l.length > 1 ? `📎 ${l.length} pièces jointes :<br>` + l.map(d => `<b>${esc(d.pj.nom)}</b>`).join("<br>") : `📎 Pièce jointe : <b>${esc((l[0] || { pj: { nom: "aucune" } }).pj.nom)}</b>`)(choisis())}${o.sansPj ? "" : `</div>`}`
+        + `<div class="va-corps">${paras}</div>${o.sansPj ? "" : `<div class="va-pj">`}${o.sansPj ? "" : (l => l.length > 1 ? `📎 ${l.length} pièces jointes — touchez pour les revoir :<br>` + l.map(d => `<button type="button" class="va-pjb" data-vap="${esc(d.pj.id)}">📄 ${esc(d.pj.nom)}</button>`).join("") : l[0] && l[0].pj && l[0].pj.id ? `📎 Pièce jointe — touchez pour la revoir :<br><button type="button" class="va-pjb" data-vap="${esc(l[0].pj.id)}">📄 ${esc(l[0].pj.nom)}</button>` : `📎 Pièce jointe : <b>${esc((l[0] || { pj: { nom: "aucune" } }).pj.nom)}</b>`)(choisis())}${o.sansPj ? "" : `</div>`}`
         + `<div class="va-pied">Message envoyé par la mairie de ${esc(com)} (réservation des salles municipales).</div></div>`; };
+    q("#v-ap").addEventListener("click", ev => { const b = ev.target.closest("[data-vap]"); if (!b) return;
+      const l = multi ? o.docs : [{ pj: o.pj }], d = l.find(x => x.pj && x.pj.id === b.dataset.vap); if (!d || !o.resId) return;
+      b.disabled = true; ouvrirPj({ id: o.resId }, d.pj).catch(e => toast(e.message)).finally(() => { b.disabled = false; }); });
     ["#v-a", "#v-o", "#v-m"].forEach(x => q(x).addEventListener("input", apercu)); box.querySelectorAll("[data-vd]").forEach(c => c.addEventListener("change", apercu)); apercu();
     const ta = q("#v-m"), grandir = () => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 4) + "px"; }; ta.addEventListener("input", grandir); setTimeout(grandir, 0);   // tout le message visible, sans défilement dans la case
     q('[data-a="x"]').onclick = f.fermer;
@@ -1124,13 +1127,14 @@
   const envoiDe = (dos, sn) => sn === "conv" ? (dos.conv || {}).envoi : sn ? ((dos.edl || {})[sn] || {}).envoi : null;
   function docsDossier(r) {
     const dos = lireDossier(r), pj = pjListe(r), out = [], vus = new Set();
-    const ajout = (id, nom, sn) => { const p = pj.find(x => x.id === id); if (!p || vus.has(id)) return; vus.add(id); out.push({ pj: p, nom, sn, deja: envoiDe(dos, sn) }); };
-    const cv = dos.conv || {}; if (cv.pj) ajout(cv.pj, titreDoc("conv"), "conv");
-    etatDossier(r, dos).pieces.forEach(p => { if (p.pj) ajout(p.pj, p.nom, ""); });
-    if ((dos.bord || {}).pj) ajout(dos.bord.pj, "Bordereau d'envoi et attestation", "");
-    if ((dos.regl || {}).pj) ajout(dos.regl.pj, "Règlement intérieur signé", "");
-    Object.values(dos.docs || {}).forEach(x => { if (x && x.pj) ajout(x.pj, x.nom || "Document", ""); });
-    ["entree", "sortie"].forEach(sn => { const x = (dos.edl || {})[sn] || {}; if (x.pj) ajout(x.pj, SENS_EDL[sn], sn); });
+    // 25/12 : d'abord les documents faits et signés par la mairie (cochés d'office), puis les pièces déposées par le demandeur (décochées : il les a déjà)
+    const ajout = (id, nom, sn, mairie) => { const p = pj.find(x => x.id === id); if (!p || vus.has(id)) return; vus.add(id); out.push({ pj: p, nom, sn, deja: envoiDe(dos, sn), mairie }); };
+    const cv = dos.conv || {}; if (cv.pj) ajout(cv.pj, titreDoc("conv"), "conv", true);
+    Object.values(dos.docs || {}).forEach(x => { if (x && x.pj) ajout(x.pj, x.nom || "Document", "", true); });
+    if ((dos.regl || {}).pj) ajout(dos.regl.pj, "Règlement intérieur signé", "", true);
+    if ((dos.bord || {}).pj) ajout(dos.bord.pj, "Bordereau d'envoi et attestation", "", true);
+    ["entree", "sortie"].forEach(sn => { const x = (dos.edl || {})[sn] || {}; if (x.pj) ajout(x.pj, SENS_EDL[sn], sn, true); });
+    etatDossier(r, dos).pieces.forEach(p => { if (p.pj) ajout(p.pj, p.nom, "", false); });
     return out;
   }
   /* Lien de dépôt : page publique (depot.html, même site pour toutes les communes) où le demandeur dépose ses pièces.
@@ -1156,11 +1160,16 @@
       envoyerDocument({ resId: r.id, sansPj: true, titre: "Envoyer le lien de dépôt", a: (fi && fi.email) || "", objet: "Vos pièces pour la réservation — " + salle(r.salle).nom + " — " + date,
         message: "Bonjour,\n\nPour votre réservation de la salle « " + salle(r.salle).nom + " » du " + date + ", vous pouvez déposer les pièces demandées (attestation d'assurance…) en suivant ce lien personnel :\n\n" + u + "\n\nIl suffit de toucher « Déposer » en face de chaque pièce, puis de choisir le fichier ou de prendre une photo.\n\nCordialement,\nLa mairie de " + nomCommune() }); };
   }
-  function envoyerDossier(r, apres) {
-    const docs = docsDossier(r); if (!docs.length) return toast("Aucun document rangé dans ce dossier pour l'instant.");
+  async function envoyerDossier(r, apres) {
+    const docs = docsDossier(r); if (!docs.some(d => d.mairie)) return toast("Aucun document signé par la mairie dans ce dossier pour l'instant.");
     const fi = ficheDe(r), date = r.date ? fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
-    envoyerDocument({ resId: r.id, docs, titre: "Envoyer le dossier complet", a: (fi && fi.email) || "",
-      vars: { titre: "Dossier de réservation", document: "les documents de votre dossier de réservation", salle: salle(r.salle).nom, demandeur: r.qui || "", date },
+    // 25/12 : le message rappelle ce qui manque encore et donne le lien de dépôt pour retourner les documents
+    const manque = etatDossier(r, lireDossier(r)).manque.filter(p => !p.ok).map(p => p.nom);
+    let lien = ""; if (!["soldee", "annulee", "terminee"].includes(statutDe(r))) try { const j = await api("depot-lien", { reservation: r.id, nouveau: false }); lien = urlDepot(j.jeton); if (j.reservation) { majTout(j.reservation); r = j.reservation; } } catch {}
+    const m0 = modeleEnvoi({ titre: "Dossier de réservation", document: "les documents de votre dossier de réservation, signés par la mairie", salle: salle(r.salle).nom, demandeur: r.qui || "", date });
+    const ajoutMsg = (manque.length ? "\n\nIl nous manque encore : " + manque.join(", ") + "." : "") + (lien ? "\n\nPour nous retourner vos documents (pièces demandées, documents signés), déposez-les ici, sans code :\n" + lien : "");
+    const msg = ajoutMsg ? m0.message.replace(/(\n\n(?:Cordialement|Bien cordialement|Bonne journée)[\s\S]*)$/i, ajoutMsg + "$1") : m0.message;
+    envoyerDocument({ resId: r.id, docs, titre: "Envoyer le dossier au demandeur", a: (fi && fi.email) || "", objet: m0.objet, message: msg === m0.message && ajoutMsg ? m0.message + ajoutMsg : msg,
       apres: async (a, ch) => {
         const dos = JSON.parse(JSON.stringify(lireDossier(r))); let n = 0;
         ch.forEach(d => { if (d.sn && !envoiDe(dos, d.sn)) { marquerEnvoi(dos, d.sn, a); n++; } });
@@ -3823,6 +3832,7 @@
         + `<div class="etape-l"><span>Étape <b>${st.statut === "annulee" ? "✖ Annulée" : (ix + 1) + "/" + ETAPES.length + " · " + esc(lib(STATUTS, st.statut).replace(/ \(.*\)$/, ""))}</b></span><button type="button" class="lien" data-a="etchg" aria-expanded="${ETAPE_OUV ? "true" : "false"}">${ETAPE_OUV ? "fermer" : "changer"}</button></div>`
         + (ETAPE_OUV ? `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}<button type="button" class="et${st.statut === "annulee" ? " cour" : ""}" data-et="annulee" title="Annuler la réservation"><i>✖</i><span>Annulée</span></button></div>`
           + `<ul class="petit etape-aide"><li><b>Demande</b> : reçue, pas encore traitée</li><li><b>Pré-réservée</b> : salle bloquée, en attente de confirmation ou des pièces</li><li><b>Confirmée</b> : réservation acceptée</li><li><b>Clés remises</b> : la location a commencé</li><li><b>Terminée</b> : clés rendues</li><li><b>Soldée</b> : tout est payé, caution réglée</li><li><b>Annulée</b> : la salle est libérée</li></ul>` : "")
+        + `<div class="dos-t">Actions</div><div class="dos-btns">${boutonTel(telDe(st, d, typeof ficheChoisie === "function" ? ficheChoisie() : null), st.qui)}<button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier au demandeur</button>${["soldee", "annulee"].includes(st.statut) ? "" : `<button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button>`}</div>`
         + `<div class="dos-t">À faire</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))}, à vérifier</span>` : p.parFiche ? `<span class="petit dp-info">valable (contact)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
@@ -3857,8 +3867,7 @@
         + (retirees.length ? `<p class="petit">Retirée${retirees.length > 1 ? "s" : ""} de ce dossier : ${retirees.map(p => `<button type="button" class="lien" data-dpr="${esc(p.id)}">${esc(p.nom)} (remettre)</button>`).join(", ")}</p>` : "")
         + `<div class="dp-plus"><input type="text" id="f-dpn" maxlength="80" placeholder="Pièce ponctuelle (plan de table, autorisation de buvette…)"><button type="button" class="btn" data-a="dpplus">+ Ajouter</button></div>`
         + `<div class="dos-t">Caution</div><div class="dos-g"><label>Montant (€)<input type="text" inputmode="decimal" data-dc="montant" value="${esc(c.montant || "")}"></label><label>Reçue le<input type="date" data-dc="recue" value="${esc(c.recue || "")}"></label><label>Rendue le<input type="date" data-dc="rendue" value="${esc(c.rendue || "")}"></label><label>Encaissée le<input type="date" data-dc="encaissee" value="${esc(c.encaissee || "")}"></label></div>`
-        + `<div class="dos-t">Clés</div><div class="dos-g"><label>Remises le<input type="date" data-dk="remises" value="${esc(k.remises || "")}"></label><label>À qui<input type="text" data-dk="a" maxlength="60" value="${esc(k.a || "")}"></label><label>Rendues le<input type="date" data-dk="rendues" value="${esc(k.rendues || "")}"></label></div>`
-        + `<div class="dos-t">Actions</div><div class="dos-btns">${boutonTel(telDe(st, d, typeof ficheChoisie === "function" ? ficheChoisie() : null), st.qui)}<button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier complet</button>${["soldee", "annulee"].includes(st.statut) ? "" : `<button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button>`}</div>`;
+        + `<div class="dos-t">Clés</div><div class="dos-g"><label>Remises le<input type="date" data-dk="remises" value="${esc(k.remises || "")}"></label><label>À qui<input type="text" data-dk="a" maxlength="60" value="${esc(k.a || "")}"></label><label>Rendues le<input type="date" data-dk="rendues" value="${esc(k.rendues || "")}"></label></div>`;
     }
     function brancherDos() {
       const el = q("#f-dos"); if (!el) return;
