@@ -618,7 +618,8 @@
   }
   /* Impression d'un document joint : image dans une page A4 ; PDF imprimé directement (ordinateur) ou ouvert pour l'imprimer (téléphone). */
   async function imprimerPj(r, p) {
-    const j = await api("pj-lire", { reservation: r.id, pj: p.id });
+    const jg = jaugeOuverture(p.nom, p.taille); let j;
+    try { j = await api("pj-lire", { reservation: r.id, pj: p.id }); jg.fin(true); } catch (e) { jg.fin(false); throw e; }
     const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
     const type = j.type || p.type || "", url = URL.createObjectURL(new Blob([oct], { type: type || "application/octet-stream" }));
     const fr0 = document.createElement("iframe"); fr0.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
@@ -3469,8 +3470,19 @@
       return { nom: f.name.replace(/\.[^.]+$/, "") + ".jpg", type: "image/jpeg", contenu64: r.d.replace(/^data:[^,]*,/, ""), mini: r.mini };
     } catch { return { nom: f.name, type: f.type, contenu64: await lireBase64(f) }; }
   }
+  /* 25/12 : jauge d'ouverture d'un document (en haut de l'écran) : on voit tout de suite que le toucher est pris en compte.
+     Avancée estimée d'après la taille du fichier (le serveur ne donne pas la progression), puis 100 % à l'arrivée. */
+  function jaugeOuverture(nom, taille) {
+    const t0 = Date.now(), duree = 1500 + Math.min(20000, (Number(taille) || 300000) / 120);
+    let fini = false; const nomC = "📄 Ouverture de « " + String(nom || "document").slice(0, 40) + (String(nom || "").length > 40 ? "…" : "") + " »";
+    const tic = () => { if (fini) return; const x = 1 - Math.exp(-(Date.now() - t0) / duree * 2.2); jaugeFlot(nomC, Math.min(0.92, x)); setTimeout(tic, 150); };
+    jaugeFlot(nomC, 0.03); setTimeout(tic, 150);
+    return { fin: ok => { fini = true; if (ok) { jaugeFlot(nomC, 1); setTimeout(() => jaugeFlot(null), 350); } else jaugeFlot(null); } };
+  }
   async function ouvrirPj(r, p) {
-    const j = await api("pj-lire", { reservation: r.id, pj: p.id });
+    const jg = jaugeOuverture(p.nom, p.taille);
+    let j; try { j = await api("pj-lire", { reservation: r.id, pj: p.id }); } catch (e) { jg.fin(false); throw e; }
+    jg.fin(true);
     const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
     const type = j.type || p.type || "application/octet-stream";
     afficherPj(p, URL.createObjectURL(new Blob([oct], { type })), type, true);
@@ -3700,16 +3712,18 @@
     async function urlPj(p) {
       if (st.apercus[p.id]) return st.apercus[p.id];
       if (p.local) { const b = (st.locaux || {})[p.id] || await ATTENTE.fichier(p.id); if (!b) throw new Error("Fichier gardé sur un autre appareil."); return (st.apercus[p.id] = URL.createObjectURL(b)); }
-      const j = await api("pj-lire", { reservation: r.id, pj: p.id }), bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
+      const jg = jaugeOuverture(p.nom, p.taille); let j;
+      try { j = await api("pj-lire", { reservation: r.id, pj: p.id }); jg.fin(true); } catch (e) { jg.fin(false); throw e; }
+      const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
       return (st.apercus[p.id] = URL.createObjectURL(new Blob([oct], { type: j.type || p.type || "image/jpeg" })));
     }
     async function voirPj(p, b) {
       if (p.local && !st.apercus[p.id]) try { await urlPj(p); } catch (e) { return dire(esc(e.message), "err"); }
       if (st.apercus[p.id]) return afficherPj(p, st.apercus[p.id], p.type || "", false);
       if (!r || !pjListe(r).some(x => x.id === p.id)) return;
-      if (b) b.disabled = true; dire("Ouverture de « " + esc(p.nom) + " »…");
+      if (b) { b.disabled = true; b.dataset.txt = b.innerHTML; b.innerHTML = "⏳ ouverture…"; } dire("");
       try { await ouvrirPj(r, p); dire(""); } catch (er) { dire(esc(er.message), "err"); }
-      if (b) b.disabled = false;
+      if (b) { b.disabled = false; if (b.dataset.txt) b.innerHTML = b.dataset.txt; }
     }
     const q = s => box.querySelector(s);
     const dire = (t, c) => { const m = q(".msg"); m.innerHTML = t; m.className = "msg " + (c || ""); };
