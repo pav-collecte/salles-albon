@@ -1192,6 +1192,7 @@
     box.innerHTML = (o.sansPj ? `<h2>✉️ ${esc(o.titre)}</h2><p class="sous">Le message part depuis la boîte de l'application, avec le logo de la commune.</p>` : multi ? `<h2>📦 ${esc(o.titre || "Envoyer le dossier complet")}</h2><p class="sous">Les documents cochés partent ensemble, en pièces jointes du même e-mail, depuis la boîte de l'application. Ceux qui n'avaient pas encore été envoyés sont ensuite verrouillés.</p>`
         + `<div class="champ"><span>Documents</span><div class="v-docs">${o.docs.map((d, i) => `<label><input type="checkbox" data-vd="${i}"${d.mairie === false ? "" : " checked"}> <b>${esc(d.nom)}</b>${d.mairie === false ? ' <small class="petit">(déposé par le demandeur)</small>' : ""} <small class="petit">${esc(d.pj.nom)}${d.deja ? " · déjà envoyé le " + esc(fr(deIso(d.deja.le), { day: "numeric", month: "short" })) : d.sn ? " · 🔒 sera verrouillé" : ""}</small></label>`).join("")}</div></div>`
       : `<h2>✉️ Envoyer « ${esc(o.pj.nom)} »</h2><p class="sous">Le document part en pièce jointe, depuis la boîte de l'application.</p>`)
+      + (o.avert ? `<p class="msg err">${o.avert}</p>` : "")
       + `<label class="champ"><span>À</span><input type="email" id="v-a" maxlength="120" value="${esc(o.a || "")}" placeholder="adresse e-mail"></label>`
       + `<label class="champ"><span>Objet</span><input type="text" id="v-o" maxlength="150" value="${esc(o.objet || o.pj.nom)}"></label>`
       + `<label class="champ"><span>Message</span><textarea id="v-m" maxlength="3000" rows="6">${esc(o.message || ("Bonjour,\n\nVeuillez trouver ci-joint le document « " + o.pj.nom + " ».\n\nCordialement,\nLa mairie de " + nomCommune()))}</textarea></label>`
@@ -1284,7 +1285,9 @@
     } finally { jaugeFlot(null); }
   }
   async function envoyerDossier(r, apres) {
-    try { const r2 = await signerDocsSalle(r); if (r2 !== r) { r = r2; if (apres) apres(r2); } } catch (e) { return toast("Documents de la salle non signés : " + e.message); }
+    jaugeFlot("📦 Préparation du dossier", 0, "préparation");
+    try { const r2 = await signerDocsSalle(r); if (r2 !== r) { r = r2; if (apres) apres(r2); } } catch (e) { jaugeFlot(null); return toast("Documents de la salle non signés : " + e.message); }
+    jaugeFlot("📦 Préparation du message", .6, "envoi");
     const docs = docsDossier(r);
     const fi = ficheDe(r), date = r.date ? fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
     // 25/12 : le message rappelle ce qui manque encore et donne le lien de dépôt pour retourner les documents
@@ -1294,7 +1297,11 @@
     const aSigner = Object.values(lireDossier(r).docs || {}).some(x => x && x.pj && x.mode === "tampon" && !x.fait);
     const ajoutMsg = (aSigner ? "\n\nMerci de compléter et de signer les documents ci-joints, déjà signés par la mairie." : "") + (manque.length ? "\n\nIl nous manque encore : " + manque.join(", ") + "." : "") + (lien ? "\n\nPour nous retourner vos documents (pièces demandées, documents signés), déposez-les ici, sans code :\n" + lien : "");
     const msg = ajoutMsg ? m0.message.replace(/(\n\n(?:Cordialement|Bien cordialement|Bonne journée)[\s\S]*)$/i, ajoutMsg + "$1") : m0.message;
-    envoyerDocument({ resId: r.id, docs, sansPj: !docs.length, titre: "Envoyer le dossier au demandeur", a: (fi && fi.email) || "", objet: m0.objet, message: msg === m0.message && ajoutMsg ? m0.message + ajoutMsg : msg,
+    jaugeFlot(null);
+    // 26/12 : salle sans document importé → dit clairement que le mail partira sans pièce jointe
+    const avert = !docs.length ? "⚠️ <b>Aucune pièce jointe</b> : aucun document n'est importé pour « " + esc(salle(r.salle).nom) + " ». Le message partira avec le lien de dépôt seulement. Pour en joindre : ⚙️ Paramètres → Documents, ouvrez un document et cochez cette salle dans « Pour quelles salles ? », ou importez-en un avec ➕."
+      : !docs.some(d => d.mairie) ? "⚠️ Aucun document de la mairie dans ce dossier : seules les pièces déposées par le demandeur sont proposées." : "";
+    envoyerDocument({ resId: r.id, docs, avert, sansPj: !docs.length, titre: "Envoyer le dossier au demandeur", a: (fi && fi.email) || "", objet: m0.objet, message: msg === m0.message && ajoutMsg ? m0.message + ajoutMsg : msg,
       apres: async (a, ch) => {
         const dos = JSON.parse(JSON.stringify(lireDossier(r))); let n = 0;
         ch.forEach(d => { if (d.sn && !envoiDe(dos, d.sn)) { marquerEnvoi(dos, d.sn, a); n++; } });
@@ -4104,7 +4111,8 @@
             lienDepot(j, nv => { st.modifie_le = nv.modifie_le; st.dos.depot = lireDossier(nv).depot; majTout(nv); }); })(); return; }
         if (t.closest('[data-a="dossier-env"]')) { lireF();
           if (HORS_LIGNE) return dire("Hors ligne : l'envoi du dossier complet attend le retour du réseau.", "err");
-          (async () => { const j = await enregistrer(null, true); if (!j || j.erreur || j.enAttente) return j && j.enAttente ? dire("Enregistré sur l'appareil : envoyez le dossier au retour du réseau.", "err") : null;
+          jaugeFlot("📦 Préparation du dossier", 0, "préparation");
+          (async () => { const j = await enregistrer(null, true); if (!j || j.erreur || j.enAttente) jaugeFlot(null); if (!j || j.erreur || j.enAttente) return j && j.enAttente ? dire("Enregistré sur l'appareil : envoyez le dossier au retour du réseau.", "err") : null;
             envoyerDossier(j, nv => { st.dos = JSON.parse(JSON.stringify(lireDossier(nv))); st.modifie_le = nv.modifie_le; st.pj = pjListe(nv).slice(); majDos(); }); })(); return; }
         if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
         if (t.closest('[data-a="dpplus"]')) { const n = q("#f-dpn").value.trim(); if (!n) return q("#f-dpn").focus(); d().extra = (d().extra || []).concat({ id: "x" + Date.now().toString(36), nom: n.slice(0, 80), delai: 0 }); return majDos(); }
