@@ -413,6 +413,26 @@
       + (c.lignes || `<p class="vide">${c.vide}</p>`) + `</section>`).join("")}</div>`;
   }
   /* Sous la vue mois : les prochaines réservations (à partir de maintenant, 30 jours, 8 au plus), comme dans l'agenda. */
+  /* 🖨️ Impression de la vue affichée (26/12) : liste par jour des réservations des salles visibles (horaires, salle, demandeur, objet, étape). */
+  function imprimerVue() {
+    const d0 = VUE === "jour" ? new Date(REF) : VUE === "mois" ? new Date(REF.getFullYear(), REF.getMonth(), 1, 12) : lundi(REF);
+    const n = VUE === "jour" ? 1 : VUE === "mois" ? new Date(REF.getFullYear(), REF.getMonth() + 1, 0).getDate() : 7;
+    const titre = VUE === "jour" ? maj(fr(REF, { weekday: "long", day: "numeric", month: "long", year: "numeric" })) : VUE === "mois" ? maj(fr(REF, { month: "long", year: "numeric" })) : "Semaine du " + fr(d0, { day: "numeric", month: "long", year: "numeric" });
+    const vis = DATA.salles.filter(x => !MASQUE.has(x.id)); let corps = "", total = 0;
+    for (let i = 0; i < n; i++) { const d = ajJ(d0, i), l = duJour(d).filter(r => !MASQUE.has(r.salle)).sort(parHeure); if (!l.length && VUE === "mois") continue;
+      total += l.length;
+      corps += `<h2>${esc(maj(fr(d, { weekday: "long", day: "numeric", month: "long" })))}</h2>` + (l.length ? `<table><tr><th>Horaires</th><th>Salle</th><th>Demandeur</th><th>Objet</th><th>Étape</th></tr>${l.map(r => `<tr><td>${journee(r) ? "Journée" : esc(r.debut || "") + (r.fin ? " – " + esc(r.fin) : "")}</td><td><span class="pt" style="background:${couleur(salle(r.salle))}"></span>${esc(salle(r.salle).nom)}</td><td>${esc(r.qui || "")}</td><td>${esc(r.objet || "")}</td><td>${esc(lib(STATUTS, statutDe(r)).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</td></tr>`).join("")}</table>` : `<p class="vide">Aucune réservation</p>`); }
+    const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc("Planning des salles — " + titre)}</title><style>
+      body { font: 11pt system-ui, sans-serif; margin: 14mm; color: #111; } h1 { font-size: 16pt; margin: 0 0 2mm; } .sous { color: #555; margin: 0 0 6mm; font-size: 9.5pt; }
+      h2 { font-size: 11.5pt; margin: 5mm 0 1.5mm; border-bottom: 1px solid #999; padding-bottom: 1mm; break-after: avoid; } table { width: 100%; border-collapse: collapse; font-size: 9.5pt; table-layout: fixed; } th:nth-child(1) { width: 15%; } th:nth-child(2) { width: 25%; } th:nth-child(3) { width: 26%; } th:nth-child(4) { width: 20%; } th:nth-child(5) { width: 14%; }
+      th, td { text-align: left; padding: 1.2mm 2mm; border-bottom: 1px solid #ddd; vertical-align: top; } th { color: #555; font-weight: 600; } tr { break-inside: avoid; }
+      .pt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .vide { color: #888; font-size: 9.5pt; margin: 1mm 0; }
+      @page { size: A4; margin: 0; }</style></head><body><h1>Planning des salles — ${esc(titre)}</h1>
+      <p class="sous">${esc(nomCommune())} · ${esc(vis.map(x => x.nom).join(", ") || "aucune salle")} · ${total} réservation${total > 1 ? "s" : ""} · imprimé le ${esc(fr(new Date(), { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</p>${corps || `<p class="vide">Aucune réservation sur la période.</p>`}</body></html>`;
+    const ifr = document.createElement("iframe"); ifr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(ifr);
+    const dc = ifr.contentWindow.document; dc.open(); dc.write(html); dc.close();
+    setTimeout(() => { try { ifr.contentWindow.focus(); ifr.contentWindow.print(); } catch { toast("Impression impossible sur cet appareil."); } setTimeout(() => ifr.remove(), 60000); }, 300);
+  }
   function prochains() {
     const maint = new Date(), hm = p2(maint.getHours()) + ":" + p2(maint.getMinutes()), occ = [];
     for (let i = 0; i <= 30 && occ.length < 8; i++) {
@@ -501,6 +521,9 @@
     { let ba = document.getElementById("act-salles"); if (!ba) { ba = document.createElement("div"); ba.id = "act-salles"; ba.className = "act-salles"; $("puces").after(ba); }
       ba.hidden = !gestion() || !DATA.salles.length;
       if (!ba.hidden && !ba.firstChild) { ba.innerHTML = `<button type="button" class="btn">🗂️ Dossier vierge signé : imprimer ou envoyer</button>`; ba.firstChild.onclick = () => dossiersSignes(); } }
+    // 26/12 : en bas de chaque vue (jour, semaine, mois), imprimer ce qui est affiché
+    { let bi = document.getElementById("imp-vue"); if (!bi) { bi = document.createElement("div"); bi.id = "imp-vue"; bi.className = "imp-vue"; $("vue").after(bi); bi.innerHTML = `<button type="button" class="btn">🖨️ Imprimer cette vue</button>`; bi.firstChild.onclick = () => imprimerVue(); }
+      bi.hidden = !DATA.salles.length; bi.firstChild.textContent = "🖨️ Imprimer " + (VUE === "jour" ? "cette journée" : VUE === "mois" ? "ce mois" : "cette semaine"); }
     if (!DATA.salles.length) { $("vue").innerHTML = `<p class="vide">Aucune salle pour l'instant.${gestion() ? " Ajoutez-les dans ⚙️ Paramètres › Salles." : ""}</p>`; return; }
     /* Téléphone en portrait, vue Semaine : 7 colonnes seraient trop étroites (réservations serrées côte à côte) → une carte par jour. */
     /* Vue Mois : une case par jour, les réservations en étiquettes (heure + qui, couleur de la salle) ;

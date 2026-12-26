@@ -162,6 +162,7 @@
       "L'appli refuse les doubles réservations : si la salle est déjà prise, elle te dit par qui et à quelle heure.",
       "Nouveau : les habitants et associations peuvent demander une salle en ligne. ⚙️ Paramètres → « Demandes en ligne » : ouvre la page, copie son lien pour le site de la commune.",
       "Une demande en ligne arrive ? Un bandeau orange « 📨 Demande de réservation en ligne à traiter » s'affiche en haut : touche « Voir et répondre », accepte (option ou confirmée) ou refuse, le demandeur reçoit l'e-mail tout seul.",
+      "Planning : en bas de chaque vue (jour, semaine, mois), « 🖨️ Imprimer » sort la liste des réservations affichées, jour par jour.",
       "Écran d'accueil : « 🗂️ Dossier vierge signé » — choisissez la salle (et un demandeur si besoin, créé s'il n'existe pas) : ses documents, tamponnés par la mairie, à imprimer ou à partager par e-mail.",
       "📦 Envoyer le dossier au demandeur : part avec les documents signés par la mairie, ce qui manque encore et le lien de dépôt pour tout retourner. Dans l'aperçu, touchez une pièce jointe pour la revoir.",
       "🛡️ Secours (⚙️ Paramètres → Secours) : mode urgence en lecture seule, copie du planning sur le téléphone, sauvegarde chaque nuit et planning papier chaque lundi.",
