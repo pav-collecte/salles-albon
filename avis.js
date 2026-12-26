@@ -166,6 +166,7 @@
       "Écran d'accueil : « 🗂️ Dossier vierge signé » — choisissez la salle (et un demandeur si besoin, créé s'il n'existe pas) : ses documents, tamponnés par la mairie, à imprimer ou à partager par e-mail.",
       "📦 Envoyer le dossier au demandeur : part avec les documents signés par la mairie, ce qui manque encore et le lien de dépôt pour tout retourner. Dans l'aperçu, touchez une pièce jointe pour la revoir.",
       "📦 Envoyer le dossier : les documents de la salle pas encore dans le dossier sont d'abord pré-remplis, signés du tampon de la mairie et rangés ; le demandeur les complète, les signe et les retourne par le lien de dépôt inclus dans le message.",
+      "📨 Chaque envoi du dossier est noté dans la réservation (jour, heure, destinataire, pièces jointes) : touchez « 📨 Dossier envoyé le… » sous les actions pour revoir l'historique.",
       "🛡️ Secours (⚙️ Paramètres → Secours) : mode urgence en lecture seule, copie du planning sur le téléphone, sauvegarde chaque nuit et planning papier chaque lundi.",
       "Documents à remplir : les dates ont un calendrier (au jour d'aujourd'hui) ; l'adresse, le téléphone ou l'e-mail saisis complètent la fiche du contact s'ils manquaient.",
       "État des lieux : « 👁 Voir le document avant de signer » montre tout le document (pièces, observations, photos) avant les signatures.",

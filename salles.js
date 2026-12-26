@@ -1263,7 +1263,8 @@
      le complète, le signe et le retourne par le lien de dépôt. */
   async function signerDocsSalle(r) {
     const dos = JSON.parse(JSON.stringify(lireDossier(r))); dos.docs = dos.docs || {};
-    const manquent = documentsSalle(r.salle).filter(dc => !(dos.docs[dc.id] || {}).pj);
+    const ids0 = new Set(pjListe(r).map(p => p && p.id));
+    const manquent = documentsSalle(r.salle).filter(dc => { const x = dos.docs[dc.id] || {}; return !x.pj || !ids0.has(x.pj); });   // pièce perdue (envoi raté) : refaite
     if (!manquent.length) return r;
     const fi = ficheDe(r), sa = salle(r.salle), sig = await tamponDataUrl().catch(() => ""), logo = await logoDataUrl(), pjs = pjListe(r).slice();
     const v = { dateIso: r.date, commune: nomCommune(), salle: sa.nom, date: r.date ? fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "", debut: r.debut || "", fin: r.fin || "", objet: r.objet || "", demandeur: r.qui || "",
@@ -1297,8 +1298,9 @@
       apres: async (a, ch) => {
         const dos = JSON.parse(JSON.stringify(lireDossier(r))); let n = 0;
         ch.forEach(d => { if (d.sn && !envoiDe(dos, d.sn)) { marquerEnvoi(dos, d.sn, a); n++; } });
-        if (!n) return apres && apres(r);
-        try { const j = await api("reserver", { reservation: Object.assign({}, r, { dossier: dos }) }); majTout(j.reservation); rendre(); toast("Envoyé à " + a + " : " + n + " document" + (n > 1 ? "s" : "") + " verrouillé" + (n > 1 ? "s" : "") + "."); if (apres) apres(j.reservation); }
+        // 26/12 : trace de chaque envoi du dossier (jour, heure, destinataire, pièces jointes), visible dans la réservation
+        dos.envois = (dos.envois || []).concat({ le: iso(new Date()) + "T" + new Date().toTimeString().slice(0, 5), a, pj: ch.map(d => String(d.nom || "").slice(0, 80)), lien: !!lien }).slice(-20);
+        try { const j = await api("reserver", { reservation: Object.assign({}, r, { dossier: dos }) }); majTout(j.reservation); rendre(); toast("Dossier envoyé à " + a + (ch.length ? " avec " + ch.length + " pièce" + (ch.length > 1 ? "s" : "") + " jointe" + (ch.length > 1 ? "s" : "") : " (sans pièce jointe)") + (n ? ", " + n + " document" + (n > 1 ? "s" : "") + " verrouillé" + (n > 1 ? "s" : "") : "") + " : envoi noté dans le dossier."); if (apres) apres(j.reservation); }
         catch (e) { toast("Envoi fait, mais pas encore noté dans le dossier : " + e.message); }
       } });
   }
@@ -3957,6 +3959,7 @@
         + (ETAPE_OUV ? `<div class="etapes">${ETAPES.map((x, i) => `<button type="button" class="et${i < ix ? " passe" : i === ix ? " cour" : ""}" data-et="${x}" title="${esc(lib(STATUTS, x))}"><i>${i + 1}</i><span>${esc(lib(STATUTS, x).replace(/^\S+ /, "").replace(/ \(.*\)$/, ""))}</span></button>`).join("")}<button type="button" class="et${st.statut === "annulee" ? " cour" : ""}" data-et="annulee" title="Annuler la réservation"><i>✖</i><span>Annulée</span></button></div>`
           + `<ul class="petit etape-aide"><li><b>Demande</b> : reçue, pas encore traitée</li><li><b>Pré-réservée</b> : salle bloquée, en attente de confirmation ou des pièces</li><li><b>Confirmée</b> : réservation acceptée</li><li><b>Clés remises</b> : la location a commencé</li><li><b>Terminée</b> : clés rendues</li><li><b>Soldée</b> : tout est payé, caution réglée</li><li><b>Annulée</b> : la salle est libérée</li></ul>` : "")
         + `<div class="dos-t">Actions</div><div class="dos-btns">${boutonTel(telDe(st, d, typeof ficheChoisie === "function" ? ficheChoisie() : null), st.qui)}<button type="button" class="lien" data-a="gantt">📊 Voir le Gantt du dossier</button><button type="button" class="lien" data-a="dossier-env">📦 Envoyer le dossier au demandeur</button>${["soldee", "annulee"].includes(st.statut) ? "" : `<button type="button" class="lien" data-a="depot">🔗 Lien de dépôt des pièces</button>`}</div>`
+        + ((d.envois || []).length ? `<details class="dos-env"><summary>📨 Dossier envoyé ${d.envois.length > 1 ? d.envois.length + " fois · dernier envoi" : ""} le ${esc(fr(new Date(d.envois[d.envois.length - 1].le), { day: "numeric", month: "short" }))} à ${esc(d.envois[d.envois.length - 1].le.slice(11, 16).replace(":", " h "))}</summary><ul class="petit">${d.envois.slice().reverse().map(x => `<li><b>${esc(fr(new Date(x.le), { weekday: "short", day: "numeric", month: "short", year: "numeric" }))} à ${esc(x.le.slice(11, 16).replace(":", " h "))}</b> → ${esc(x.a)} · ${x.pj && x.pj.length ? x.pj.length + " pièce" + (x.pj.length > 1 ? "s" : "") + " : " + x.pj.map(esc).join(", ") : "sans pièce jointe"}${x.lien ? " · lien de dépôt" : ""}</li>`).join("")}</ul></details>` : "")
         + `<div class="dos-t">À faire</div>`
         + (e.pieces.length ? e.pieces.map(p => `<div class="dp${p.retard ? " retard" : ""}"><label><input type="checkbox" data-dp="${esc(p.id)}"${p.recu ? " checked" : ""}${p.parFiche && !p.recu ? " checked disabled" : ""}> <b>${esc(p.nom)}</b></label>`
             + (p.recu ? `<span class="petit dp-info">reçue le <input type="date" data-dpd="${esc(p.id)}" value="${esc(p.recu)}"></span>` : p.depose ? `<span class="petit dp-info dp-dep">📥 déposée par le demandeur le ${esc(fr(deIso(p.depose), { day: "numeric", month: "short" }))}, à vérifier</span>` : p.parFiche ? `<span class="petit dp-info">valable (contact)</span>` : `<span class="petit dp-info${p.retard ? " ko" : ""}">${p.retard ? "⚠️ attendue avant le " : "avant le "}${esc(fr(deIso(p.du), { day: "numeric", month: "short" }))}</span>`)
