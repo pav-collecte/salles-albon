@@ -97,6 +97,7 @@
     if (q.action === "reserver") {
       const r = Object.assign({}, q.reservation);
       if (r.dossier && typeof r.dossier === "object") r.dossier = JSON.stringify(r.dossier);
+      if (!Array.isArray(r.pj)) delete r.pj;   // comme le serveur : seule une liste est prise en compte
       if (Array.isArray(r.pj)) r.pj = r.pj.length ? JSON.stringify(r.pj.map(({ id, nom, type, taille, sha, depot, le }) => Object.assign({ id, nom, type, taille, sha }, depot ? { depot, le } : {}))) : "";
       if (!r.qui || !SAL.some(s => s.id === r.salle) || min(r.fin) <= min(r.debut)) return { ok: false, motif: "Réservation incomplète." };
       for (const d of (r.statut === "annulee" ? [] : occurrences(r))) for (const o of RES)
@@ -120,6 +121,9 @@
     }
     if (q.action === "envoyer-doc") {
       if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(q.a || "")) return { ok: false, motif: "Adresse e-mail invalide." };
+      { const ex = RES.find(x => x.id === q.reservation), l = (() => { try { return JSON.parse((ex && ex.pj) || "[]"); } catch { return []; } })(), ids = q.sansPj ? [] : Array.isArray(q.pjs) ? q.pjs : [q.pj];
+        if (!ex) return { ok: false, motif: "Réservation introuvable : enregistrez-la d'abord." };
+        if (ids.some(id => !l.some(x => x && x.id === id))) return { ok: false, motif: "Document introuvable : enregistrez d'abord la réservation." }; }
       (window.__envois = window.__envois || []).push({ a: q.a, objet: q.objet, pj: q.pj, pjs: q.pjs });
       return { ok: true, envoye: q.a };
     }

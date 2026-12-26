@@ -1277,7 +1277,7 @@
         const j = await api("pj-ajouter", d); pjs.push(j.pj);
         dos.docs[dc.id] = { nom: dc.nom, pj: j.pj.id, mode: "tampon", tampon: iso(new Date()) }; }
       jaugeFlot("🔴 Signature des documents", 1, "enregistrement");
-      const j = await api("reserver", { reservation: Object.assign({}, r, { dossier: dos, pj: JSON.stringify(pjs) }) }); majTout(j.reservation); rendre();
+      const j = await api("reserver", { reservation: Object.assign({}, r, { dossier: dos, pj: pjs }) }); majTout(j.reservation); rendre();
       toast(manquent.length + " document" + (manquent.length > 1 ? "s" : "") + " de la salle " + (sig ? "signé" + (manquent.length > 1 ? "s" : "") + " du tampon de la mairie" : "préparé" + (manquent.length > 1 ? "s" : "") + " (aucun tampon réglé : ⚙️ Paramètres → Tampon)") + " et rangé" + (manquent.length > 1 ? "s" : "") + " dans le dossier.");
       return j.reservation;
     } finally { jaugeFlot(null); }
