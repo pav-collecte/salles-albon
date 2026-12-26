@@ -1258,16 +1258,42 @@
       envoyerDocument({ resId: r.id, sansPj: true, titre: "Envoyer le lien de dépôt", a: (fi && fi.email) || "", objet: "Vos pièces pour la réservation — " + salle(r.salle).nom + " — " + date,
         message: "Bonjour,\n\nPour votre réservation de la salle « " + salle(r.salle).nom + " » du " + date + ", vous pouvez déposer les pièces demandées (attestation d'assurance…) en suivant ce lien personnel :\n\n" + u + "\n\nIl suffit de toucher « Déposer » en face de chaque pièce, puis de choisir le fichier ou de prendre une photo.\n\nCordialement,\nLa mairie de " + nomCommune() }); };
   }
+  /* 26/12 (demande de Laurent) : avant l'envoi, chaque document de la salle pas encore dans le dossier est pré-rempli
+     (salle, date, demandeur…), signé du tampon de la mairie et rangé dans le dossier. Il reste « à faire » : le demandeur
+     le complète, le signe et le retourne par le lien de dépôt. */
+  async function signerDocsSalle(r) {
+    const dos = JSON.parse(JSON.stringify(lireDossier(r))); dos.docs = dos.docs || {};
+    const manquent = documentsSalle(r.salle).filter(dc => !(dos.docs[dc.id] || {}).pj);
+    if (!manquent.length) return r;
+    const fi = ficheDe(r), sa = salle(r.salle), sig = await tamponDataUrl().catch(() => ""), logo = await logoDataUrl(), pjs = pjListe(r).slice();
+    const v = { dateIso: r.date, commune: nomCommune(), salle: sa.nom, date: r.date ? fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "", debut: r.debut || "", fin: r.fin || "", objet: r.objet || "", demandeur: r.qui || "",
+      contact: (fi && fi.contact) || "", adresse: (fi && fi.adresse) || "", telephone: (fi && fi.telephone) || "", email: (fi && fi.email) || "", aujourdhui: fr(new Date(), { day: "numeric", month: "long", year: "numeric" }) };
+    try {
+      for (let i = 0; i < manquent.length; i++) { const dc = manquent[i]; jaugeFlot("🔴 Signature : " + dc.nom, i / manquent.length, "envoi");
+        const champs = {}; champsDoc(dc).forEach(k => { const x = valeurAuto(k, v); if (x) champs[k] = x; if (/^(salle|nom de la salle)$/.test(nomCle(k))) champs[k] = sa.nom; });
+        const pages = await pagesDoc(dc, { champs, cases: {}, logo, sig: sig ? { commune: sig } : {} });
+        const nom = (dc.nom + " " + (r.qui || "")).replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 70) + ".pdf";
+        const d = await preparerPj(new File([await pdfDePages(pages)], nom, { type: "application/pdf" })); delete d.mini;
+        const j = await api("pj-ajouter", d); pjs.push(j.pj);
+        dos.docs[dc.id] = { nom: dc.nom, pj: j.pj.id, mode: "tampon", tampon: iso(new Date()) }; }
+      jaugeFlot("🔴 Signature des documents", 1, "enregistrement");
+      const j = await api("reserver", { reservation: Object.assign({}, r, { dossier: dos, pj: JSON.stringify(pjs) }) }); majTout(j.reservation); rendre();
+      toast(manquent.length + " document" + (manquent.length > 1 ? "s" : "") + " de la salle " + (sig ? "signé" + (manquent.length > 1 ? "s" : "") + " du tampon de la mairie" : "préparé" + (manquent.length > 1 ? "s" : "") + " (aucun tampon réglé : ⚙️ Paramètres → Tampon)") + " et rangé" + (manquent.length > 1 ? "s" : "") + " dans le dossier.");
+      return j.reservation;
+    } finally { jaugeFlot(null); }
+  }
   async function envoyerDossier(r, apres) {
-    const docs = docsDossier(r); if (!docs.some(d => d.mairie)) return toast("Aucun document signé par la mairie dans ce dossier pour l'instant.");
+    try { const r2 = await signerDocsSalle(r); if (r2 !== r) { r = r2; if (apres) apres(r2); } } catch (e) { return toast("Documents de la salle non signés : " + e.message); }
+    const docs = docsDossier(r);
     const fi = ficheDe(r), date = r.date ? fr(deIso(r.date), { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
     // 25/12 : le message rappelle ce qui manque encore et donne le lien de dépôt pour retourner les documents
     const manque = etatDossier(r, lireDossier(r)).manque.filter(p => !p.ok).map(p => p.nom);
     let lien = ""; if (!["soldee", "annulee", "terminee"].includes(statutDe(r))) try { const j = await api("depot-lien", { reservation: r.id, nouveau: false }); lien = urlDepot(j.jeton); if (j.reservation) { majTout(j.reservation); r = j.reservation; } } catch {}
     const m0 = modeleEnvoi({ titre: "Dossier de réservation", document: "les documents de votre dossier de réservation, signés par la mairie", salle: salle(r.salle).nom, demandeur: r.qui || "", date });
-    const ajoutMsg = (manque.length ? "\n\nIl nous manque encore : " + manque.join(", ") + "." : "") + (lien ? "\n\nPour nous retourner vos documents (pièces demandées, documents signés), déposez-les ici, sans code :\n" + lien : "");
+    const aSigner = Object.values(lireDossier(r).docs || {}).some(x => x && x.pj && x.mode === "tampon" && !x.fait);
+    const ajoutMsg = (aSigner ? "\n\nMerci de compléter et de signer les documents ci-joints, déjà signés par la mairie." : "") + (manque.length ? "\n\nIl nous manque encore : " + manque.join(", ") + "." : "") + (lien ? "\n\nPour nous retourner vos documents (pièces demandées, documents signés), déposez-les ici, sans code :\n" + lien : "");
     const msg = ajoutMsg ? m0.message.replace(/(\n\n(?:Cordialement|Bien cordialement|Bonne journée)[\s\S]*)$/i, ajoutMsg + "$1") : m0.message;
-    envoyerDocument({ resId: r.id, docs, titre: "Envoyer le dossier au demandeur", a: (fi && fi.email) || "", objet: m0.objet, message: msg === m0.message && ajoutMsg ? m0.message + ajoutMsg : msg,
+    envoyerDocument({ resId: r.id, docs, sansPj: !docs.length, titre: "Envoyer le dossier au demandeur", a: (fi && fi.email) || "", objet: m0.objet, message: msg === m0.message && ajoutMsg ? m0.message + ajoutMsg : msg,
       apres: async (a, ch) => {
         const dos = JSON.parse(JSON.stringify(lireDossier(r))); let n = 0;
         ch.forEach(d => { if (d.sn && !envoiDe(dos, d.sn)) { marquerEnvoi(dos, d.sn, a); n++; } });
@@ -4076,7 +4102,7 @@
         if (t.closest('[data-a="dossier-env"]')) { lireF();
           if (HORS_LIGNE) return dire("Hors ligne : l'envoi du dossier complet attend le retour du réseau.", "err");
           (async () => { const j = await enregistrer(null, true); if (!j || j.erreur || j.enAttente) return j && j.enAttente ? dire("Enregistré sur l'appareil : envoyez le dossier au retour du réseau.", "err") : null;
-            envoyerDossier(j, nv => { st.dos = JSON.parse(JSON.stringify(lireDossier(nv))); st.modifie_le = nv.modifie_le; majDos(); }); })(); return; }
+            envoyerDossier(j, nv => { st.dos = JSON.parse(JSON.stringify(lireDossier(nv))); st.modifie_le = nv.modifie_le; st.pj = pjListe(nv).slice(); majDos(); }); })(); return; }
         if (t.closest('[data-a="gantt"]')) { lireF(); const g = fenetre(`<h2>Dossier — ${esc(st.qui || "sans nom")}</h2><p class="sous">${esc(salle(st.salle).nom)} · ${esc(lib(STATUTS, st.statut))}</p>${ganttDossier(Object.assign({}, st, { dossier: st.dos, cree_le: (r && r.cree_le) || "" }))}<div class="actions"><button type="button" class="btn" data-x="1">Fermer</button></div>`); g.querySelector(".fen").classList.add("tres-large"); g.querySelector("[data-x]").onclick = g.fermer; return; }
         if (t.closest('[data-a="dpplus"]')) { const n = q("#f-dpn").value.trim(); if (!n) return q("#f-dpn").focus(); d().extra = (d().extra || []).concat({ id: "x" + Date.now().toString(36), nom: n.slice(0, 80), delai: 0 }); return majDos(); }
       });
