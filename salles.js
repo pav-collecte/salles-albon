@@ -3387,6 +3387,16 @@
     }
     dessiner();
   }
+  // Suppression d'une demande restée sans réponse : le demandeur n'en saurait rien.
+  function avertirDemande(r, supprimer, refuser) {
+    const d = infoDem(r) || {}, f = fenetre(`<h2>⚠️ Demande sans réponse</h2><p class="sous">${esc(r.qui)} · ${esc(salle(r.salle).nom)} · ${esc(frLong(r.date))}, ${esc(r.debut)}–${esc(r.fin === "24:00" ? "minuit" : r.fin)}</p>`
+      + `<div class="avert"><b>Si vous la supprimez, le demandeur ne sera pas prévenu</b> et peut croire que sa demande est toujours en cours.</div>`
+      + `<p>${d.email ? `Pour une vraie demande, choisissez plutôt <b>Refuser</b> : le créneau est libéré aussi, et un e-mail est préparé pour ${esc(d.email)}.` : `Pour une vraie demande, choisissez plutôt <b>Refuser</b> : le créneau est libéré aussi. Pas d'adresse e-mail : prévenez le demandeur par téléphone${d.telephone ? ` (${esc(d.telephone)})` : ""}.`}</p>`
+      + `<div class="actions"><button type="button" class="btn" data-a="x">Annuler</button><button type="button" class="btn dang" data-a="sup">Supprimer sans prévenir</button><button type="button" class="btn prim" data-a="ref">✖ Refuser</button></div>`);
+    f.querySelector('[data-a="x"]').onclick = f.fermer;
+    f.querySelector('[data-a="sup"]').onclick = () => { f.fermer(); supprimer(); };
+    f.querySelector('[data-a="ref"]').onclick = () => { f.fermer(); refuser(); };
+  }
   function repondreDemande(r, accepter, apres) {
     const C = demConf(), d = infoDem(r) || {}, s = salle(r.salle), m = C.mails[accepter ? "accepte" : "refuse"];
     const v = { nom: d.nom || r.qui, salle: s.nom, date: frLong(r.date), debut: r.debut, fin: r.fin, motif: r.objet || "", commune: nomCommune() };
@@ -4223,13 +4233,15 @@
         return j.reservation;
       } catch (e) { b.disabled = false; if (e.conflit) alerteSon(); dire(`<div class="conflit">${esc(e.message)}</div>`); if (rester) return { erreur: e.message }; }
     }
-    async function supprimer(date) {
-      if (!confirmer) { confirmer = date || "tout"; dire(`Confirmez : touchez de nouveau le bouton pour ${date ? "retirer cette date" : "supprimer " + (st.repetition !== "aucune" ? "toute la série" : "la réservation")}.`, "err"); return; }
+    async function supprimer(date, averti) {
+      // 30/12 : demande d'habitant sans réponse → avertir avant de supprimer (aucun e-mail ne part), et proposer « Refuser ».
+      if (!date && !averti && statutDe(r) === "demande") return avertirDemande((DATA.demandes || []).find(x => x.id === r.id) || r, () => supprimer(null, true), () => { f.fermer(); repondreDemande(r, false); });
+      if (!averti && !confirmer) { confirmer = date || "tout"; dire(`Confirmez : touchez de nouveau le bouton pour ${date ? "retirer cette date" : "supprimer " + (st.repetition !== "aucune" ? "toute la série" : "la réservation")}.`, "err"); return; }
       try {
         await api("supprimer", date ? { id: st.id, date } : { id: st.id });
         const r0 = DATA.reservations.find(x => x.id === st.id);
         if (date) r0.exceptions = [r0.exceptions, date].filter(Boolean).join(","); else DATA.reservations = DATA.reservations.filter(x => x.id !== st.id);
-        if (date) { if (r0) majTout(Object.assign({}, r0)); } else majTout(st.id, true);
+        if (date) { if (r0) majTout(Object.assign({}, r0)); } else { majTout(st.id, true); DATA.demandes = (DATA.demandes || []).filter(x => x.id !== st.id); majDemandes(); }
         f.fermer(); rendre(); toast(date ? "Date retirée de la série." : "Réservation supprimée.");
       } catch (e) { dire(`<div class="conflit">${esc(e.message)}</div>`); }
     }
