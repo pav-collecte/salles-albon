@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Document</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #e9ecef; color: #1d2733; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; background: #1f3a2e; color: #fff; }
+  header h1 { flex: 1; min-width: 160px; margin: 0; font-size: 1.02rem; font-weight: 600; word-break: break-word; }
+  header a, header button { font: inherit; font-size: .92rem; color: #1f3a2e; background: #fff; border: 0; border-radius: 8px; padding: 7px 12px; text-decoration: none; cursor: pointer; }
+  main { max-width: 900px; margin: 0 auto; padding: 14px 10px 40px; }
+  canvas { display: block; width: 100%; height: auto; margin: 0 auto 14px; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
+  .msg { text-align: center; padding: 30px 10px; color: #555; }
+  @media print { header { display: none; } body { background: #fff; } main { padding: 0; max-width: none; } canvas { box-shadow: none; margin: 0; page-break-after: always; } }
+</style>
+</head>
+<body>
+<header><h1 id="t">Document</h1><button type="button" id="imp">🖨️ Imprimer</button><button type="button" id="part" hidden>📤 Partager</button><a id="tel" download>⬇️ Télécharger</a></header>
+<main id="m"><p class="msg">⏳ Ouverture du document…</p></main>
+<script>
+/* Lecture d'un PDF de l'appli (règlement intérieur…) directement dans la page, sans le télécharger (22/12).
+   Seulement les documents du même site : voir.html?u=/reglement/xxx.pdf&t=Titre */
+(function () {
+  var p = new URLSearchParams(location.search), m = document.getElementById("m"), u = null;
+  try { u = new URL(p.get("u") || "", location.href); } catch (e) {}
+  var titre = (p.get("t") || "Document").slice(0, 120); document.title = titre; document.getElementById("t").textContent = "📄 " + titre;
+  if (!u || u.origin !== location.origin || !/\.pdf$/i.test(u.pathname)) { m.innerHTML = '<p class="msg">Document introuvable.</p>'; return; }
+  document.getElementById("tel").href = u.href;
+  document.getElementById("imp").onclick = function () { print(); };
+  if (navigator.share) { var bp = document.getElementById("part"); bp.hidden = false; bp.onclick = function () { navigator.share({ title: titre, url: location.href }).catch(function () {}); }; }
+  var s = document.createElement("script"); s.src = "pdfjs/pdf.min.js";
+  s.onerror = function () { location.replace(u.href); };
+  s.onload = function () {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "pdfjs/pdf.worker.min.js";
+    pdfjsLib.getDocument({ url: u.href }).promise.then(function (doc) {
+      m.innerHTML = ""; var n = 0;
+      (function suivante() { n++; if (n > doc.numPages) return;
+        doc.getPage(n).then(function (pg) { var v0 = pg.getViewport({ scale: 1 }), k = Math.min(3, Math.max(1.5, (m.clientWidth * (devicePixelRatio || 1)) / v0.width)), v = pg.getViewport({ scale: k });
+          var c = document.createElement("canvas"); c.width = v.width; c.height = v.height; m.appendChild(c);
+          return pg.render({ canvasContext: c.getContext("2d"), viewport: v }).promise; }).then(suivante); })();
+    }, function () { m.innerHTML = '<p class="msg">Ce document n\'est pas encore en ligne (une minute après l\'enregistrement) ou n\'existe plus. <a href="' + u.href + '">Essayer de le télécharger</a></p>'; });
+  };
+  document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>

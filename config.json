@@ -1,0 +1,18 @@
+{
+  "commune": {
+    "id": "albon",
+    "nom": "Albon"
+  },
+  "salles": {
+    "endpoint": "https://serveur.mairie-albon.fr/webhook/pav-salles",
+    "titre": "Réservation salles — Albon",
+    "couleur": "#1f3a2e",
+    "couleur_cadre": "#e8b000",
+    "logo": "",
+    "vue_bureau": "jour",
+    "vue_mobile": "jour",
+    "affichage": "colonnes",
+    "heure_debut": "18:00",
+    "duree_min": 120
+  }
+}

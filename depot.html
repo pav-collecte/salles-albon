@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon.png" sizes="32x32" type="image/png">
+<title>Votre dossier de réservation de salle</title>
+<!-- Lien de dépôt : le demandeur dépose les pièces de sa réservation (assurance…), sans code d'accès.
+     Le jeton de la réservation est lu après « # » (jamais envoyé au serveur qui héberge le site).
+     Même page pour toutes les communes : la commune et le serveur viennent de config.json. -->
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+:root { --bg: #EEF0EC; --surface: #fff; --ink: #1A1F1C; --muted: #646B65; --line: #D3D8D1; --soft: #F4F6F3; --brand: #1F6B3A; --ok: #2E7D4F; --warn: #A86410; --alert: #B3382C; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+main { max-width: 620px; margin: 0 auto; padding: 18px 14px 40px; }
+.carte { background: var(--surface); border-radius: 14px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 14px; }
+.tete { display: flex; align-items: center; gap: 12px; border-bottom: 4px solid var(--brand); padding-bottom: 12px; margin-bottom: 12px; }
+.tete img { max-height: 56px; max-width: 150px; }
+.tete b { font-size: 1.2rem; }
+h1 { font-size: 1.25rem; margin: 0 0 4px; }
+.sous { color: var(--muted); margin: 0; }
+.p { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--soft); flex-wrap: wrap; }
+.p:first-of-type { border-top: 0; }
+h2.bt { font-size: 1.02rem; margin: 16px 0 2px; color: var(--brand); } h2.bt:first-child { margin-top: 0; }
+.aide { flex-basis: 100%; margin: 0; font-size: .9rem; color: #3d4540; background: var(--soft); border-radius: 8px; padding: 6px 8px; }
+.p.ok .n b { color: var(--muted); font-weight: 600; }
+.resume { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; } .resume span { font-size: .88rem; font-weight: 600; border-radius: 999px; padding: 4px 10px; }
+.r-faire { background: #FFF1DB; color: var(--warn); } .r-verif { background: #E8EEF9; color: #2B4C8C; } .r-ok { background: #E3F2E8; color: #1D5C36; }
+.p .n { flex: 1; min-width: 160px; } .p .n b { display: block; } .p .n small { color: var(--muted); }
+.etat { font-size: .9rem; font-weight: 600; }
+.etat.recu { color: var(--ok); } .etat.depose { color: var(--warn); }
+.btn { appearance: none; display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--brand); color: #fff; border-radius: 10px; padding: 11px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+.btn.sec { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.btn input { display: none; }
+.jauge { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; width: 100%; margin-top: 6px; } .jauge i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .2s; }
+.msg { padding: 10px 12px; border-radius: 10px; margin: 10px 0 0; } .msg.ok { background: #E3F2E8; color: #1D5C36; } .msg.err { background: #FBE5E2; color: var(--alert); }
+.petit { font-size: .9rem; color: var(--muted); }
+ul.dep { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: .92rem; }
+.fermer-z { max-width: 760px; margin: 0 auto; padding: 0 14px 30px; text-align: center; } .fermer-page { width: 100%; justify-content: center; } .fermer-page:disabled { opacity: 1; cursor: default; font-weight: 400; }
+</style>
+</head>
+<body>
+<main id="page"><div class="carte"><p class="sous">Chargement…</p></div></main>
+<script>
+  // 22/12 : un PDF du site (règlement) s'ouvre dans la page de lecture, sans téléchargement.
+  const voirLien = (u, t) => { try { const x = new URL(u, location.href); if (x.origin === location.origin && /\.pdf$/i.test(x.pathname)) return "voir.html?u=" + encodeURIComponent(x.pathname) + "&t=" + encodeURIComponent(t || "Document"); } catch (e) {} return u; };
+(async () => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const page = $("page"), jeton = (/[#&?]t=([a-z0-9]+)/.exec(location.hash + location.search) || [])[1] || "";
+  const erreur = t => { page.innerHTML = `<div class="carte"><h1>Dépôt des pièces</h1><p class="msg err">${esc(t)}</p></div>`; };
+  let CONF = {};
+  try { CONF = await fetch("config.json", { cache: "no-cache" }).then(r => r.json()); } catch { return erreur("Page indisponible pour le moment : réessayez plus tard."); }
+  const a = CONF.salles || {}, d = CONF.depot || {};
+  const url = a.endpoint || (CONF.agenda && CONF.agenda.endpoint ? CONF.agenda.endpoint.replace(/pav-agenda(\/?)$/, "pav-salles$1") : "") || (d.endpoint ? String(d.endpoint).replace(/pav-photo(\/?)$/, "pav-salles$1") : "");
+  const commune = (CONF.commune && (CONF.commune.id || CONF.commune.nom)) || "";
+  if (a.couleur && /^#[0-9a-f]{6}$/i.test(a.couleur)) document.documentElement.style.setProperty("--brand", a.couleur);
+  if (!jeton) return erreur("Lien incomplet : ouvrez le lien reçu par e-mail en entier.");
+  if (!url) return erreur("Aucun serveur configuré pour cette commune.");
+  // Appel au serveur (avec suivi de l'envoi pour les fichiers)
+  const api = (action, donnees, progres) => new Promise((ok, ko) => {
+    const x = new XMLHttpRequest(); x.open("POST", url); x.setRequestHeader("Content-Type", "application/json"); x.timeout = 120000;
+    if (progres) x.upload.onprogress = e => { if (e.lengthComputable) progres(e.loaded / e.total); };
+    x.onload = () => { let j = null; try { j = JSON.parse(x.responseText); } catch {} if (!j) return ko(new Error("Le serveur ne répond pas correctement : réessayez plus tard.")); if (!j.ok) return ko(new Error(j.motif || "Refusé.")); ok(j); };
+    x.onerror = () => ko(new Error("Pas de réseau : réessayez dans un instant.")); x.ontimeout = () => ko(new Error("Le serveur n'a pas répondu à temps : réessayez."));
+    x.send(JSON.stringify(Object.assign({ action, commune, jeton }, donnees)));
+  });
+  const fr = s => new Date(s + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const court = s => new Date(s.slice(0, 10) + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  // Photo lourde : réduite (2000 px, JPEG) avant l'envoi, pour aller vite même sur un téléphone.
+  const reduire = f => new Promise(ok => {
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 1.5e6) return ok(f);
+    const u = URL.createObjectURL(f), i = new Image();
+    i.onload = () => { const k = Math.min(1, 2000 / Math.max(i.width, i.height)), c = document.createElement("canvas"); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k);
+      c.getContext("2d").drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(b => ok(b ? new File([b], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : f), "image/jpeg", .85); };
+    i.onerror = () => ok(f); i.src = u;
+  });
+  const base64 = f => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => ko(new Error("Fichier illisible.")); r.readAsDataURL(f); });
+  let R;
+  async function charger(msg, cl) {
+    try { R = await api("depot-voir"); } catch (e) { return erreur(e.message); }
+    const quand = fr(R.date) + (R.repetition && R.repetition !== "aucune" ? " (et séances suivantes)" : "") + ", " + R.debut + " – " + R.fin;
+    const etat = p => p.etat === "recu" ? `<span class="etat recu">✅ Reçue</span>` : p.etat === "depose" ? `<span class="etat depose">📥 Déposée${p.le ? " le " + esc(court(p.le)) : ""}, en cours de vérification</span>` : "";
+    /* 22/12 : récapitulatif du dossier pour l'habitant — à signer et renvoyer, pièces à fournir (avec la consigne de la mairie), déjà signé ou reçu */
+    const aS = R.aSigner || [], sig = R.signes || [], aFaire = R.pieces.filter(p => p.etat !== "recu"), recues = R.pieces.filter(p => p.etat === "recu");
+    const nbFaire = aS.filter(x => !x.depose).length + aFaire.filter(p => p.etat === "attendu").length, nbVerif = aS.filter(x => x.depose).length + aFaire.filter(p => p.etat === "depose").length, nbOk = sig.length + recues.length;
+    const bouton = (id, refait) => `<label class="btn${refait ? " sec" : ""}">📎 ${refait ? "Remplacer" : "Déposer"}<input type="file" accept="image/*,.pdf,.doc,.docx,.odt" data-f="${esc(id)}"></label>`;
+    const bloc = (titre, corps) => corps ? `<h2 class="bt">${titre}</h2>${corps}` : "";
+    page.innerHTML = `<div class="carte"><div class="tete">${R.logo ? `<img src="${R.logo}" alt="">` : ""}<b>Mairie ${/^[aeiouyhéèêâîô]/i.test(R.commune || "") ? "d'" : "de "}${esc(R.commune)}</b></div>`
+      + `<h1>Votre dossier de réservation</h1><p class="sous">${esc(R.salle)} · ${esc(quand)}<br>Pour : <b>${esc(R.qui)}</b></p>`
+      + `<div class="resume">${nbFaire ? `<span class="r-faire">⏳ ${nbFaire} à faire</span>` : `<span class="r-ok">🎉 Rien à faire pour l'instant</span>`}${nbVerif ? `<span class="r-verif">🔎 ${nbVerif} en vérification</span>` : ""}${nbOk ? `<span class="r-ok">✅ ${nbOk} terminé${nbOk > 1 ? "s" : ""}</span>` : ""}</div>`
+      + (R.reglement ? `<p class="sous">📜 <a href="${esc(voirLien(R.reglement, R.reglementSalle ? "Règlement intérieur de la salle" : "Règlement intérieur des salles"))}" target="_blank" rel="noopener">${R.reglementSalle ? "Règlement intérieur de la salle" : "Règlement intérieur des salles"}</a>${R.reglementVersion ? ` (version du ${esc(R.reglementVersion.split("-").reverse().join("/"))})` : ""} : à respecter pendant l'utilisation de la salle.</p>` : "") + `</div>`
+      + `<div class="carte">`
+      + bloc("✍️ À signer et à nous renvoyer", aS.map(x => `<div class="p" data-p="${esc(x.id)}"><div class="n"><b>${esc(x.nom)}</b><small>${x.envoye ? "envoyée par e-mail le " + esc(court(x.envoye)) : ""}</small>${x.depose ? `<span class="etat depose">📥 Renvoyée le ${esc(court(x.depose))}, en cours de vérification</span>` : ""}</div>${bouton(x.id, !!x.depose)}<p class="aide">${esc(x.aide)}</p></div>`).join(""))
+      + bloc("📎 Pièces à fournir", aFaire.map(p => `<div class="p" data-p="${esc(p.id)}"><div class="n"><b>${esc(p.nom)}</b>${p.etat === "attendu" ? `<small>à fournir avant le ${esc(court(p.du))}</small>` : ""}${etat(p)}</div>${bouton(p.id, p.etat === "depose")}${p.aide ? `<p class="aide">${esc(p.aide)}</p>` : ""}</div>`).join(""))
+      + (!aS.length && !aFaire.length ? `<p class="petit">Aucune pièce n'est demandée pour le moment.</p>` : "")
+      + bloc("✅ Déjà signé ou reçu", sig.map(x => `<div class="p ok"><div class="n"><b>${esc(x.nom)}</b><span class="etat recu">✅ Signé le ${esc(court(x.le))}</span></div></div>`).join("") + recues.map(p => `<div class="p ok"><div class="n"><b>${esc(p.nom)}</b>${etat(p)}</div></div>`).join(""))
+      + `<h2 class="bt">➕ Autre document</h2><div class="p" data-p="autre"><div class="n"><b>Autre document</b><small>un document que la mairie vous a demandé</small></div>${bouton("autre", false).replace('class="btn"', 'class="btn sec"')}</div>`
+      + (R.deposes.length ? `<p class="petit" style="margin-bottom:0">Autres documents déjà déposés :</p><ul class="dep">${R.deposes.map(x => `<li>${esc(x.nom)}${x.le ? " — " + esc(court(x.le)) : ""}</li>`).join("")}</ul>` : "")
+      + `<p class="petit">Touchez « Déposer », puis choisissez le fichier ou prenez une photo (PDF ou image). La mairie vérifie chaque document.</p>`
+      + `<div class="msg${cl ? " " + cl : ""}" id="msg" ${msg ? "" : "hidden"}>${msg ? esc(msg) : ""}</div></div>`
+      + `<p class="petit" style="text-align:center">Ce lien est personnel : ne le partagez pas.</p>`;
+    page.querySelectorAll("[data-f]").forEach(inp => inp.onchange = () => { const f = inp.files[0]; inp.value = ""; if (f) deposer(inp.dataset.f, f, inp.closest(".p")); });
+  }
+  async function deposer(piece, f0, ligne) {
+    page.querySelectorAll("[data-f]").forEach(x => x.disabled = true);
+    const j = document.createElement("div"); j.className = "jauge"; j.innerHTML = "<i></i>"; ligne.appendChild(j);
+    try {
+      const f = await reduire(f0); if (f.size > 8 * 1024 * 1024) throw new Error("Fichier trop lourd : 8 Mo au plus.");
+      const r = await api("depot-fichier", { nom: f.name, type: f.type, contenu64: await base64(f) }, x => { j.firstChild.style.width = Math.round(x * 95) + "%"; });
+      await api("depot-ranger", { piece, pj: r.pj }); j.firstChild.style.width = "100%";
+      api("depot-prevenir", { site: new URL("./", location.href.split("#")[0]).href, couleur: a.couleur || "" }).catch(() => {});   // e-mail d'alerte à la mairie (si réglé)
+      charger("✅ « " + f0.name + " » est bien arrivé. Merci !", "ok");
+    } catch (e) { j.remove(); page.querySelectorAll("[data-f]").forEach(x => x.disabled = false); const m = $("msg"); m.hidden = false; m.className = "msg err"; m.textContent = e.message; }
+  }
+  charger();
+})();
+</script>
+
+<script>
+/* Bouton « Fermer la page » (toujours en bas) : le navigateur ne laisse fermer que les onglets ouverts par une page ;
+   sinon, la page l'indique et propose de fermer l'onglet soi-même. */
+(function () {
+  const integre = /[?&]integre\b/.test(location.search) || window.self !== window.top;
+  if (integre) return;   // page intégrée dans le site de la commune : pas de bouton
+  const b = document.createElement("button"); b.type = "button"; b.className = "btn sec fermer-page"; b.textContent = "✕ Fermer la page";
+  b.title = "Fermer cette page quand vous avez terminé";
+  b.onclick = () => { try { window.close(); } catch (e) {} setTimeout(() => { if (!window.closed) { b.textContent = "✓ Vous pouvez fermer cet onglet (croix de l'onglet ou du navigateur)"; b.disabled = true; } }, 300); };
+  const z = document.createElement("div"); z.className = "fermer-z"; z.appendChild(b);
+  document.body.appendChild(z);
+})();
+</script>
+</body>
+</html>
