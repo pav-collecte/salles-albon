@@ -31,19 +31,18 @@
   document.getElementById("tel").href = u.href;
   document.getElementById("imp").onclick = function () { print(); };
   if (navigator.share) { var bp = document.getElementById("part"); bp.hidden = false; bp.onclick = function () { navigator.share({ title: titre, url: location.href }).catch(function () {}); }; }
-  var s = document.createElement("script"); s.src = "pdfjs/pdf.min.js";
-  s.onerror = function () { location.replace(u.href); };
-  s.onload = function () {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "pdfjs/pdf.worker.min.js";
-    pdfjsLib.getDocument({ url: u.href }).promise.then(function (doc) {
+  // Même lecteur que salles.js (pdf.js 4.10.38), sans exécution de code venu du PDF ; s'il ne se charge pas, le navigateur ouvre le fichier.
+  var base = new URL("pdfjs/", location.href).href;
+  import(base + "pdf-4.10.38.min.js").then(function (L) {
+    L.GlobalWorkerOptions.workerSrc = base + "pdf.worker-4.10.38.min.js";
+    L.getDocument({ url: u.href, isEvalSupported: false }).promise.then(function (doc) {
       m.innerHTML = ""; var n = 0;
       (function suivante() { n++; if (n > doc.numPages) return;
         doc.getPage(n).then(function (pg) { var v0 = pg.getViewport({ scale: 1 }), k = Math.min(3, Math.max(1.5, (m.clientWidth * (devicePixelRatio || 1)) / v0.width)), v = pg.getViewport({ scale: k });
           var c = document.createElement("canvas"); c.width = v.width; c.height = v.height; m.appendChild(c);
           return pg.render({ canvasContext: c.getContext("2d"), viewport: v }).promise; }).then(suivante); })();
     }, function () { m.innerHTML = '<p class="msg">Ce document n\'est pas encore en ligne (une minute après l\'enregistrement) ou n\'existe plus. <a href="' + u.href + '">Essayer de le télécharger</a></p>'; });
-  };
-  document.head.appendChild(s);
+  }, function () { location.replace(u.href); });
 })();
 </script>
 </body>

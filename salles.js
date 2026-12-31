@@ -648,7 +648,7 @@
     const jg = jaugeOuverture(p.nom, p.taille); let j;
     try { j = await api("pj-lire", { reservation: r.id, pj: p.id }); jg.fin(true); } catch (e) { jg.fin(false); throw e; }
     const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
-    const type = j.type || p.type || "", url = URL.createObjectURL(new Blob([oct], { type: type || "application/octet-stream" }));
+    const type = typePj(j.type || p.type, p.nom), url = URL.createObjectURL(new Blob([oct], { type }));
     const fr0 = document.createElement("iframe"); fr0.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
     if (/^image\//.test(type)) {
       document.body.appendChild(fr0); const doc = fr0.contentDocument; doc.open();
@@ -684,7 +684,7 @@
     if (!p0 || !pj) q("#vd-ap").innerHTML = `<p class="petit">Document non joint à la réservation : vérifiez-le sur le Drive, puis validez.</p>`;
     else api("pj-lire", { reservation: r.id, pj }).then(j => {
       const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
-      url = URL.createObjectURL(new Blob([oct], { type: j.type || p.type || "application/octet-stream" }));
+      url = URL.createObjectURL(new Blob([oct], { type: typePj(j.type || p.type, p.nom) }));
       q("#vd-ap").innerHTML = image ? `<img src="${url}" alt="Document déposé">`
         : pdf ? `<div class="pdf-z"><p class="petit">⏳ Ouverture du document…</p></div>`
         : `<a class="btn" href="${url}" target="_blank" rel="noopener">📄 Ouvrir le document</a>`;
@@ -3654,19 +3654,26 @@
     let j; try { j = await api("pj-lire", { reservation: r.id, pj: p.id }); } catch (e) { jg.fin(false); throw e; }
     jg.fin(true);
     const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
-    const type = j.type || p.type || "application/octet-stream";
+    const type = typePj(j.type || p.type, p.nom);
     afficherPj(p, URL.createObjectURL(new Blob([oct], { type })), type, true);
   }
   /* Aperçu : image affichée, PDF intégré sur grand écran ; Ouvrir / Télécharger. */
   /* Lecteur PDF intégré (22/12) : les pages s'affichent dans l'appli (pdf.js, chargé à la demande), sans passer
      par le téléchargement ni la galerie du téléphone. */
-  const PDFJS = "pdfjs/";   // pdf.js 3.11.174 (Mozilla, licence Apache 2.0), copié dans l'appli
+  /* pdf.js 4.10.38 (Mozilla, licence Apache 2.0), version « legacy » pour les téléphones anciens, copié dans l'appli.
+     31/12 : remplace la 3.11.174, où un PDF piégé pouvait exécuter du code dans la page (CVE-2024-4367). Extension .js et non .mjs :
+     servi comme script par tous les hébergeurs. isEvalSupported: false : jamais de code fabriqué à partir du contenu d'un PDF. */
+  const PDFJS = new URL("pdfjs/", document.baseURI).href, PDFJS_V = "4.10.38";
   let pdfjsP = null;
-  const chargerPdfJs = () => pdfjsP || (pdfjsP = new Promise((ok, ko) => { if (window.pdfjsLib) return ok(window.pdfjsLib);
-    const sc = document.createElement("script"); sc.src = PDFJS + "pdf.min.js"; sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js"; ok(window.pdfjsLib); };
-    sc.onerror = () => { pdfjsP = null; ko(new Error("Lecteur PDF indisponible (réseau) : utilisez « Télécharger ».")); }; document.head.appendChild(sc); }));
+  const chargerPdfJs = () => pdfjsP || (pdfjsP = import(PDFJS + "pdf-" + PDFJS_V + ".min.js").then(L => { L.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker-" + PDFJS_V + ".min.js"; return L; },
+    () => { pdfjsP = null; throw new Error("Lecteur PDF indisponible (réseau) : utilisez « Télécharger »."); }));
+  /* Type d'un fichier reçu : il est annoncé par celui qui dépose, donc jamais repris tel quel. Un nom en .pdf est toujours ouvert comme un PDF,
+     et tout type qui pourrait s'exécuter dans l'appli (page web, SVG…) devient un simple fichier à télécharger. */
+  const typePj = (type, nom) => { const t = String(type || "").split(";")[0].trim().toLowerCase();
+    if (t === "application/pdf" || /\.pdf$/i.test(nom || "")) return "application/pdf";
+    return /^(image\/(jpe?g|png|gif|webp|bmp|hei[cf])|text\/plain|application\/(msword|vnd\.[\w.-]+))$/.test(t) ? t : "application/octet-stream"; };
   async function rendrePdf(url, zone) {
-    const L = await chargerPdfJs(), doc = await L.getDocument({ url }).promise, out = []; zone.innerHTML = "";
+    const L = await chargerPdfJs(), doc = await L.getDocument({ url, isEvalSupported: false }).promise, out = []; zone.innerHTML = "";
     for (let n = 1; n <= doc.numPages; n++) { const pg = await doc.getPage(n), v0 = pg.getViewport({ scale: 1 }), k = Math.min(3, Math.max(1.5, ((zone.clientWidth || 600) * (devicePixelRatio || 1)) / v0.width)), v = pg.getViewport({ scale: k });
       const c = document.createElement("canvas"); c.width = v.width; c.height = v.height; c.className = "pdf-p"; zone.appendChild(c); await pg.render({ canvasContext: c.getContext("2d"), viewport: v }).promise; out.push(c); }
     return out;
@@ -3885,7 +3892,7 @@
       const jg = jaugeOuverture(p.nom, p.taille); let j;
       try { j = await api("pj-lire", { reservation: r.id, pj: p.id }); jg.fin(true); } catch (e) { jg.fin(false); throw e; }
       const bin = atob(j.contenu64), oct = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) oct[i] = bin.charCodeAt(i);
-      return (st.apercus[p.id] = URL.createObjectURL(new Blob([oct], { type: j.type || p.type || "image/jpeg" })));
+      return (st.apercus[p.id] = URL.createObjectURL(new Blob([oct], { type: typePj(j.type || p.type || "image/jpeg", p.nom) })));
     }
     async function voirPj(p, b) {
       if (p.local && !st.apercus[p.id]) try { await urlPj(p); } catch (e) { return dire(esc(e.message), "err"); }
